@@ -12,6 +12,19 @@ import dgram from "node:dgram";
 import { createHash } from "node:crypto";
 import { FrameDecoder, FrameType, encodeFrame, type Frame } from "@mc/protocol";
 
+/**
+ * Simulated stock for probing, in machine coordinates. The stock is the box
+ * xMin..xMax, yMin..yMax, z <= z (top surface); an undefined bound is unbounded and with no
+ * bound at all nothing is ever touched. The probe is "triggered" while inside the box.
+ */
+export interface ProbeSurfaces {
+  z?: number | undefined;
+  xMin?: number | undefined;
+  xMax?: number | undefined;
+  yMin?: number | undefined;
+  yMax?: number | undefined;
+}
+
 export type SimState = "Idle" | "Run" | "Home" | "Alarm" | "Hold" | "Tool" | "Sleep" | "Pause";
 
 export interface FakeZ1Options {
@@ -25,6 +38,8 @@ export interface FakeZ1Options {
   /** how long `play` takes to run a job to completion; default 3000 */
   playDurationMs?: number;
   log?: ((msg: string) => void) | undefined;
+  /** contact geometry for G38.x; default: nothing to touch (probing always misses) */
+  probeSurfaces?: ProbeSurfaces | undefined;
 }
 
 export const LIMITS = {
@@ -41,7 +56,12 @@ type Vec = { x: number; y: number; z: number };
 type Motion =
   | { kind: "move"; target: Vec }
   | { kind: "home"; target: Vec }
-  | { kind: "jog"; dir: Vec; lastKeepalive: number };
+  | { kind: "jog"; dir: Vec; lastKeepalive: number }
+  | { kind: "probe"; target: Vec; sub: number };
+
+/** G54..G59, G59.1..G59.3 (MAX_WCS = 9 in firmware Robot.h:27) */
+export const WCS_NAMES = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"] as const;
+type Wcs = { x: number; y: number; z: number; a: number; b: number };
 
 interface SdEntry {
   dir: boolean;
@@ -101,11 +121,21 @@ interface Client {
 }
 
 export class FakeZ1 {
-  readonly opts: Required<Omit<FakeZ1Options, "discovery" | "log">> & Pick<FakeZ1Options, "discovery" | "log">;
+  readonly opts: Required<Omit<FakeZ1Options, "discovery" | "log" | "probeSurfaces">> & Pick<FakeZ1Options, "discovery" | "log">;
   state: SimState = "Idle";
   homed = false;
   mpos: Vec = { x: -10, y: -10, z: -10 };
-  wco: Vec = { x: 0, y: 0, z: 0 };
+  /** stored WCS offsets (machine coords of each work origin), index 0 = G54 */
+  wcs: Wcs[] = WCS_NAMES.map(() => ({ x: 0, y: 0, z: 0, a: 0, b: 0 }));
+  curWcs = 0;
+  /** offset of the active WCS (WPos = MPos - wco) */
+  get wco(): Wcs {
+    return this.wcs[this.curWcs]!;
+  }
+  probeSurfaces: ProbeSurfaces;
+  /** last probe result, as `$#` reports it ([PRB:x,y,z:s]) */
+  lastProbe: { x: number; y: number; z: number; ok: boolean } = { x: 0, y: 0, z: 0, ok: false };
+  private m400Waiters: Array<() => void> = [];
   feed = 2000;
   spindleRpm = 0;
   tool = 0;
@@ -131,6 +161,7 @@ export class FakeZ1 {
   uploadRetries = 0;
 
   constructor(options: FakeZ1Options = {}) {
+    this.probeSurfaces = { ...(options.probeSurfaces ?? {}) };
     this.opts = {
       tcpPort: options.tcpPort ?? 2222,
       host: options.host ?? "127.0.0.1",
@@ -212,6 +243,12 @@ export class FakeZ1 {
     this.pendingOk = [];
     this.haltReason = code;
     this.state = "Alarm";
+    this.flushM400();
+  }
+  private flushM400(): void {
+    const w = this.m400Waiters;
+    this.m400Waiters = [];
+    for (const f of w) f();
   }
   setState(s: SimState): void {
     this.state = s;
@@ -365,28 +402,63 @@ export class FakeZ1 {
       this.spindleRpm = /^M3$/i.test(cmd) ? (this.words(args)["S"] ?? 12000) : 0;
       return this.text("ok\n");
     }
-    if (/^G9[01]$/i.test(cmd) && args.length === 0) {
-      this.absolute = /^G90$/i.test(cmd);
-      return this.text("ok\n");
+    if (cmd === "$#") return this.cmdOffsets();
+    if (/^M400$/i.test(cmd)) {
+      // reply only once queued motion has finished (firmware: wait_for_idle, then ok)
+      if (this.motion === undefined || this.state === "Alarm") return this.text("ok\n");
+      this.m400Waiters.push(() => this.text("ok\n"));
+      return;
     }
-    if (/^G10$/i.test(cmd)) return this.cmdG10(args);
-    if (parts.some((p) => /^G0?[01]$/i.test(p))) return this.cmdG01(parts);
+    if (/^G/i.test(cmd) || parts.some((p) => /^G0?[01]$/i.test(p))) return this.cmdGLine(line);
     this.text(`error:Unsupported command - ${line}\n`);
   }
 
   private cmdHome(): void {
+    this.homed = false; // firmware clears the homed flags when a homing cycle starts
     this.motion = { kind: "home", target: { x: 0, y: 0, z: 0 } };
     this.state = "Home";
     this.haltReason = 0;
     this.pendingOk.push(() => this.text("ok\n"));
   }
 
-  private cmdG10(args: string[]): void {
-    const w = this.words(args);
-    if (/^L20$/i.test(args[0] ?? "")) {
-      for (const k of ["x", "y", "z"] as const) {
-        const v = w[k.toUpperCase()];
-        if (v !== undefined) this.wco[k] = this.mpos[k] - v;
+  /**
+   * `$#` reply, in the firmware's grblDP_command format (SimpleShell.cpp:1414): nine WCS lines
+   * (5 values, 4 dp), G28, G30, G92, `[TL0:z]` (sic) and the last probe, then `ok`.
+   */
+  private cmdOffsets(): void {
+    const v5 = (o: Wcs) => `${f4(o.x)},${f4(o.y)},${f4(o.z)},${f4(o.a)},${f4(o.b)}`;
+    const lines = WCS_NAMES.map((n, i) => `[${n}:${v5(this.wcs[i]!)}]`);
+    lines.push("[G28:0.0000,0.0000,0.0000]", "[G30:0.0000,0.0000,0.0000]", `[G92:${v5({ x: 0, y: 0, z: 0, a: 0, b: 0 })}]`);
+    lines.push(`[TL0:${f4(this.tlo)}]`);
+    const p = this.lastProbe;
+    lines.push(`[PRB:${f4(p.x)},${f4(p.y)},${f4(p.z)}:${p.ok ? 1 : 0}]`);
+    this.text(lines.join("\n") + "\nok\n");
+  }
+
+  /** G10 L2/L20 Pn (Robot.cpp:568). P0 = current WCS. Without L2/L20 and P it is ignored. */
+  private cmdG10(w: Record<string, number>): void {
+    const l = w["L"];
+    const pRaw = w["P"];
+    if ((l === 2 || l === 20) && pRaw !== undefined) {
+      const n = pRaw === 0 ? this.curWcs : pRaw - 1;
+      const o = this.wcs[n];
+      if (o) {
+        if (l === 20) {
+          // offset -= value - current WPos (computed in the *current* WCS, like the firmware)
+          for (const k of ["x", "y", "z"] as const) {
+            const v = w[k.toUpperCase()];
+            if (v !== undefined) o[k] -= v - (this.mpos[k] - this.wco[k]);
+          }
+          for (const k of ["a", "b"] as const) {
+            const v = w[k.toUpperCase()];
+            if (v !== undefined) o[k] -= v - 0; // A/B are fixed at 0 in the fake
+          }
+        } else {
+          for (const k of ["x", "y", "z", "a", "b"] as const) {
+            const v = w[k.toUpperCase()];
+            if (v !== undefined) o[k] = v;
+          }
+        }
       }
     }
     this.text("ok\n");
@@ -403,6 +475,27 @@ export class FakeZ1 {
       else t[k] = v + this.wco[k];
     }
     return t;
+  }
+
+  private probeTriggered(p: Vec): boolean {
+    const s = this.probeSurfaces;
+    const bounds: Array<[number | undefined, number | undefined, number]> = [
+      [s.xMin, s.xMax, p.x],
+      [s.yMin, s.yMax, p.y],
+      [undefined, s.z, p.z],
+    ];
+    let any = false;
+    for (const [lo, hi, v] of bounds) {
+      if (lo !== undefined) {
+        any = true;
+        if (v < lo - EPS) return false;
+      }
+      if (hi !== undefined) {
+        any = true;
+        if (v > hi + EPS) return false;
+      }
+    }
+    return any;
   }
 
   private outOfLimits(t: Vec): boolean {
@@ -425,14 +518,80 @@ export class FakeZ1 {
     return true;
   }
 
-  private cmdG01(args: string[]): void {
-    const w = this.words(args);
-    const up = args.map((a) => a.toUpperCase());
-    const relative = up.includes("G91") || (!up.includes("G90") && !this.absolute);
-    if (up.includes("G91")) this.absolute = false;
-    if (up.includes("G90")) this.absolute = true;
-    const machine = up.includes("G53");
-    if (this.beginMove(this.target(w, relative, machine), w)) this.text("ok\n");
+  /**
+   * One line of G-code: modal words (G90/G91, G20/G21, G54-G59.3 ...) are applied first, then
+   * the motion (G0/G1, G38.x), G10 or nothing. G53 (machine coords) applies to this line only.
+   * Tokens may be space-separated or run together (`G91G0Z5`).
+   */
+  private cmdGLine(line: string): void {
+    const stripped = line.toUpperCase().replace(/\([^)]*\)/g, "").replace(/;.*$/, "");
+    const toks = stripped.match(/[A-Z]-?\d*\.?\d*/g) ?? [];
+    const w: Record<string, number> = {};
+    const gs: string[] = [];
+    for (const t of toks) {
+      if (t[0] === "G") gs.push(t);
+      else if (/^[A-Z]-?\d*\.?\d+$/.test(t)) w[t[0]!] = Number(t.slice(1));
+    }
+    let motion: "G0" | "G1" | undefined;
+    let probe: number | undefined;
+    let g10 = false;
+    let machine = false;
+    for (const g of gs) {
+      if (g === "G90") this.absolute = true;
+      else if (g === "G91") this.absolute = false;
+      else if (g === "G53") machine = true;
+      else if (g === "G10") g10 = true;
+      else if (/^G0?[01]$/.test(g)) motion = g.endsWith("1") ? "G1" : "G0";
+      else if (/^G38\.[2-5]$/.test(g)) probe = Number(g.slice(4));
+      else if (/^G5[4-9]$/.test(g)) this.curWcs = Number(g.slice(1)) - 54;
+      else if (/^G59\.[1-3]$/.test(g)) this.curWcs = 5 + Number(g.slice(4));
+      else if (/^G(17|18|19|20|21|40|49|80|94)$/.test(g)) continue; // modal state we don't model
+      else return this.text(`error:Unsupported command - ${line}\n`);
+    }
+    if (g10) return this.cmdG10(w);
+    if (probe !== undefined) return this.cmdProbe(probe, w);
+    const hasAxes = ["X", "Y", "Z"].some((k) => w[k] !== undefined);
+    if (motion === undefined && !hasAxes) return this.text("ok\n"); // pure modal line
+    if (this.beginMove(this.target(w, !this.absolute, machine), w)) this.text("ok\n");
+  }
+
+  /**
+   * G38.2/.3 probe toward, .4/.5 probe away (firmware ZProbe.cpp:~440 probe_XYZ). X/Y/Z are
+   * always a relative distance. Output `[PRB:x,y,z:flag]` (machine coords). .2/.4 with no contact
+   * raise alarm 3; the probe already being in the wrong state at the start also raises alarm 3.
+   */
+  private cmdProbe(sub: number, w: Record<string, number>): void {
+    if (this.state === "Alarm") return this.text("error:Alarm lock\n");
+    const d = { x: w["X"] ?? 0, y: w["Y"] ?? 0, z: w["Z"] ?? 0 };
+    if (d.x === 0 && d.y === 0 && d.z === 0) {
+      return this.text("error:at least one of X Y or Z must be specified, and be > or < 0\n");
+    }
+    if (w["F"] !== undefined && w["F"] > 0) this.feed = w["F"];
+    const away = sub === 4 || sub === 5;
+    if (this.probeTriggered(this.mpos) !== away) {
+      this.text("Error:ZProbe triggered before move, aborting command.\n");
+      this.raiseAlarm(3);
+      return;
+    }
+    const target = { x: this.mpos.x + d.x, y: this.mpos.y + d.y, z: this.mpos.z + d.z };
+    for (const k of ["x", "y", "z"] as const) target[k] = Math.min(LIMITS[k][1], Math.max(LIMITS[k][0], target[k]));
+    this.motion = { kind: "probe", target, sub };
+    if (this.state !== "Hold") this.state = "Run";
+  }
+
+  private finishProbe(sub: number, found: boolean): void {
+    const p = { ...this.mpos };
+    this.lastProbe = { x: p.x, y: p.y, z: p.z, ok: found };
+    this.text(`[PRB:${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)}:${found ? 1 : 0}]\n`);
+    this.motion = undefined;
+    this.state = "Idle";
+    if (!found && (sub === 2 || sub === 4)) {
+      this.text("ALARM: Probe fail\n");
+      this.raiseAlarm(3);
+      return;
+    }
+    this.text("ok\n");
+    this.flushM400();
   }
 
   private cmdJog(args: string[]): void {
@@ -592,6 +751,7 @@ export class FakeZ1 {
     const ok = this.pendingOk;
     this.pendingOk = [];
     for (const f of ok) f();
+    this.flushM400();
   }
 
   private step(): void {
@@ -618,6 +778,23 @@ export class FakeZ1 {
     }
     const d = { x: m.target.x - this.mpos.x, y: m.target.y - this.mpos.y, z: m.target.z - this.mpos.z };
     const len = Math.hypot(d.x, d.y, d.z);
+    if (m.kind === "probe") {
+      // walk the segment in 0.01 mm increments so contact is found at the surface
+      const away = m.sub === 4 || m.sub === 5;
+      if (len <= EPS) return this.finishProbe(m.sub, false); // already at the travel limit
+      let left = Math.min(dist, len);
+      while (left > 0) {
+        const s = Math.min(0.01, left);
+        for (const k of ["x", "y", "z"] as const) this.mpos[k] += (d[k] / len) * s;
+        left -= s;
+        if (this.probeTriggered(this.mpos) === !away) return this.finishProbe(m.sub, true);
+      }
+      if (len <= dist) {
+        this.mpos = { ...m.target };
+        return this.finishProbe(m.sub, false);
+      }
+      return;
+    }
     if (len <= dist) {
       this.mpos = { ...m.target };
       if (m.kind === "home") this.homed = true;
