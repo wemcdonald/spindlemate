@@ -24,10 +24,10 @@ export function ConnectionBar() {
         )}
       </span>
       <span className="spacer" />
-      <button disabled={link !== "open" || readOnly} title={readOnly ? RO_TIP : undefined} onClick={() => send({ type: "release" })}>
+      <button disabled={link !== "open"} onClick={() => send({ type: "release" })}>
         Release
       </button>
-      <button disabled={link !== "open" || readOnly} title={readOnly ? RO_TIP : undefined} onClick={() => send({ type: "reconnect" })}>
+      <button disabled={link !== "open"} onClick={() => send({ type: "reconnect" })}>
         Reconnect
       </button>
       <StopButton />
