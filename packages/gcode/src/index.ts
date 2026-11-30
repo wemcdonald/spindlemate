@@ -17,7 +17,8 @@
  * - G28/G30 (default 'smoothie'): `G53 G0` to the stored X/Y only, Z unchanged, axis words ignored
  *   (flagged unsupported). Option g28Mode 'grbl' predicts intermediate point then all axes. Always uncertain.
  * - $H / G28.2: Z homes first, then X/Y; home = MPos {-1,-1,-1} (Z1 soft max), A unchanged. Configurable.
- * - G38.2-.5 run immediately and do not replace the modal motion mode; endpoint = commanded target.
+ * - G38.2-.5 run immediately and do not replace the modal motion mode; axis words are a relative delta
+ *   regardless of G90/G91 (Z1 ZProbe.cpp probe_XYZ); endpoint = start + delta (worst case).
  * - G53 in G91 is treated as absolute machine coords but flagged unsupported + uncertain.
  * - G4 P is seconds. M6 on the Z1 measures tool length, so position and Z tool offset become uncertain.
  * - M2/M30 reset G90/G17/G54/M5/M9 and end run(); G92 survives.

@@ -1,0 +1,115 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { FakeZ1 } from "fake-z1";
+import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type Plan } from "@mc/protocol";
+import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "../src/driver.js";
+import { PlanService } from "../src/plans.js";
+import { Store } from "../src/store.js";
+import { tcpTransport } from "../src/transport.js";
+import { safetyClassifier } from "../src/classifier.js";
+import { liveSnapshot } from "../src/snapshot.js";
+import { probeZ, cornerXY } from "../src/routines.js";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
+
+async function until(fn: () => boolean, ms = 15000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error("timeout");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+async function setup(surfaces: ConstructorParameters<typeof FakeZ1>[0] extends infer O ? O extends { probeSurfaces?: infer S } ? S : never : never) {
+  const fake = new FakeZ1({ tcpPort: 0, speedMmPerSec: 400, probeSurfaces: surfaces });
+  const { tcpPort } = await fake.start();
+  cleanups.push(() => fake.stop());
+  const driver = new MachineDriver({ ...DEFAULT_DRIVER_OPTIONS, host: "127.0.0.1", port: tcpPort, transport: tcpTransport, readOnly: false, discoveryPort: undefined });
+  cleanups.push(() => driver.stop());
+  driver.start();
+  await until(() => driver.connection === "connected" && driver.lastStatus !== undefined);
+  const store = new Store(":memory:");
+  cleanups.push(() => store.close());
+  const plans = new PlanService({
+    driver,
+    store,
+    classifier: safetyClassifier,
+    safety: () => DEFAULT_SAFETY_CONFIG,
+    approvalMode: () => "plan_with_checkpoints",
+    snapshot: () => liveSnapshot(driver),
+    parseProbe: parseProbeLine,
+    idleTimeoutMs: 10000,
+  });
+  return { fake, driver, plans };
+}
+
+/** Approve, then answer every confirm prompt; record the prompts. */
+async function runConfirmingAll(plans: PlanService, p: Plan): Promise<string[]> {
+  const prompts: string[] = [];
+  await plans.approve(p.id);
+  for (;;) {
+    await until(() => p.status !== "running");
+    if (p.status === "paused" && p.pause?.kind === "confirm") {
+      prompts.push(`${p.pause.step}:${p.pause.prompt}`);
+      plans.continue(p.id);
+      continue;
+    }
+    return prompts;
+  }
+}
+
+describe("probing routines end-to-end (fake-z1 + real classifier + executor)", () => {
+  it("refuses motion before homing", async () => {
+    const { plans } = await setup({ z: -40 });
+    const p = await plans.submit(probeZ({ maxDepth: 60 }), "ui");
+    expect(p.status).toBe("rejected");
+    expect(p.message).toMatch(/home/i);
+  });
+
+  it("Z probe: retract/XY auto, descents ask, captures top Z and zeroes G54", async () => {
+    const { plans, driver } = await setup({ z: -40 });
+    await driver.home("ui");
+    await until(() => driver.homed === true && driver.lastStatus?.state === "Idle");
+    const p = await plans.submit(probeZ({ x: -100, y: -100, rapidDown: 20, maxDepth: 40, feed: 300, zeroWcs: "G54" }), "ui");
+    expect(p.status, p.message).toBe("proposed");
+    const verdicts = p.steps.map((s) => `${s.description.split(" ")[0]}:${s.verdict.verdict}`);
+    expect(verdicts[0]).toBe("Retract:auto");
+    expect(verdicts[1]).toBe("Move:auto");
+    expect(verdicts[2]).toBe("Rapid:confirm");
+    expect(verdicts[3]).toBe("Probe:confirm");
+    const prompts = await runConfirmingAll(plans, p);
+    expect(p.status, p.message).toBe("done");
+    expect(prompts.some((q) => /20 mm/.test(q))).toBe(true);
+    expect(p.results["topZ"]?.value).toBeCloseTo(-40, 1);
+    expect(driver.lastStatus?.mpos.z).toBeCloseTo(-1, 1);
+    const o = await driver.readOffsets("ui");
+    expect(o.wcs.G54?.z).toBeCloseTo(-40, 1);
+  });
+
+  it("probe miss pauses with probe_failed", async () => {
+    const { plans, driver } = await setup({});
+    await driver.home("ui");
+    await until(() => driver.homed === true && driver.lastStatus?.state === "Idle");
+    const p = await plans.submit(probeZ({ maxDepth: 10, feed: 600 }), "ui");
+    await plans.approve(p.id);
+    await until(() => p.status === "paused");
+    plans.continue(p.id); // confirm the probe
+    await until(() => (p.status === "paused" && p.pause?.kind !== "confirm") || p.status === "failed");
+    expect(p.pause?.kind).toBe("probe_failed");
+    await plans.stop();
+  });
+
+  it("corner XY captures both faces", async () => {
+    const { plans, driver } = await setup({ z: -40, xMin: -150, yMin: -150 });
+    await driver.home("ui");
+    await until(() => driver.homed === true && driver.lastStatus?.state === "Idle");
+    const p = await plans.submit(cornerXY({ cornerX: -150, cornerY: -150, topZ: -40, feed: 600 }), "ui");
+    expect(p.status, p.message).toBe("proposed");
+    await runConfirmingAll(plans, p);
+    expect(p.status, p.message).toBe("done");
+    expect(p.results["leftX"]?.value).toBeCloseTo(-150, 1);
+    expect(p.results["frontY"]?.value).toBeCloseTo(-150, 1);
+  });
+});

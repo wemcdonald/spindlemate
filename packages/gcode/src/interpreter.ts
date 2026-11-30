@@ -767,7 +767,9 @@ export class Interpreter {
           this.warn(ctx, `${mode} without axis words`, "error");
           return;
         }
-        const t = this.target(val, false, relative, factor);
+        // Z1 firmware (ZProbe.cpp probe_XYZ -> delta_move): axis words are a relative delta in mm,
+        // regardless of G90/G91.
+        const t = this.target(val, false, true, factor);
         const from = s.mpos;
         let moved = 0;
         for (const ax of AXES) if (t.to[ax] !== from[ax]) moved |= AXIS_BIT[ax];

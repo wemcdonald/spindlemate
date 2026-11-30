@@ -258,15 +258,16 @@ describe("arcs", () => {
 });
 
 describe("probing", () => {
-  it("G38.2 is a probe move to the commanded target, uncertain", () => {
-    const { last } = seq(["G38.2 Z-10 F100"], OFF);
+  it("G38.2 is a probe move by a relative delta (Z1 firmware), uncertain", () => {
+    const { last } = seq(["G90", "G38.2 Z-10 F100"], OFF);
     const m = last.moves[0]!;
     expect(m.kind).toBe("probe");
     expect(m.probe).toBe(true);
     expect(m.uncertain).toBe(true);
-    close(m.to, { z: -30 });
+    expect(m.to.z).toBeCloseTo(m.from.z - 10);
+    expect(m.to.x).toBeCloseTo(m.from.x);
     expect(maskAxes(last.state.uncertain.position)).toEqual(["z"]);
-    expect(last.events).toEqual([{ type: "probe", line: 1, mode: "G38.2" }]);
+    expect(last.events).toEqual([{ type: "probe", line: 2, mode: "G38.2" }]);
   });
   it.each(["G38.3", "G38.4", "G38.5"])("%s also a probe", (g) => {
     const { last } = seq([`G91 ${g} X5 F50`]);

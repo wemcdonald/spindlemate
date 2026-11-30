@@ -61,6 +61,9 @@ importers:
       '@mc/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@mc/safety':
+        specifier: workspace:*
+        version: link:../safety
       better-sqlite3:
         specifier: ^11.7.0
         version: 11.10.0

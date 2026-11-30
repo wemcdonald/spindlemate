@@ -357,6 +357,8 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
     clearTimeout(a.timeout);
     clearTimeout(a.quietTimer);
     this.active = undefined;
+    // A fast homing cycle can finish between polls; the `ok` to $H marks it seen.
+    if (this.homeRequested && /^(\$H|G28(\.2)?)$/i.test(a.cmd.line) && a.lines.some((l) => /^ok/i.test(l))) this.homingSeen = true;
     a.cmd.resolve(a.lines);
     this.pump();
   }

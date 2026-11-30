@@ -379,6 +379,10 @@ export class PlanService extends EventEmitter<PlanEvents> {
         this.checkStop(plan);
         const reply = await this.deps.driver.command(line, src);
         const err = reply.find((l) => /^(error|alarm|!!)/i.test(l));
+        if (err && /alarm/i.test(err)) {
+          const probe = step.verdict.categories.includes("probe");
+          throw new Interrupt({ kind: probe ? "probe_failed" : "alarm", step: step.index, message: err }, undefined);
+        }
         if (err) throw new Error(`Machine rejected "${line}": ${err}`);
       }
       // Wait for queued motion to finish, then for the controller to report Idle.

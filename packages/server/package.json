@@ -16,7 +16,8 @@
     "@fastify/static": "^8.0.3",
     "better-sqlite3": "^11.7.0",
     "@mc/gcode": "workspace:*",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "@mc/safety": "workspace:*"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
