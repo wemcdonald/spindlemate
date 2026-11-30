@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "@mc/protocol";
+import type { ClientMessage, ServerMessage, SessionInfo } from "@mc/protocol";
 import { addToast, appendConsole, IDLE_JOB, useStore } from "./store.ts";
 
 function desktopNotify(title: string, body: string | undefined): void {
@@ -66,6 +66,9 @@ function handle(msg: ServerMessage): void {
     case "files":
       set({ filesDir: msg.dir, files: msg.entries });
       break;
+    case "settings":
+      set({ settings: msg.settings });
+      break;
     case "error":
       set({ lastError: msg.message });
       addToast({ level: "error", title: "Error", body: msg.message });
@@ -96,9 +99,31 @@ export function connectSocket(): void {
     if (socket !== ws) return;
     useStore.setState({ link: "closed", connection: "disconnected", job: IDLE_JOB });
     const delay = Math.min(10000, 500 * 2 ** attempt++);
-    timer = setTimeout(connectSocket, delay);
+    timer = setTimeout(() => void reconnectIfAllowed(), delay);
   };
   ws.onerror = () => ws.close();
+}
+
+/** A rejected upgrade (401) looks like any close, so ask the session endpoint before retrying. */
+async function reconnectIfAllowed(): Promise<void> {
+  try {
+    const res = await fetch("/api/session", { credentials: "same-origin" });
+    const session = (await res.json()) as SessionInfo;
+    useStore.setState({ session });
+    if (session.authRequired && !session.loggedIn) return; // the login screen takes over
+  } catch {
+    /* server down: keep retrying */
+  }
+  connectSocket();
+}
+
+/** Close the socket and stop reconnecting (logout). */
+export function disconnectSocket(): void {
+  if (timer) clearTimeout(timer);
+  const ws = socket;
+  socket = undefined;
+  ws?.close();
+  useStore.setState({ link: "closed", connection: "disconnected", job: IDLE_JOB });
 }
 
 export function send(msg: ClientMessage): void {

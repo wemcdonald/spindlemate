@@ -1,5 +1,16 @@
 import { create } from "zustand";
-import type { ConnectionState, ConsoleLine, Diagnose, FileEntry, JobState, LibraryFile, MachineIdentity, MachineStatus } from "@mc/protocol";
+import type {
+  ConnectionState,
+  ConsoleLine,
+  Diagnose,
+  FileEntry,
+  JobState,
+  LibraryFile,
+  MachineIdentity,
+  MachineStatus,
+  PublicSettings,
+  SessionInfo,
+} from "@mc/protocol";
 
 export type LinkState = "open" | "connecting" | "closed";
 
@@ -20,6 +31,10 @@ export interface UiState {
   /** library file open in the toolpath preview */
   previewId: string | undefined;
   toasts: Toast[];
+  /** undefined until `/api/session` has answered */
+  session: SessionInfo | undefined;
+  /** undefined until `/api/settings` has loaded */
+  settings: PublicSettings | undefined;
 }
 
 export interface Toast {
@@ -54,6 +69,8 @@ export const useStore = create<UiState>(() => ({
   job: IDLE_JOB,
   previewId: undefined,
   toasts: [],
+  session: undefined,
+  settings: undefined,
 }));
 
 let toastSeq = 0;
