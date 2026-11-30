@@ -9,9 +9,10 @@
  */
 import net from "node:net";
 import dgram from "node:dgram";
-import { FrameDecoder, FrameType, encodeFrame } from "@mc/protocol";
+import { createHash } from "node:crypto";
+import { FrameDecoder, FrameType, encodeFrame, type Frame } from "@mc/protocol";
 
-export type SimState = "Idle" | "Run" | "Home" | "Alarm" | "Hold" | "Tool" | "Sleep";
+export type SimState = "Idle" | "Run" | "Home" | "Alarm" | "Hold" | "Tool" | "Sleep" | "Pause";
 
 export interface FakeZ1Options {
   /** default 2222; 0 = ephemeral */
@@ -21,6 +22,8 @@ export interface FakeZ1Options {
   name?: string;
   maxClients?: number;
   speedMmPerSec?: number;
+  /** how long `play` takes to run a job to completion; default 3000 */
+  playDurationMs?: number;
   log?: ((msg: string) => void) | undefined;
 }
 
@@ -40,24 +43,52 @@ type Motion =
   | { kind: "home"; target: Vec }
   | { kind: "jog"; dir: Vec; lastKeepalive: number };
 
-const DIR_TREE: Record<string, Array<{ name: string; size: number; date: string }>> = {
-  "/sd/gcodes": [
-    { name: ".md5/", size: 0, date: "20260516120042" },
-    { name: "Examples/", size: 0, date: "20260516120042" },
-    { name: ".lz/", size: 0, date: "20260529083546" },
-    { name: "goto-pack-pos-z1.nc", size: 54, date: "20260529165326" },
-    { name: "TopClamp.nc", size: 214495, date: "20260602104532" },
-    { name: "menorah-setup1-dish-hole.nc", size: 2695291, date: "20261129022240" },
-    { name: "menorah-setup2-probe.nc", size: 1319, date: "20261129203802" },
-    { name: "menorah-setup2-v3.nc", size: 480385, date: "20261129205452" },
-  ],
-  "/sd/gcodes/Examples": [
-    { name: "circle.nc", size: 1842, date: "20260516120042" },
-    { name: "facing.nc", size: 5310, date: "20260516120042" },
-  ],
-  "/sd/gcodes/.md5": [],
-  "/sd/gcodes/.lz": [],
-};
+interface SdEntry {
+  dir: boolean;
+  size: number;
+  date: string;
+  /** undefined for seeded files whose content we don't have */
+  data: Uint8Array | undefined;
+}
+
+const SEED: Array<[string, boolean, number, string]> = [
+  ["/sd", true, 0, "20260516120042"],
+  ["/sd/gcodes", true, 0, "20260516120042"],
+  ["/sd/gcodes/.md5", true, 0, "20260516120042"],
+  ["/sd/gcodes/Examples", true, 0, "20260516120042"],
+  ["/sd/gcodes/.lz", true, 0, "20260529083546"],
+  ["/sd/gcodes/goto-pack-pos-z1.nc", false, 54, "20260529165326"],
+  ["/sd/gcodes/TopClamp.nc", false, 214495, "20260602104532"],
+  ["/sd/gcodes/menorah-setup1-dish-hole.nc", false, 2695291, "20261129022240"],
+  ["/sd/gcodes/menorah-setup2-probe.nc", false, 1319, "20261129203802"],
+  ["/sd/gcodes/menorah-setup2-v3.nc", false, 480385, "20261129205452"],
+  ["/sd/gcodes/Examples/circle.nc", false, 1842, "20260516120042"],
+  ["/sd/gcodes/Examples/facing.nc", false, 5310, "20260516120042"],
+];
+
+const parentOf = (p: string): string => p.slice(0, Math.max(0, p.lastIndexOf("/"))) || "/";
+const nameOf = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
+const stamp = (): string => new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+/** inverse of protocol escapePath */
+const unescapePath = (p: string): string =>
+  p.replace(/\x01/g, " ").replace(/\x02/g, "?").replace(/\x03/g, "&").replace(/\x04/g, "!").replace(/\x05/g, "~");
+
+interface UploadState {
+  path: string;
+  md5: string;
+  count: number;
+  size: number;
+  next: number;
+  chunks: Uint8Array[];
+}
+
+interface Job {
+  path: string;
+  totalLines: number;
+  /** fractional lines played */
+  played: number;
+  elapsedMs: number;
+}
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -66,6 +97,7 @@ const f4 = (n: number) => (Math.abs(n) < 5e-5 ? 0 : n).toFixed(4);
 interface Client {
   sock: net.Socket;
   decoder: FrameDecoder;
+  upload?: UploadState | undefined;
 }
 
 export class FakeZ1 {
@@ -92,6 +124,11 @@ export class FakeZ1 {
   private silentUntil = 0;
   private lastTick = 0;
   private port = 0;
+  private sd = new Map<string, SdEntry>();
+  private job: Job | undefined;
+  private corruptNext = false;
+  /** number of B6 resend requests sent so far (fault injection / tests) */
+  uploadRetries = 0;
 
   constructor(options: FakeZ1Options = {}) {
     this.opts = {
@@ -100,12 +137,23 @@ export class FakeZ1 {
       name: options.name ?? "FakeZ1",
       maxClients: options.maxClients ?? 1,
       speedMmPerSec: options.speedMmPerSec ?? 50,
+      playDurationMs: options.playDurationMs ?? 3000,
       discovery: options.discovery,
       log: options.log,
     };
   }
 
+  /** Contents of a file on the in-memory SD, or undefined (seeded files have no content). */
+  readFile(path: string): Uint8Array | undefined {
+    return this.sd.get(path)?.data;
+  }
+  /** Make the next upload data block fail once, so the fake asks for a B6 resend. */
+  corruptNextUploadBlock(): void {
+    this.corruptNext = true;
+  }
+
   async start(): Promise<{ tcpPort: number }> {
+    for (const [p, dir, size, date] of SEED) this.sd.set(p, { dir, size, date, data: undefined });
     this.server = net.createServer((s) => this.onConnection(s));
     await new Promise<void>((res, rej) => {
       this.server!.once("error", rej);
@@ -195,6 +243,7 @@ export class FakeZ1 {
       for (const f of client.decoder.push(chunk)) {
         if (f.type === FrameType.Realtime) this.onRealtime(f.payload[0] ?? 0);
         else if (f.type === FrameType.Command) this.onCommand(dec.decode(f.payload).replace(/[\r\n]+$/, "").trim());
+        else if (f.type >= FrameType.FileStart && f.type <= FrameType.FileRetry) this.onFileFrame(client, f);
       }
     });
   }
@@ -222,6 +271,7 @@ export class FakeZ1 {
         break;
       case 0x18: // soft reset
         this.motion = undefined;
+        this.job = undefined;
         this.pendingOk = [];
         if (this.state !== "Alarm") this.state = "Idle";
         break;
@@ -239,12 +289,14 @@ export class FakeZ1 {
     const w = { x: m.x - this.wco.x, y: m.y - this.wco.y, z: m.z - this.wco.z };
     const moving = this.motion !== undefined && this.state !== "Hold";
     const h = this.state === "Alarm" ? `|H:${this.haltReason}` : "";
+    const j = this.job;
+    const p = j ? `|P:${Math.floor(j.played)},${Math.floor((j.played / j.totalLines) * 100)},${Math.floor(j.elapsedMs / 1000)}` : "";
     return (
       `<${this.state}|MPos:${f4(m.x)},${f4(m.y)},${f4(m.z)},0.0000,0.0000` +
       `|WPos:${f4(w.x)},${f4(w.y)},${f4(w.z)},0.0000,0.0000` +
       `|F:${moving ? this.feed.toFixed(1) : "0.0"},${this.feed.toFixed(1)},100.0` +
       `|S:${this.spindleRpm.toFixed(1)},12000.0,100.0,0,40.3,29.0,1,1,0,0` +
-      `|T:${this.tool},${this.tlo.toFixed(3)},2|L:0, 0, 0, 0.0,100.0${h}|C:3,1,0,${this.absolute ? 1 : 0}|E:0,0,0,0,0>\n`
+      `|T:${this.tool},${this.tlo.toFixed(3)},2|L:0, 0, 0, 0.0,100.0${h}${p}|C:3,1,0,${this.absolute ? 1 : 0}|E:0,0,0,0,0>\n`
     );
   }
 
@@ -284,6 +336,22 @@ export class FakeZ1 {
     if (lc === "ftype") return this.text("ftype = nc\r\n");
     if (lc === "diagnose") return this.broadcast(FrameType.Diagnose, this.diagnose());
     if (lc === "ls") return this.cmdLs(args);
+    if (lc === "play") return this.cmdPlay(args);
+    if (lc === "suspend") {
+      if (this.job && this.state === "Run") this.state = "Pause";
+      return;
+    }
+    if (lc === "resume") {
+      if (this.job && this.state === "Pause") this.state = "Run";
+      return;
+    }
+    if (lc === "abort") {
+      this.job = undefined;
+      if (this.state === "Run" || this.state === "Pause") this.state = "Idle";
+      return;
+    }
+    if (lc === "rm") return this.cmdRm(args);
+    if (lc === "mv") return this.cmdMv(args);
     if (lc === "time") return this.text("ok\n");
     if (/^M821$/i.test(cmd)) {
       this.light = true;
@@ -384,12 +452,13 @@ export class FakeZ1 {
   }
 
   private cmdLs(args: string[]): void {
-    const path = (args.filter((a) => !a.startsWith("-"))[0] ?? "/sd/gcodes").replace(/\/+$/, "") || "/";
-    const entries = DIR_TREE[path];
-    if (!entries) return this.broadcast(FrameType.LoadError, "Load directory error\r\n");
+    const path = unescapePath(args.filter((a) => !a.startsWith("-"))[0] ?? "/sd/gcodes").replace(/\/+$/, "") || "/";
+    if (!this.sd.get(path)?.dir) return this.broadcast(FrameType.LoadError, "Load directory error\r\n");
     let chunk = "";
-    for (const e of entries) {
-      const l = e.name.endsWith("/") ? `${e.name} ${e.size} ${e.date}\r\n` : `${e.name}  ${e.size} ${e.date}\r\n`;
+    for (const [p, e] of this.sd) {
+      if (parentOf(p) !== path) continue;
+      const n = nameOf(p);
+      const l = e.dir ? `${n}/ ${e.size} ${e.date}\r\n` : `${n}  ${e.size} ${e.date}\r\n`;
       if (chunk.length + l.length > 4000) {
         this.broadcast(FrameType.LoadInfo, chunk);
         chunk = "";
@@ -398,6 +467,122 @@ export class FakeZ1 {
     }
     if (chunk) this.broadcast(FrameType.LoadInfo, chunk);
     this.broadcast(FrameType.LoadFinish, "Load directory finished.\r\n");
+  }
+
+  private cmdRm(args: string[]): void {
+    const path = unescapePath(args.filter((a) => !a.startsWith("-"))[0] ?? "");
+    if (!this.sd.has(path)) return this.text("error:file not found\n");
+    for (const p of [...this.sd.keys()]) if (p === path || p.startsWith(`${path}/`)) this.sd.delete(p);
+  }
+
+  private cmdMv(args: string[]): void {
+    const [from, to] = args.filter((a) => !a.startsWith("-")).map(unescapePath);
+    if (!from || !to || !this.sd.has(from) || this.sd.get(to)?.dir === false) return this.text("error:mv failed\n");
+    if (!this.sd.get(parentOf(to))?.dir) return this.text("error:mv failed\n");
+    for (const [p, e] of [...this.sd]) {
+      if (p !== from && !p.startsWith(`${from}/`)) continue;
+      this.sd.delete(p);
+      this.sd.set(to + p.slice(from.length), e);
+    }
+  }
+
+  // ---- job (play) ----
+  private cmdPlay(args: string[]): void {
+    const path = unescapePath(args.filter((a) => !a.startsWith("-"))[0] ?? "");
+    // Real firmware silently ignores play unless homed (and idle).
+    if (!this.homed || this.state !== "Idle") return;
+    const f = this.sd.get(path);
+    if (!f || f.dir) return this.text("error:File not found\n");
+    const lines = f.data ? f.data.reduce((n, b) => (b === 10 ? n + 1 : n), 0) || 1 : Math.max(1, Math.round(f.size / 25));
+    this.job = { path, totalLines: lines, played: 0, elapsedMs: 0 };
+    this.state = "Run";
+  }
+
+  private stepJob(dtMs: number): void {
+    const j = this.job;
+    if (!j || this.state !== "Run") return;
+    j.elapsedMs += dtMs;
+    j.played = Math.min(j.totalLines, (j.elapsedMs / this.opts.playDurationMs) * j.totalLines);
+    if (j.elapsedMs >= this.opts.playDurationMs) {
+      this.job = undefined;
+      this.state = "Idle";
+    }
+  }
+
+  // ---- file transfer (host -> machine upload) ----
+  private send(c: Client, type: number, payload: Uint8Array | string = new Uint8Array()): void {
+    if (Date.now() < this.silentUntil || c.sock.destroyed) return;
+    c.sock.write(Buffer.from(encodeFrame(type, typeof payload === "string" ? enc.encode(payload) : payload)));
+  }
+
+  private onFileFrame(c: Client, f: Frame): void {
+    switch (f.type) {
+      case FrameType.FileStart: {
+        const m = /^upload\s+(\S+)/.exec(dec.decode(f.payload));
+        if (!m) return this.send(c, FrameType.FileCancel, "Error: unsupported transfer\n");
+        const path = unescapePath(m[1]!);
+        if (this.state === "Run" || this.state === "Pause" || this.state === "Home" || this.job || [...this.clients].some((o) => o !== c && o.upload)) {
+          return this.send(c, FrameType.Busy, "busy\n");
+        }
+        if (!this.sd.get(parentOf(path))?.dir || this.sd.get(path)?.dir) return this.send(c, FrameType.FileCancel, "Error: can't open file\n");
+        c.upload = { path, md5: "", count: 0, size: 0, next: 1, chunks: [] };
+        return;
+      }
+      case FrameType.FileMd5: {
+        const u = c.upload;
+        if (!u) return;
+        u.md5 = dec.decode(f.payload).trim();
+        const cur = this.sd.get(u.path);
+        if (cur?.data && createHash("md5").update(cur.data).digest("hex") === u.md5) {
+          c.upload = undefined;
+          return this.send(c, FrameType.FileCancel, "ok");
+        }
+        return this.send(c, FrameType.FileView);
+      }
+      case FrameType.FileView: {
+        const u = c.upload;
+        if (!u || f.payload.length < 6) return;
+        const v = new DataView(f.payload.buffer, f.payload.byteOffset, f.payload.length);
+        u.count = v.getUint32(0, false);
+        u.next = 1;
+        return this.requestBlock(c, u);
+      }
+      case FrameType.FileData: {
+        const u = c.upload;
+        if (!u || f.payload.length < 4) return;
+        const seq = new DataView(f.payload.buffer, f.payload.byteOffset, 4).getUint32(0, false);
+        if (seq !== u.next) return this.send(c, FrameType.FileRetry, "Error: bad sequence!retry...");
+        if (this.corruptNext) {
+          this.corruptNext = false;
+          this.uploadRetries += 1;
+          return this.send(c, FrameType.FileRetry, "Error: File Write error!retry...");
+        }
+        u.chunks.push(f.payload.slice(4));
+        u.next += 1;
+        if (u.next <= u.count) return this.requestBlock(c, u);
+        const total = u.chunks.reduce((n, b) => n + b.length, 0);
+        const data = new Uint8Array(total);
+        let off = 0;
+        for (const b of u.chunks) {
+          data.set(b, off);
+          off += b.length;
+        }
+        c.upload = undefined;
+        if (createHash("md5").update(data).digest("hex") !== u.md5) return this.send(c, FrameType.FileCancel, "Error: md5 mismatch\n");
+        this.sd.set(u.path, { dir: false, size: total, date: stamp(), data });
+        this.send(c, FrameType.FileEnd, "ok\r\n");
+        return this.send(c, FrameType.Text, `Info: upload success: ${u.path}.\r\n`);
+      }
+      case FrameType.FileCancel:
+        c.upload = undefined;
+        return;
+    }
+  }
+
+  private requestBlock(c: Client, u: UploadState): void {
+    const p = new Uint8Array(4);
+    new DataView(p.buffer).setUint32(0, u.next, false);
+    this.send(c, FrameType.FileData, p);
   }
 
   // ---- motion simulation ----
@@ -413,6 +598,7 @@ export class FakeZ1 {
     const now = Date.now();
     const dt = Math.min((now - this.lastTick) / 1000, 0.2);
     this.lastTick = now;
+    this.stepJob(dt * 1000);
     const m = this.motion;
     if (!m || this.state === "Hold" || this.state === "Alarm") return;
     const dist = this.opts.speedMmPerSec * dt;

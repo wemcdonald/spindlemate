@@ -1,9 +1,13 @@
 import { createSocket, type Socket as UdpSocket } from "node:dgram";
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
   FrameDecoder,
   FrameType,
   READONLY_REALTIME,
+  UploadSession,
+  cancelFrame,
+  escapePath,
   commandFrame,
   isReadOnlyCommand,
   parseDiagnose,
@@ -18,6 +22,7 @@ import {
   type JogAxis,
   type MachineIdentity,
   type MachineStatus,
+  type UploadResult,
 } from "@mc/protocol";
 import type { Transport, TransportFactory } from "./transport.js";
 
@@ -80,6 +85,17 @@ interface PendingCommand {
   reject: (e: Error) => void;
 }
 
+/** Machine gives up after 9 s of silence during a transfer. */
+export const UPLOAD_INACTIVITY_MS = 9000;
+
+interface ActiveUpload {
+  session: UploadSession;
+  onProgress: ((sent: number, total: number) => void) | undefined;
+  resolve: (r: { skipped: boolean }) => void;
+  reject: (e: Error) => void;
+  timer: NodeJS.Timeout | undefined;
+}
+
 const REALTIME = { status: 0x3f, hold: 0x21, resume: 0x7e, reset: 0x18, jogStop: 0x19, jogKeepalive: 0x1a } as const;
 
 const td = new TextDecoder();
@@ -105,6 +121,8 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
   private queue: PendingCommand[] = [];
   private active: { cmd: PendingCommand; lines: string[]; quietTimer: NodeJS.Timeout | undefined; timeout: NodeJS.Timeout } | undefined;
   private jogging = false;
+  private uploadCtl: ActiveUpload | undefined;
+  private uploadStarting = false;
   lastStatus: MachineStatus | undefined;
   lastDiagnose: Diagnose | undefined;
   identity: MachineIdentity | undefined;
@@ -176,6 +194,86 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
     this.transport.write(realtimeFrame(byte));
   }
 
+  /** Start the loaded job (`play`). Silently ignored by firmware unless homed and idle. */
+  async play(path: string, source: CommandSource = "ui"): Promise<void> {
+    await this.command(`play ${escapePath(path)}`, source, { expectReply: false });
+  }
+  async pauseJob(source: CommandSource = "ui"): Promise<void> {
+    await this.command("suspend", source, { expectReply: false });
+  }
+  async resumeJob(source: CommandSource = "ui"): Promise<void> {
+    await this.command("resume", source, { expectReply: false });
+  }
+  async abortJob(source: CommandSource = "ui"): Promise<void> {
+    await this.command("abort", source, { expectReply: false });
+  }
+
+  /**
+   * Upload a file to the machine's SD card (uncompressed, Z1 framed B0-B6 protocol).
+   * Pauses status polling and the command queue for the duration. Not allowed read-only.
+   * Resolves `skipped: true` when the machine already has a file with the same MD5.
+   */
+  async upload(
+    remotePath: string,
+    bytes: Uint8Array,
+    onProgress?: (sent: number, total: number) => void,
+  ): Promise<{ skipped: boolean }> {
+    if (this.opts.readOnly) throw new ReadOnlyError(`upload ${remotePath}`);
+    if (this.uploadCtl || this.uploadStarting) throw new Error("Another upload is already in progress");
+    if (this.state !== "connected" && this.state !== "stale") throw new Error(`Machine not connected (${this.state})`);
+    const session = new UploadSession({ remotePath, data: bytes, md5: createHash("md5").update(bytes).digest("hex") });
+    this.uploadStarting = true;
+    try {
+      // let an in-flight command finish, and block new ones, before taking the wire
+      const end = Date.now() + this.opts.commandTimeoutMs + 1000;
+      while (this.active && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
+      if (!this.transport) throw new Error("Machine not connected");
+      return await new Promise<{ skipped: boolean }>((resolve, reject) => {
+        const ctl: ActiveUpload = { session, onProgress, resolve, reject, timer: undefined };
+        this.uploadCtl = ctl;
+        this.stopPolling();
+        this.emit("sent", `upload ${remotePath} (${bytes.length} bytes)`, "ui");
+        this.armUploadTimer(ctl);
+        for (const b of session.start()) this.transport!.write(b);
+      });
+    } finally {
+      this.uploadStarting = false;
+    }
+  }
+
+  private armUploadTimer(ctl: ActiveUpload): void {
+    clearTimeout(ctl.timer);
+    ctl.timer = setTimeout(() => this.endUpload(ctl, undefined, "upload timed out (no answer from machine)"), UPLOAD_INACTIVITY_MS);
+  }
+
+  private endUpload(ctl: ActiveUpload, ok: { skipped: boolean } | undefined, error: string | undefined): void {
+    if (this.uploadCtl !== ctl) return;
+    clearTimeout(ctl.timer);
+    this.uploadCtl = undefined;
+    if (error !== undefined) {
+      try {
+        this.transport?.write(cancelFrame()); // free the machine's transfer slot
+      } catch {
+        /* connection gone */
+      }
+    }
+    if (this.transport) {
+      this.lastFrameAt = Date.now();
+      this.startPolling();
+    }
+    if (error !== undefined) ctl.reject(new Error(error));
+    else ctl.resolve(ok ?? { skipped: false });
+    this.pump();
+  }
+
+  private applyUpload(ctl: ActiveUpload, r: UploadResult): void {
+    for (const b of r.send) this.transport?.write(b);
+    if (r.progress) ctl.onProgress?.(r.progress.sent, r.progress.total);
+    if (r.error !== undefined) return this.endUpload(ctl, undefined, r.error);
+    if (r.done) return this.endUpload(ctl, { skipped: r.done.skipped }, undefined);
+    if (r.send.length > 0) this.armUploadTimer(ctl);
+  }
+
   async home(source: CommandSource): Promise<void> {
     await this.command("$H", source, { expectReply: false });
   }
@@ -208,7 +306,7 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
   // ---------- internals ----------
 
   private pump(): void {
-    if (this.active || !this.transport) return;
+    if (this.active || !this.transport || this.uploadCtl || this.uploadStarting) return;
     const cmd = this.queue.shift();
     if (!cmd) return;
     const timeout = setTimeout(() => this.finishActive(), this.opts.commandTimeoutMs);
@@ -252,6 +350,12 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
       this.active = undefined;
     }
     for (const c of this.queue.splice(0)) c.reject(err);
+    const u = this.uploadCtl;
+    if (u) {
+      clearTimeout(u.timer);
+      this.uploadCtl = undefined;
+      u.reject(err);
+    }
   }
 
   private setState(s: ConnectionState): void {
@@ -387,6 +491,11 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
     this.lastFrameAt = Date.now();
     for (const f of this.decoder.push(chunk)) {
       this.emit("frame", f);
+      const up = this.uploadCtl;
+      if (up && (f.type >= FrameType.FileStart && f.type <= FrameType.FileRetry || f.type === FrameType.Busy || f.type === FrameType.LoadError)) {
+        this.applyUpload(up, up.session.onFrame(f));
+        continue;
+      }
       const text = td.decode(f.payload);
       switch (f.type) {
         case FrameType.Status: {
