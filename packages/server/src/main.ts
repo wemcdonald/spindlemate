@@ -88,6 +88,7 @@ const app = await buildApp({
   webDist: fileURLToPath(new URL("../../web/dist", import.meta.url)),
   jogHeartbeatTimeoutMs: 600,
   logger: true,
+  manualLock: () => (plans.active?.status === "running" ? `Plan "${plans.active.title}" is running` : undefined),
   plugins: [
     async (a, { broadcast }) => {
       registerMcp(a, { tools: toolDeps, plans, tokens: () => settings.get("mcpTokens"), log: (src, type, p) => store.log(src, type, p) });

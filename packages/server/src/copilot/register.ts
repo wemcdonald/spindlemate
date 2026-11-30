@@ -1,3 +1,5 @@
+import { buildRoutine } from "../routines.js";
+import type { PlanInput } from "@mc/protocol";
 import type { FastifyInstance } from "fastify";
 import type { ClientMessage, Plan, ServerMessage } from "@mc/protocol";
 import type { AppExtension } from "../app.js";
@@ -10,6 +12,8 @@ export interface PlanActions {
   decline(id: string, by?: "ui"): Plan;
   continue(id: string, by?: "ui"): Plan;
   stop(by?: "ui"): Promise<void>;
+  cancel(id: string, by?: "ui"): Promise<void>;
+  submit(input: PlanInput, source: "ui"): Promise<Plan>;
   list(limit?: number): Plan[];
   pending(): Plan[];
   on(event: "plan", fn: (p: Plan) => void): unknown;
@@ -88,6 +92,14 @@ export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExte
         case "planStop":
           await plans.stop("ui");
           return true;
+        case "planCancel":
+          await plans.cancel(m.id, "ui");
+          return true;
+        case "routineSubmit": {
+          const p = await plans.submit(buildRoutine(m.routine), "ui");
+          if (p.status === "rejected") reply({ type: "notify", level: "error", title: "Routine rejected by safety check", body: p.message });
+          return true;
+        }
         default:
           return false;
       }

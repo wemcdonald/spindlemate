@@ -211,4 +211,13 @@ export type CopilotClientMessage =
   | { type: "planApprove"; id: string }
   | { type: "planDecline"; id: string }
   | { type: "planContinue"; id: string }
-  | { type: "planStop" };
+  | { type: "planStop" }
+  /** End a plan at a confirm prompt without touching the machine (else behaves like stop). */
+  | { type: "planCancel"; id: string }
+  /** Build a built-in probing routine as a plan and propose it (source "ui"). */
+  | { type: "routineSubmit"; routine: RoutineRequest };
+
+export type RoutineRequest =
+  | { routine: "probeZ"; opts: { x?: number; y?: number; rapidDown?: number; maxDepth: number; feed?: number; zeroWcs?: string; clearanceZ?: number } }
+  | { routine: "stockLength"; opts: { x?: number; y?: number; rapidDown?: number; maxDepth: number; feed?: number; referenceZ: number; clearanceZ?: number } }
+  | { routine: "cornerXY"; opts: { cornerX: number; cornerY: number; topZ: number; depth?: number; standoff?: number; maxTravel?: number; feed?: number; tipRadius?: number; clearanceZ?: number } };

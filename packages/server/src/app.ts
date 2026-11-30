@@ -34,6 +34,8 @@ export interface AppOptions {
   logger: boolean;
   /** Feature modules (copilot, MCP...) that add routes and handle their own WS messages. */
   plugins?: AppPlugin[];
+  /** Non-undefined (a reason) while a plan is running: manual motion/commands are refused except Stop/Hold. */
+  manualLock?: () => string | undefined;
 }
 
 /** A feature module's WS hooks. `handle` returns true when it handled the message. */
@@ -44,6 +46,8 @@ export interface AppExtension {
 export type AppPlugin = (app: FastifyInstance, ctx: { broadcast: (m: ServerMessage) => void }) => Promise<AppExtension | undefined>;
 
 const CONSOLE_KEEP = 500;
+/** Client messages that move the machine or change its state; refused while a plan runs. */
+const MANUAL = new Set<ClientMessage["type"]>(["command", "home", "unlock", "jogStep", "jogStart", "runLibraryFile", "runSdFile", "jobResume", "override", "deleteSdFile"]);
 
 export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
   const { driver, store, library, jobs, settings, auth, camera } = o;
@@ -266,6 +270,8 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
   });
 
   async function handle(socket: WebSocket, m: ClientMessage): Promise<void> {
+    const lock = MANUAL.has(m.type) ? o.manualLock?.() : undefined;
+    if (lock) throw new Error(`${lock}: manual control is locked (use Stop or Hold)`);
     switch (m.type) {
       case "command":
         await driver.command(m.line, "ui");
