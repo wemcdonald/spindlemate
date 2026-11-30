@@ -177,3 +177,17 @@ textarea { background: var(--bg); color: var(--text); border: 1px solid var(--bo
 .tokenbox { display: block; padding: 6px 8px; background: var(--bg); border-radius: 4px; font: 12px ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
 .tokenlist { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .tokenlist li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+/* markdown in copilot messages */
+.cp-assistant { white-space: normal; }
+.md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0 0 8px; }
+.md ul, .md ol { padding-left: 20px; }
+.md li { margin: 2px 0; }
+.md h1, .md h2, .md h3, .md h4 { margin: 10px 0 6px; font-size: 15px; }
+.md code { font: 12px ui-monospace, monospace; background: var(--bg); padding: 1px 4px; border-radius: 4px; }
+.md pre { background: var(--bg); padding: 8px; border-radius: 6px; overflow-x: auto; }
+.md pre code { padding: 0; background: none; }
+.md table { border-collapse: collapse; display: block; overflow-x: auto; }
+.md th, .md td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+.md blockquote { border-left: 3px solid var(--border); padding-left: 10px; color: var(--dim); }
+.md a { color: var(--accent); }

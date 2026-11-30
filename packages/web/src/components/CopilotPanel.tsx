@@ -1,3 +1,4 @@
+import { Markdown } from "./Markdown.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { CopilotDisplayMessage } from "@mc/protocol";
 import { planActions, usePlanBusy } from "../plans.ts";
@@ -28,7 +29,7 @@ function Message({ m }: { m: CopilotDisplayMessage }) {
     case "user":
       return <div className="cp-msg cp-user">{m.text}</div>;
     case "assistant":
-      return <div className="cp-msg cp-assistant">{m.text}</div>;
+      return <div className="cp-msg cp-assistant"><Markdown text={m.text} /></div>;
     case "tool":
       return <ToolLine m={m} />;
     case "plan": {
@@ -114,7 +115,7 @@ export function CopilotPanel() {
         {messages.map((m) => (
           <Message key={m.id} m={m} />
         ))}
-        {streaming !== "" && <div className="cp-msg cp-assistant streaming">{streaming}</div>}
+        {streaming !== "" && <div className="cp-msg cp-assistant streaming"><Markdown text={streaming} /></div>}
         {liveTools.map((t) => (
           <div key={t.id} className="cp-tool dim small">
             ⏳ {t.name}…
