@@ -1,0 +1,551 @@
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
+import type {
+  ApprovalMode,
+  CapturedValue,
+  ClassifiedPlan,
+  ConnectionState,
+  MachineStatus,
+  PauseReason,
+  Plan,
+  PlanInput,
+  PlanSource,
+  PlanStep,
+  SafetyConfig,
+  SafetySnapshot,
+  StepInput,
+  StepVerdict,
+  Vec3,
+} from "@mc/protocol";
+import type { CommandSource } from "./driver.js";
+import type { Store } from "./store.js";
+
+/** The slice of MachineDriver the executor needs (lets tests script a driver). */
+export interface PlanDriver {
+  readonly connection: ConnectionState;
+  lastStatus: MachineStatus | undefined;
+  command(line: string, source: CommandSource, opts?: { expectReply?: boolean }): Promise<string[]>;
+  realtime(action: "hold" | "resume" | "reset", source: CommandSource): void;
+  abortJob(source?: CommandSource): Promise<void>;
+  on(event: "status", fn: (s: MachineStatus) => void): unknown;
+  on(event: "connection", fn: (c: ConnectionState) => void): unknown;
+  on(event: "text", fn: (line: string) => void): unknown;
+}
+
+export interface Classifier {
+  plan(snapshot: SafetySnapshot, steps: StepInput[], config: SafetyConfig): ClassifiedPlan;
+  step(snapshot: SafetySnapshot, step: StepInput, config: SafetyConfig): StepVerdict;
+  prompt(step: StepInput, verdict: StepVerdict, start: Vec3 | undefined): string;
+}
+
+export interface ProbeResult {
+  x: number;
+  y: number;
+  z: number;
+  success: boolean;
+}
+
+export interface PlanServiceDeps {
+  driver: PlanDriver;
+  store: Store;
+  classifier: Classifier;
+  safety: () => SafetyConfig;
+  approvalMode: () => ApprovalMode;
+  /** Fresh snapshot for classification (reads offsets/homed as needed). */
+  snapshot: () => Promise<SafetySnapshot>;
+  parseProbe: (line: string) => ProbeResult | undefined;
+  /** Offsets of a WCS, for `wcs` captures. */
+  readWcs?: (wcs: string) => Promise<Record<string, number> | undefined>;
+  /** Max wait for Idle before/after a step (homing and long moves can take a while). */
+  idleTimeoutMs?: number;
+  /** Status must report Idle this many consecutive polls after motion to count as settled. */
+  settlePolls?: number;
+}
+
+export interface PlanEvents {
+  plan: [Plan];
+  notify: ["info" | "success" | "warning" | "error", string, string | undefined];
+}
+
+export interface SubmitOptions {
+  mode?: ApprovalMode;
+  conversationId?: string;
+  /** Plan approval inherited (plan_and_chain follow-ups): start running immediately. */
+  preApproved?: boolean;
+}
+
+const ACTIVE = new Set<Plan["status"]>(["running", "paused"]);
+const FINAL = new Set<Plan["status"]>(["rejected", "done", "failed", "aborted", "declined"]);
+
+class Interrupt extends Error {
+  constructor(readonly pause: PauseReason | undefined, readonly fail: string | undefined) {
+    super(fail ?? pause?.kind ?? "interrupt");
+  }
+}
+
+const sourceOf = (s: PlanSource): CommandSource => (s === "ui" ? "ui" : s);
+const dist = (a: Vec3, b: Vec3) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
+
+/**
+ * Runs plans step by step through the driver, gated by the deterministic classifier.
+ * One active plan at a time. Pauses on confirm steps, alarms, probe failure, position
+ * deviation, link loss and feed hold. Everything is persisted and logged.
+ */
+export class PlanService extends EventEmitter<PlanEvents> {
+  private plans = new Map<string, Plan>();
+  private confirmed = new Map<string, Set<number>>();
+  private running: string | undefined;
+  private wake: (() => void) | undefined;
+  private stopRequested = false;
+  private stepText: string[] | undefined;
+  private save: Database.Statement;
+
+  constructor(private deps: PlanServiceDeps) {
+    super();
+    const db = deps.store.db;
+    db.exec(`CREATE TABLE IF NOT EXISTS plans (
+      id TEXT PRIMARY KEY, created INTEGER NOT NULL, updated INTEGER NOT NULL,
+      source TEXT NOT NULL, status TEXT NOT NULL, conversation TEXT, json TEXT NOT NULL
+    ); CREATE INDEX IF NOT EXISTS plans_created ON plans(created);`);
+    this.save = db.prepare(
+      `INSERT INTO plans (id, created, updated, source, status, conversation, json) VALUES (@id, @createdAt, @updatedAt, @source, @status, @conversationId, @json)
+       ON CONFLICT(id) DO UPDATE SET updated=excluded.updated, status=excluded.status, json=excluded.json`,
+    );
+    // Plans that were active when the server died are not resumable: mark them failed.
+    const stale = db.prepare("SELECT json FROM plans WHERE status IN ('running','paused','proposed')").all() as { json: string }[];
+    for (const r of stale) {
+      const p = JSON.parse(r.json) as Plan;
+      p.status = p.status === "proposed" ? "declined" : "failed";
+      p.message = "Server restarted";
+      p.pause = undefined;
+      this.persist(p);
+    }
+    deps.driver.on("connection", (c) => this.onConnection(c));
+    deps.driver.on("status", (s) => this.onStatus(s));
+    deps.driver.on("text", (l) => this.stepText?.push(l));
+  }
+
+  /** The running or paused plan, if any. Manual actions are refused while this is set. */
+  get active(): Plan | undefined {
+    return this.running ? this.plans.get(this.running) : undefined;
+  }
+
+  get(id: string): Plan | undefined {
+    return this.plans.get(id) ?? this.load(id);
+  }
+
+  /** Recent plans, newest first. */
+  list(limit = 20): Plan[] {
+    const rows = this.deps.store.db.prepare("SELECT json FROM plans ORDER BY created DESC LIMIT ?").all(limit) as { json: string }[];
+    return rows.map((r) => this.plans.get((JSON.parse(r.json) as Plan).id) ?? (JSON.parse(r.json) as Plan));
+  }
+
+  /** Plans waiting on Will (proposed or paused). */
+  pending(): Plan[] {
+    return [...this.plans.values()].filter((p) => p.status === "proposed" || p.status === "paused");
+  }
+
+  /**
+   * Classify and register a plan. Blocked plans come back `rejected` with reasons in `message`
+   * and are never shown for approval. Otherwise `proposed` (or running, if preApproved).
+   */
+  async submit(input: PlanInput, source: PlanSource, opts: SubmitOptions = {}): Promise<Plan> {
+    const config = this.deps.safety();
+    const snap = await this.deps.snapshot();
+    const steps = input.steps.map((s) => ({ ...s, gcode: s.gcode.map((l) => l.trim()).filter((l) => l.length > 0) }));
+    const classified = this.deps.classifier.plan(snap, steps, config);
+    const now = Date.now();
+    const plan: Plan = {
+      id: randomUUID(),
+      source,
+      conversationId: opts.conversationId,
+      title: input.title,
+      summary: input.summary,
+      mode: opts.mode ?? this.deps.approvalMode(),
+      status: "proposed",
+      steps: steps.map((s, i) => {
+        const verdict = classified.steps[i] ?? { verdict: "blocked", categories: ["unknown"], reasons: ["Not classified"], predictedEnd: undefined };
+        return {
+          ...s,
+          index: i,
+          verdict,
+          status: "pending",
+          output: [],
+          captured: undefined,
+          error: undefined,
+          startedAt: undefined,
+          finishedAt: undefined,
+        } satisfies PlanStep;
+      }),
+      current: undefined,
+      pause: undefined,
+      results: {},
+      createdAt: now,
+      updatedAt: now,
+      message: undefined,
+    };
+    if (steps.length === 0) {
+      plan.status = "rejected";
+      plan.message = "Plan has no steps";
+    }
+    const blocked = plan.steps.filter((s) => s.verdict.verdict === "blocked");
+    if (blocked.length > 0) {
+      plan.status = "rejected";
+      plan.message = blocked.map((s) => `Step ${s.index + 1} (${s.description}): ${s.verdict.reasons.join("; ")}`).join("\n");
+    }
+    this.plans.set(plan.id, plan);
+    this.deps.store.log(source, "plan.submitted", { id: plan.id, title: plan.title, status: plan.status, message: plan.message, steps: plan.steps.map((s) => ({ d: s.description, g: s.gcode, v: s.verdict.verdict })) });
+    this.update(plan);
+    if (plan.status === "proposed" && opts.preApproved && !this.running) await this.approve(plan.id, source);
+    return plan;
+  }
+
+  /** Will approves a proposed plan: it starts running. */
+  async approve(id: string, by: PlanSource = "ui"): Promise<Plan> {
+    const plan = this.must(id);
+    if (plan.status !== "proposed") throw new Error(`Plan is ${plan.status}, not proposed`);
+    if (this.running) throw new Error("Another plan is active; stop or finish it first");
+    plan.status = "running";
+    this.running = plan.id;
+    this.stopRequested = false;
+    this.confirmed.set(plan.id, new Set());
+    this.deps.store.log(by, "plan.approved", { id });
+    this.update(plan);
+    void this.loop(plan);
+    return plan;
+  }
+
+  decline(id: string, by: PlanSource = "ui"): Plan {
+    const plan = this.must(id);
+    if (plan.status !== "proposed") throw new Error(`Plan is ${plan.status}, not proposed`);
+    plan.status = "declined";
+    this.deps.store.log(by, "plan.declined", { id });
+    this.update(plan);
+    return plan;
+  }
+
+  /** Continue a paused plan: confirms the waiting step, or resumes after hold/alarm/deviation once cleared. */
+  continue(id: string, by: PlanSource = "ui"): Plan {
+    const plan = this.must(id);
+    if (plan.status !== "paused" || !plan.pause) throw new Error(`Plan is ${plan.status}, not paused`);
+    const pause = plan.pause;
+    if (pause.kind === "confirm") this.confirmed.get(id)?.add(pause.step);
+    if (pause.kind === "hold") {
+      try {
+        this.deps.driver.realtime("resume", sourceOf(plan.source));
+      } catch {
+        /* link down; loop will notice */
+      }
+    }
+    this.deps.store.log(by, "plan.continued", { id, pause });
+    plan.status = "running";
+    plan.pause = undefined;
+    this.update(plan);
+    this.wake?.();
+    return plan;
+  }
+
+  /** Big red button: feed hold, soft reset, abort any job; plan aborted. Works with or without a plan. */
+  async stop(by: PlanSource = "ui"): Promise<void> {
+    this.stopRequested = true;
+    const src = sourceOf(by);
+    const st = this.deps.driver.lastStatus?.state;
+    try {
+      this.deps.driver.realtime("hold", src);
+    } catch {
+      /* not connected */
+    }
+    try {
+      if (st === "Run" && this.deps.driver.lastStatus?.progress) await this.deps.driver.abortJob(src);
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.deps.driver.realtime("reset", src);
+    } catch {
+      /* not connected */
+    }
+    const plan = this.active;
+    this.deps.store.log(by, "plan.stop", { id: plan?.id });
+    if (plan) {
+      this.finish(plan, "aborted", "Stopped");
+      this.wake?.();
+    }
+  }
+
+  /** Resolves when the plan reaches a final status or pauses (for MCP await). */
+  waitForChange(id: string, timeoutMs: number): Promise<Plan> {
+    const plan = this.must(id);
+    const startStatus = plan.status;
+    const startStep = plan.current;
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        this.off("plan", on);
+        resolve(this.must(id));
+      };
+      const on = (p: Plan) => {
+        if (p.id === id && (p.status !== startStatus || p.current !== startStep || FINAL.has(p.status))) done();
+      };
+      const t = setTimeout(done, timeoutMs);
+      this.on("plan", on);
+    });
+  }
+
+  // ---------- execution ----------
+
+  private async loop(plan: Plan): Promise<void> {
+    try {
+      for (let i = 0; i < plan.steps.length; i++) {
+        const step = plan.steps[i]!;
+        plan.current = i;
+        this.update(plan);
+        await this.runStep(plan, step);
+      }
+      this.finish(plan, "done", undefined);
+      this.emit("notify", "success", `Plan finished: ${plan.title}`, undefined);
+    } catch (e) {
+      if (plan.status === "aborted") return;
+      const msg = e instanceof Error ? e.message : String(e);
+      this.finish(plan, "failed", msg);
+      this.emit("notify", "error", `Plan failed: ${plan.title}`, msg);
+    }
+  }
+
+  private async runStep(plan: Plan, step: PlanStep): Promise<void> {
+    const src = sourceOf(plan.source);
+    for (;;) {
+      this.checkStop(plan);
+      try {
+        await this.waitIdle(plan, step);
+        // Re-classify against the live machine right before running.
+        const snap = await this.deps.snapshot();
+        const live = this.deps.classifier.step(snap, step, this.deps.safety());
+        step.verdict = live;
+        if (live.verdict === "blocked") throw new Error(`Step ${step.index + 1} blocked: ${live.reasons.join("; ")}`);
+        const needsConfirm = live.verdict === "confirm" || plan.mode === "per_step";
+        if (needsConfirm && !this.confirmed.get(plan.id)?.has(step.index)) {
+          step.status = "awaiting_confirm";
+          const prompt = step.confirmPrompt ?? (live.verdict === "confirm" ? this.deps.classifier.prompt(step, live, snap.mpos) : `${step.description}. Continue?`);
+          await this.pauseFor(plan, { kind: "confirm", step: step.index, prompt });
+          continue; // re-check from the top (state may have changed while waiting)
+        }
+        await this.execute(plan, step, src, snap.mpos);
+        return;
+      } catch (e) {
+        if (!(e instanceof Interrupt)) throw e;
+        if (e.fail) throw new Error(e.fail);
+        if (e.pause) {
+          step.status = "pending";
+          await this.pauseFor(plan, e.pause);
+          // After continue: if the step had started, do not re-send it blindly; re-run only if it never started.
+          if (step.startedAt !== undefined && step.finishedAt === undefined) {
+            throw new Error(`Step ${step.index + 1} was interrupted mid-way; plan stopped so nothing repeats unexpectedly`);
+          }
+        }
+      }
+    }
+  }
+
+  private async execute(plan: Plan, step: PlanStep, src: CommandSource, start: Vec3 | undefined): Promise<void> {
+    step.status = "running";
+    step.startedAt = Date.now();
+    step.output = [];
+    this.update(plan);
+    this.deps.store.log(plan.source, "plan.step.start", { id: plan.id, step: step.index, gcode: step.gcode, verdict: step.verdict.verdict });
+    this.stepText = step.output;
+    try {
+      for (const line of step.gcode) {
+        this.checkStop(plan);
+        const reply = await this.deps.driver.command(line, src);
+        const err = reply.find((l) => /^(error|alarm|!!)/i.test(l));
+        if (err) throw new Error(`Machine rejected "${line}": ${err}`);
+      }
+      // Wait for queued motion to finish, then for the controller to report Idle.
+      if (step.verdict.categories.some((c) => c !== "read")) {
+        await this.deps.driver.command("M400", src);
+        await this.waitIdleThroughHolds(plan, step);
+      }
+    } finally {
+      this.stepText = undefined;
+    }
+    // Probe failure is reported via alarm (caught in waitIdle) or a PRB line with success 0.
+    const probes = step.output.map((l) => this.deps.parseProbe(l)).filter((p): p is ProbeResult => p !== undefined);
+    const lastProbe = probes[probes.length - 1];
+    if (step.verdict.categories.includes("probe") && lastProbe && !lastProbe.success) {
+      throw new Interrupt({ kind: "probe_failed", step: step.index, message: "Probe did not make contact" }, undefined);
+    }
+    step.captured = await this.capture(plan, step, lastProbe);
+    if (step.captured) plan.results[step.captured.name] = step.captured;
+    // Deviation check (skip when the end is not predictable, e.g. probes).
+    const pred = step.verdict.predictedEnd;
+    const now = this.deps.driver.lastStatus?.mpos;
+    if (pred && now && !step.verdict.categories.includes("probe")) {
+      const d = dist(pred, now);
+      if (d > this.deps.safety().positionTolerance) {
+        step.status = "failed";
+        step.finishedAt = Date.now();
+        throw new Interrupt(
+          { kind: "deviation", step: step.index, message: `Machine at X${now.x.toFixed(3)} Y${now.y.toFixed(3)} Z${now.z.toFixed(3)}, expected X${pred.x.toFixed(3)} Y${pred.y.toFixed(3)} Z${pred.z.toFixed(3)} (off by ${d.toFixed(3)} mm)` },
+          undefined,
+        );
+      }
+    }
+    void start;
+    step.status = "done";
+    step.finishedAt = Date.now();
+    this.deps.store.log(plan.source, "plan.step.done", { id: plan.id, step: step.index, output: step.output.slice(-20), captured: step.captured });
+    if (step.captured) this.deps.store.log(plan.source, "capture", { plan: plan.id, ...step.captured });
+    this.update(plan);
+  }
+
+  private async capture(plan: Plan, step: PlanStep, probe: ProbeResult | undefined): Promise<CapturedValue | undefined> {
+    const spec = step.capture;
+    if (!spec) return undefined;
+    const at = Date.now();
+    if (spec.kind === "probe") {
+      if (!probe) throw new Error(`Step ${step.index + 1}: expected a probe result to capture "${spec.name}", got none`);
+      return { name: spec.name, value: probe[spec.axis], at };
+    }
+    if (spec.kind === "position") {
+      const st = this.deps.driver.lastStatus;
+      const v = spec.frame === "machine" ? st?.mpos : st?.wpos;
+      if (!v) throw new Error(`Step ${step.index + 1}: no position to capture`);
+      return { name: spec.name, value: { x: v.x, y: v.y, z: v.z }, at };
+    }
+    const w = await this.deps.readWcs?.(spec.wcs);
+    if (!w) throw new Error(`Step ${step.index + 1}: could not read ${spec.wcs}`);
+    void plan;
+    return { name: spec.name, value: w, at };
+  }
+
+  /** Wait until the machine is Idle; turn alarms, holds and link loss into pauses. */
+  private async waitIdle(plan: Plan, step: PlanStep): Promise<void> {
+    const timeout = this.deps.idleTimeoutMs ?? 180_000;
+    const need = this.deps.settlePolls ?? 2;
+    const end = Date.now() + timeout;
+    let idleCount = 0;
+    let lastSeen: MachineStatus | undefined;
+    for (;;) {
+      this.checkStop(plan);
+      this.checkLink(step);
+      const st = this.deps.driver.lastStatus;
+      if (st && st !== lastSeen) {
+        lastSeen = st;
+        if (st.state === "Alarm") {
+          const msg = st.haltReason !== undefined ? `Alarm ${st.haltReason}` : "Alarm";
+          const probe = step.verdict.categories.includes("probe");
+          throw new Interrupt({ kind: probe ? "probe_failed" : "alarm", step: step.index, message: msg }, undefined);
+        }
+        if (st.state === "Hold") throw new Interrupt({ kind: "hold", step: step.index, message: "Feed hold" }, undefined);
+        idleCount = st.state === "Idle" ? idleCount + 1 : 0;
+        if (idleCount >= need) return;
+      }
+      if (Date.now() > end) throw new Error(`Timed out waiting for Idle (state ${st?.state ?? "unknown"})`);
+      await this.nextStatus();
+    }
+  }
+
+  /** Mid-step: a feed hold pauses the plan; on continue the motion resumes and we keep waiting. */
+  private async waitIdleThroughHolds(plan: Plan, step: PlanStep): Promise<void> {
+    for (;;) {
+      try {
+        await this.waitIdle(plan, step);
+        return;
+      } catch (e) {
+        if (!(e instanceof Interrupt) || e.pause?.kind !== "hold") throw e;
+        await this.pauseFor(plan, e.pause);
+        step.status = "running";
+        this.update(plan);
+      }
+    }
+  }
+
+  private checkStop(plan: Plan): void {
+    if (this.stopRequested || this.running !== plan.id) throw new Interrupt(undefined, "Stopped");
+  }
+
+  private checkLink(step: PlanStep): void {
+    const c = this.deps.driver.connection;
+    if (c !== "connected" && c !== "stale") throw new Interrupt({ kind: "link_lost", step: step.index, message: `Machine connection ${c}` }, undefined);
+  }
+
+  private pauseFor(plan: Plan, pause: PauseReason): Promise<void> {
+    plan.status = "paused";
+    plan.pause = pause;
+    this.deps.store.log(plan.source, "plan.paused", { id: plan.id, pause });
+    this.update(plan);
+    if (pause.kind !== "confirm") this.emit("notify", "warning", `Plan paused: ${plan.title}`, pause.message);
+    return new Promise<void>((resolve) => {
+      this.wake = () => {
+        this.wake = undefined;
+        resolve();
+      };
+    }).then(() => this.checkStop(plan));
+  }
+
+  private statusWaiters: (() => void)[] = [];
+  private nextStatus(): Promise<void> {
+    return new Promise((r) => {
+      const t = setTimeout(done, 500);
+      const self = this;
+      function done() {
+        clearTimeout(t);
+        r();
+      }
+      self.statusWaiters.push(done);
+    });
+  }
+
+  private onStatus(_s: MachineStatus): void {
+    for (const w of this.statusWaiters.splice(0)) w();
+  }
+
+  private onConnection(_c: ConnectionState): void {
+    for (const w of this.statusWaiters.splice(0)) w();
+  }
+
+  private finish(plan: Plan, status: Plan["status"], message: string | undefined): void {
+    plan.status = status;
+    plan.message = message;
+    plan.pause = undefined;
+    const cur = plan.current !== undefined ? plan.steps[plan.current] : undefined;
+    if (cur && (cur.status === "running" || cur.status === "awaiting_confirm")) {
+      cur.status = status === "done" ? "done" : "failed";
+      cur.error = message;
+      cur.finishedAt = Date.now();
+    }
+    for (const s of plan.steps) if (s.status === "pending" && status !== "done") s.status = "skipped";
+    if (this.running === plan.id) this.running = undefined;
+    this.confirmed.delete(plan.id);
+    this.deps.store.log(plan.source, `plan.${status}`, { id: plan.id, message, results: plan.results });
+    this.update(plan);
+  }
+
+  private update(plan: Plan): void {
+    plan.updatedAt = Date.now();
+    this.persist(plan);
+    this.emit("plan", plan);
+  }
+
+  private persist(plan: Plan): void {
+    this.save.run({ id: plan.id, createdAt: plan.createdAt, updatedAt: plan.updatedAt, source: plan.source, status: plan.status, conversationId: plan.conversationId ?? null, json: JSON.stringify(plan) });
+  }
+
+  private load(id: string): Plan | undefined {
+    const r = this.deps.store.db.prepare("SELECT json FROM plans WHERE id = ?").get(id) as { json: string } | undefined;
+    return r ? (JSON.parse(r.json) as Plan) : undefined;
+  }
+
+  private must(id: string): Plan {
+    const p = this.plans.get(id) ?? this.load(id);
+    if (!p) throw new Error(`No plan ${id}`);
+    if (!this.plans.has(id)) this.plans.set(id, p);
+    return p;
+  }
+
+  isActive(p: Plan): boolean {
+    return ACTIVE.has(p.status);
+  }
+}

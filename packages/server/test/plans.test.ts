@@ -1,0 +1,253 @@
+import { EventEmitter } from "node:events";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ConnectionState, MachineStatus, Plan, PlanInput, SafetySnapshot, StepInput, StepVerdict, Vec3 } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG } from "@mc/protocol";
+import type { CommandSource } from "../src/driver.js";
+import { PlanService, type Classifier, type PlanDriver } from "../src/plans.js";
+import { Store } from "../src/store.js";
+
+/** Scripted driver: motion lines move instantly-ish; tests can inject alarms, holds, link loss. */
+class ScriptedDriver extends EventEmitter implements PlanDriver {
+  connection: ConnectionState = "connected";
+  lastStatus: MachineStatus | undefined;
+  sent: string[] = [];
+  realtimes: string[] = [];
+  pos: Vec3 = { x: -1, y: -1, z: -1 };
+  state = "Idle";
+  haltReason: number | undefined;
+  /** Next probe outcome. */
+  probeZ: number | undefined = -50;
+  /** Offset added to the next motion endpoint (simulates deviation). */
+  skew = 0;
+  onLine: ((line: string) => void) | undefined;
+  private timer: NodeJS.Timeout;
+
+  constructor() {
+    super();
+    this.publish();
+    this.timer = setInterval(() => this.publish(), 10);
+  }
+  stop() {
+    clearInterval(this.timer);
+  }
+  publish() {
+    this.lastStatus = {
+      state: this.state,
+      mpos: { ...this.pos, a: 0 },
+      wpos: { ...this.pos, a: 0 },
+      haltReason: this.haltReason,
+    } as unknown as MachineStatus;
+    this.emit("status", this.lastStatus);
+  }
+  async command(line: string, _source: CommandSource): Promise<string[]> {
+    this.sent.push(line);
+    this.onLine?.(line);
+    if (line === "M400") return ["ok"];
+    const m = /Z(-?[\d.]+)/.exec(line);
+    if (/G38/.test(line)) {
+      if (this.probeZ === undefined) {
+        this.state = "Alarm";
+        this.haltReason = 3;
+        return [];
+      }
+      this.pos = { ...this.pos, z: this.probeZ };
+      this.emit("text", `[PRB:${this.pos.x.toFixed(3)},${this.pos.y.toFixed(3)},${this.probeZ.toFixed(3)}:1]`);
+      return ["ok"];
+    }
+    if (m && /G0|G1/.test(line)) this.pos = { ...this.pos, z: Number(m[1]) + this.skew };
+    return ["ok"];
+  }
+  realtime(action: "hold" | "resume" | "reset"): void {
+    this.realtimes.push(action);
+    if (action === "hold") this.state = "Hold";
+    if (action === "resume" || action === "reset") this.state = "Idle";
+  }
+  async abortJob(): Promise<void> {
+    this.sent.push("abort");
+  }
+  override on(event: string, fn: (...a: never[]) => void): this {
+    return super.on(event, fn as (...a: unknown[]) => void);
+  }
+}
+
+/** Test classifier: Z target below -1 = confirm; "BLOCK" = blocked; else auto. Predicts Z from the line. */
+const classifier: Classifier = {
+  plan(snap, steps, config) {
+    const v = steps.map((s) => this.step(snap, s, config));
+    return { steps: v, verdict: v.some((x) => x.verdict === "blocked") ? "blocked" : v.some((x) => x.verdict === "confirm") ? "confirm" : "auto" };
+  },
+  step(snap: SafetySnapshot, step: StepInput): StepVerdict {
+    const text = step.gcode.join(" ");
+    if (text.includes("BLOCK")) return { verdict: "blocked", categories: ["denylisted"], reasons: ["denylisted command"], predictedEnd: undefined };
+    if (/G38/.test(text)) return { verdict: "confirm", categories: ["probe"], reasons: ["probe"], predictedEnd: undefined };
+    const m = /Z(-?[\d.]+)/.exec(text);
+    if (!m) return { verdict: "auto", categories: ["read"], reasons: [], predictedEnd: undefined };
+    const z = Number(m[1]);
+    const end = snap.mpos ? { ...snap.mpos, z } : undefined;
+    return z < -1 ? { verdict: "confirm", categories: ["z_down"], reasons: ["down"], predictedEnd: end } : { verdict: "auto", categories: ["z_up"], reasons: [], predictedEnd: end };
+  },
+  prompt(step) {
+    return `Confirm: ${step.description}?`;
+  },
+};
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const c of cleanups.splice(0)) c();
+});
+
+function setup(mode: Plan["mode"] = "plan_with_checkpoints") {
+  const driver = new ScriptedDriver();
+  const store = new Store(":memory:");
+  cleanups.push(() => driver.stop(), () => store.close());
+  const svc = new PlanService({
+    driver,
+    store,
+    classifier,
+    safety: () => DEFAULT_SAFETY_CONFIG,
+    approvalMode: () => mode,
+    snapshot: async () => ({ mpos: { ...driver.pos }, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: driver.state }),
+    parseProbe: (l) => {
+      const m = /^\[PRB:(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(?:,[^:]*)?:(\d)\]$/.exec(l);
+      return m ? { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]), success: m[4] === "1" } : undefined;
+    },
+    idleTimeoutMs: 2000,
+  });
+  return { driver, store, svc };
+}
+
+async function until(fn: () => boolean, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error("timeout");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+const zProbe: PlanInput = {
+  title: "Probe Z",
+  summary: "Retract, descend near stock, probe, retract",
+  steps: [
+    { description: "Retract to top", gcode: ["G53 G0 Z-1"] },
+    { description: "Move down 20 mm", gcode: ["G53 G0 Z-21"] },
+    { description: "Probe down", gcode: ["G38.2 Z-80 F100"], capture: { kind: "probe", name: "stockTop", axis: "z" } },
+    { description: "Retract", gcode: ["G53 G0 Z-1"] },
+  ],
+};
+
+describe("PlanService", () => {
+  it("rejects plans with blocked steps before approval, with reasons", async () => {
+    const { svc } = setup();
+    const p = await svc.submit({ title: "bad", summary: "", steps: [{ description: "x", gcode: ["BLOCK me"] }] }, "copilot");
+    expect(p.status).toBe("rejected");
+    expect(p.message).toMatch(/denylisted/);
+    await expect(svc.approve(p.id)).rejects.toThrow(/rejected/);
+  });
+
+  it("plan_with_checkpoints: auto steps run, pauses at confirm steps, captures probe result", async () => {
+    const { svc, driver } = setup();
+    const p = await svc.submit(zProbe, "copilot");
+    expect(p.status).toBe("proposed");
+    expect(p.steps.map((s) => s.verdict.verdict)).toEqual(["auto", "confirm", "confirm", "auto"]);
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    expect(p.pause).toMatchObject({ kind: "confirm", step: 1 });
+    expect(driver.sent).toContain("G53 G0 Z-1");
+    expect(driver.sent).not.toContain("G53 G0 Z-21");
+    svc.continue(p.id);
+    await until(() => p.status === "paused" && p.pause?.step === 2);
+    svc.continue(p.id);
+    await until(() => p.status === "done");
+    expect(p.results["stockTop"]?.value).toBe(-50);
+    expect(driver.pos.z).toBe(-1);
+    expect(p.steps.every((s) => s.status === "done")).toBe(true);
+  });
+
+  it("per_step mode pauses before every step", async () => {
+    const { svc } = setup("per_step");
+    const p = await svc.submit({ title: "t", summary: "", steps: [{ description: "up", gcode: ["G53 G0 Z-1"] }] }, "ui");
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    expect(p.pause).toMatchObject({ kind: "confirm", step: 0 });
+    svc.continue(p.id);
+    await until(() => p.status === "done");
+  });
+
+  it("probe failure (alarm) pauses with probe_failed; continuing fails rather than repeating", async () => {
+    const { svc, driver } = setup();
+    driver.probeZ = undefined;
+    const p = await svc.submit({ title: "t", summary: "", steps: [{ description: "probe", gcode: ["G38.2 Z-80 F100"] }] }, "ui");
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    svc.continue(p.id);
+    await until(() => p.status === "paused" && p.pause?.kind === "probe_failed");
+    svc.continue(p.id);
+    await until(() => p.status === "failed");
+    expect(p.message).toMatch(/interrupted/);
+  });
+
+  it("position deviation pauses the plan", async () => {
+    const { svc, driver } = setup();
+    driver.skew = 0.5;
+    const p = await svc.submit({ title: "t", summary: "", steps: [{ description: "up", gcode: ["G53 G0 Z-1"] }, { description: "up again", gcode: ["G53 G0 Z-1"] }] }, "ui");
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    expect(p.pause?.kind).toBe("deviation");
+  });
+
+  it("link loss before a step pauses; continuing after reconnect runs it", async () => {
+    const { svc, driver } = setup();
+    driver.connection = "disconnected";
+    const p = await svc.submit({ title: "t", summary: "", steps: [{ description: "up", gcode: ["G53 G0 Z-1"] }] }, "ui");
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    expect(p.pause?.kind).toBe("link_lost");
+    driver.connection = "connected";
+    svc.continue(p.id);
+    await until(() => p.status === "done");
+  });
+
+  it("stop sends hold + reset and aborts the plan", async () => {
+    const { svc, driver } = setup();
+    const p = await svc.submit(zProbe, "copilot");
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    await svc.stop();
+    expect(p.status).toBe("aborted");
+    expect(driver.realtimes).toEqual(["hold", "reset"]);
+    expect(svc.active).toBeUndefined();
+    expect(p.steps.slice(2).every((s) => s.status === "skipped")).toBe(true);
+  });
+
+  it("one active plan at a time; preApproved chains start immediately", async () => {
+    const { svc } = setup();
+    const a = await svc.submit(zProbe, "copilot");
+    await svc.approve(a.id);
+    const b = await svc.submit(zProbe, "copilot");
+    await expect(svc.approve(b.id)).rejects.toThrow(/Another plan/);
+    await svc.stop();
+    const c = await svc.submit({ title: "c", summary: "", steps: [{ description: "up", gcode: ["G53 G0 Z-1"] }] }, "copilot", { preApproved: true });
+    await until(() => c.status === "done");
+  });
+
+  it("re-classifies with live position: a step that became risky asks first", async () => {
+    const { svc, driver } = setup();
+    const p = await svc.submit({ title: "t", summary: "", steps: [{ description: "go", gcode: ["G53 G0 Z-1"] }] }, "ui");
+    // Plan-time verdict auto; mutate the step so the live classification is confirm.
+    p.steps[0]!.gcode = ["G53 G0 Z-5"];
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    expect(p.pause?.kind).toBe("confirm");
+    void driver;
+  });
+
+  it("persists plans and marks orphaned active plans failed on restart", async () => {
+    const { svc, store, driver } = setup();
+    const p = await svc.submit(zProbe, "mcp");
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    const svc2 = new PlanService({ ...((svc as unknown as { deps: ConstructorParameters<typeof PlanService>[0] }).deps), driver, store });
+    expect(svc2.get(p.id)?.status).toBe("failed");
+    expect(svc2.list(5).length).toBe(1);
+  });
+});
