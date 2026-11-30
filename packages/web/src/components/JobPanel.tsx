@@ -25,7 +25,7 @@ export function JobPanel() {
       <div className="panel-body">
         {job.phase === "toolchange" && (
           <div className="toolbanner" role="alert">
-            Tool change: install tool T{cur ?? "?"} then continue on the machine
+            Tool change: install tool T{target ?? cur ?? "?"} then continue on the machine
             {target !== undefined && cur !== undefined && target !== cur && (
               <div className="small">Current T{cur}, target T{target}</div>
             )}
