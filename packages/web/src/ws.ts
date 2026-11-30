@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage, SessionInfo } from "@mc/protocol";
+import type { ClientMessage, CopilotEvent, ServerMessage, SessionInfo } from "@mc/protocol";
 import { addToast, appendConsole, IDLE_JOB, useStore } from "./store.ts";
 
 function desktopNotify(title: string, body: string | undefined): void {
@@ -18,6 +18,49 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 function url(): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${location.host}/ws`;
+}
+
+function handleCopilot(ev: CopilotEvent): void {
+  const set = useStore.setState;
+  const cur = useStore.getState();
+  if (ev.kind === "started") {
+    // adopt the conversation the server just created for our first message
+    // (or a replacement conversation, when the provider changed since the open one began)
+    if (cur.conversationId === ev.conversationId) {
+      set({ turnRunning: true, streaming: "", liveTools: [] });
+    } else if (cur.conversationId === undefined || cur.turnRunning) {
+      set({ conversationId: ev.conversationId, messages: [], turnRunning: true, streaming: "", liveTools: [] });
+    }
+    return;
+  }
+  if (ev.conversationId !== cur.conversationId) {
+    if (ev.kind === "done") send({ type: "copilotList" });
+    return;
+  }
+  switch (ev.kind) {
+    case "delta":
+      set({ streaming: cur.streaming + ev.text });
+      break;
+    case "message":
+      if (cur.messages.some((m) => m.id === ev.message.id)) break;
+      set({ messages: [...cur.messages, ev.message], streaming: ev.message.role === "assistant" ? "" : cur.streaming });
+      break;
+    case "toolCall":
+      set({ liveTools: [...cur.liveTools, { id: ev.id, name: ev.name }] });
+      break;
+    case "toolResult":
+      set({ liveTools: cur.liveTools.filter((t) => t.id !== ev.id) });
+      break;
+    case "plan":
+      break; // the `plan` message carries the data
+    case "error":
+      set({ lastError: ev.message });
+      break;
+    case "done":
+      set({ turnRunning: false, streaming: "", liveTools: [] });
+      send({ type: "copilotList" });
+      break;
+  }
 }
 
 function handle(msg: ServerMessage): void {
@@ -69,8 +112,23 @@ function handle(msg: ServerMessage): void {
     case "settings":
       set({ settings: msg.settings });
       break;
+    case "copilot":
+      handleCopilot(msg.event);
+      break;
+    case "conversation":
+      set({ conversationId: msg.conversation.id, messages: msg.messages, streaming: "", liveTools: [], turnRunning: false });
+      break;
+    case "conversations":
+      set({ conversations: msg.conversations });
+      break;
+    case "plan":
+      set((s) => ({ plans: { ...s.plans, [msg.plan.id]: msg.plan } }));
+      break;
+    case "plans":
+      set((s) => ({ plans: { ...s.plans, ...Object.fromEntries(msg.plans.map((p) => [p.id, p])) } }));
+      break;
     case "error":
-      set({ lastError: msg.message });
+      set({ lastError: msg.message, turnRunning: false });
       addToast({ level: "error", title: "Error", body: msg.message });
       desktopNotify("Error", msg.message);
       appendConsole([{ ts: Date.now(), dir: "error", source: "server", text: msg.message }]);
@@ -87,6 +145,8 @@ export function connectSocket(): void {
     attempt = 0;
     useStore.setState({ link: "open" });
     send({ type: "listFiles", dir: useStore.getState().filesDir });
+    send({ type: "plansList" });
+    send({ type: "copilotList" });
   };
   ws.onmessage = (ev) => {
     try {

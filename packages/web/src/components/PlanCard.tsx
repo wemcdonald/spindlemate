@@ -20,7 +20,7 @@ const STEP_ICON: Record<PlanStep["status"], string> = {
   skipped: "–",
 };
 
-function fmtValue(v: CapturedValue["value"]): string {
+export function fmtValue(v: CapturedValue["value"]): string {
   if (typeof v === "number") return v.toFixed(3);
   return Object.entries(v)
     .map(([k, n]) => `${k.toUpperCase()}${n.toFixed(3)}`)

@@ -1,0 +1,228 @@
+import { useMemo, useState, type ReactNode } from "react";
+import type { RoutineRequest } from "@mc/protocol";
+import { usePlanList } from "../plans.ts";
+import { useStore } from "../store.ts";
+import { RO_TIP } from "../util.ts";
+import { send } from "../ws.ts";
+import { Collapsible } from "./Collapsible.tsx";
+import { fmtValue } from "./PlanCard.tsx";
+
+const num = (s: string): number | undefined => (s.trim() !== "" && Number.isFinite(Number(s)) ? Number(s) : undefined);
+
+function F(props: { label: string; value: string; onChange: (v: string) => void; hint?: string | undefined; required?: boolean }) {
+  const bad = props.value.trim() !== "" ? num(props.value) === undefined : props.required === true;
+  return (
+    <label className="field">
+      <span className="dim small">{props.label}</span>
+      <input inputMode="decimal" value={props.value} className={bad ? "invalid" : undefined} aria-invalid={bad} onChange={(e) => props.onChange(e.target.value)} />
+      {props.hint && <span className="dim small">{props.hint}</span>}
+    </label>
+  );
+}
+
+/** Optional number: blank = leave out. Invalid text is reported by `F` and blocks submit. */
+function opt(s: string): { ok: boolean; v: number | undefined } {
+  if (s.trim() === "") return { ok: true, v: undefined };
+  const v = num(s);
+  return { ok: v !== undefined, v };
+}
+
+function Form(props: { title: string; blurb: string; valid: boolean; onSubmit: () => void; children: ReactNode }) {
+  const { link, readOnly } = useStore();
+  return (
+    <fieldset className="settings-section">
+      <legend>{props.title}</legend>
+      <div className="dim small">{props.blurb} Creates a plan you approve; every descent asks again.</div>
+      <div className="grid2">{props.children}</div>
+      <div className="btnrow">
+        <button className="active" disabled={!props.valid || link !== "open" || readOnly} title={readOnly ? RO_TIP : undefined} onClick={props.onSubmit}>
+          Create plan
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
+function submit(routine: RoutineRequest): void {
+  send({ type: "routineSubmit", routine });
+}
+
+/** Shared "where to probe" + descent fields for Z probe and stock length. */
+function useZFields() {
+  const [useCurrent, setUseCurrent] = useState(true);
+  const [x, setX] = useState("");
+  const [y, setY] = useState("");
+  const [rapidDown, setRapidDown] = useState("");
+  const [maxDepth, setMaxDepth] = useState("30");
+  const [feed, setFeed] = useState("100");
+  const xy = useCurrent ? { ok: true, x: undefined, y: undefined } : { ok: num(x) !== undefined && num(y) !== undefined, x: num(x), y: num(y) };
+  const rd = opt(rapidDown);
+  const fd = opt(feed);
+  const md = num(maxDepth);
+  const valid = xy.ok && rd.ok && fd.ok && md !== undefined && md > 0;
+  const fields = (
+    <>
+      <label className="check">
+        <input type="checkbox" checked={useCurrent} onChange={(e) => setUseCurrent(e.target.checked)} />
+        Use current XY position
+      </label>
+      {!useCurrent && (
+        <>
+          <F label="X (machine mm)" value={x} onChange={setX} required />
+          <F label="Y (machine mm)" value={y} onChange={setY} required />
+        </>
+      )}
+      <F label="Rapid down (mm)" value={rapidDown} onChange={setRapidDown} hint="Optional fast descent before probing" />
+      <F label="Max probe depth (mm)" value={maxDepth} onChange={setMaxDepth} required />
+      <F label="Feed (mm/min)" value={feed} onChange={setFeed} />
+    </>
+  );
+  const opts = () => ({
+    ...(xy.x !== undefined && xy.y !== undefined ? { x: xy.x, y: xy.y } : {}),
+    ...(rd.v !== undefined ? { rapidDown: rd.v } : {}),
+    maxDepth: md ?? 0,
+    ...(fd.v !== undefined ? { feed: fd.v } : {}),
+  });
+  return { valid, fields, opts };
+}
+
+function ProbeZForm() {
+  const z = useZFields();
+  const [zeroWcs, setZeroWcs] = useState("");
+  return (
+    <Form
+      title="Z probe"
+      blurb="Touch the probe to the surface below the spindle."
+      valid={z.valid}
+      onSubmit={() => submit({ routine: "probeZ", opts: { ...z.opts(), ...(zeroWcs !== "" ? { zeroWcs } : {}) } })}
+    >
+      {z.fields}
+      <label className="field">
+        <span className="dim small">Zero WCS Z at contact</span>
+        <select value={zeroWcs} onChange={(e) => setZeroWcs(e.target.value)}>
+          <option value="">Don't change offsets</option>
+          {["G54", "G55", "G56", "G57", "G58", "G59"].map((w) => (
+            <option key={w} value={w}>
+              {w}
+            </option>
+          ))}
+        </select>
+      </label>
+    </Form>
+  );
+}
+
+function StockLengthForm() {
+  const z = useZFields();
+  const [ref, setRef] = useState("");
+  const r = num(ref);
+  return (
+    <Form
+      title="Stock length"
+      blurb="Probe the top of a part standing on a known reference; length = top minus reference."
+      valid={z.valid && r !== undefined}
+      onSubmit={() => r !== undefined && submit({ routine: "stockLength", opts: { ...z.opts(), referenceZ: r } })}
+    >
+      {z.fields}
+      <F label="Reference Z (machine mm)" value={ref} onChange={setRef} required />
+    </Form>
+  );
+}
+
+function latestTopZ(plans: ReturnType<typeof usePlanList>): number | undefined {
+  let best: { at: number; v: number } | undefined;
+  for (const p of plans) {
+    const r = p.results["topZ"];
+    if (r && typeof r.value === "number" && (!best || r.at > best.at)) best = { at: r.at, v: r.value };
+  }
+  return best?.v;
+}
+
+function CornerForm({ prefill }: { prefill: number | undefined }) {
+  const [cx, setCx] = useState("");
+  const [cy, setCy] = useState("");
+  const [topDraft, setTopDraft] = useState<string | undefined>(undefined);
+  const [depth, setDepth] = useState("");
+  const [standoff, setStandoff] = useState("");
+  const [maxTravel, setMaxTravel] = useState("");
+  const [feed, setFeed] = useState("100");
+  const [tip, setTip] = useState("");
+  const top = topDraft ?? (prefill !== undefined ? String(prefill) : ""); // DOM input boundary
+  const o = { depth: opt(depth), standoff: opt(standoff), maxTravel: opt(maxTravel), feed: opt(feed), tip: opt(tip) };
+  const valid = num(cx) !== undefined && num(cy) !== undefined && num(top) !== undefined && Object.values(o).every((x) => x.ok);
+  const go = () => {
+    const [x, y, t] = [num(cx), num(cy), num(top)];
+    if (x === undefined || y === undefined || t === undefined) return;
+    submit({
+      routine: "cornerXY",
+      opts: {
+        cornerX: x,
+        cornerY: y,
+        topZ: t,
+        ...(o.depth.v !== undefined ? { depth: o.depth.v } : {}),
+        ...(o.standoff.v !== undefined ? { standoff: o.standoff.v } : {}),
+        ...(o.maxTravel.v !== undefined ? { maxTravel: o.maxTravel.v } : {}),
+        ...(o.feed.v !== undefined ? { feed: o.feed.v } : {}),
+        ...(o.tip.v !== undefined ? { tipRadius: o.tip.v } : {}),
+      },
+    });
+  };
+  return (
+    <Form title="Corner XY" blurb="Find a corner of the stock from two side touches." valid={valid} onSubmit={go}>
+      <F label="Corner X (machine mm)" value={cx} onChange={setCx} required />
+      <F label="Corner Y (machine mm)" value={cy} onChange={setCy} required />
+      <F label="Top Z (machine mm)" value={top} onChange={setTopDraft} required hint={prefill !== undefined && topDraft === undefined ? "From the latest topZ capture" : undefined} />
+      <F label="Depth below top (mm)" value={depth} onChange={setDepth} />
+      <F label="Standoff (mm)" value={standoff} onChange={setStandoff} />
+      <F label="Max travel (mm)" value={maxTravel} onChange={setMaxTravel} />
+      <F label="Feed (mm/min)" value={feed} onChange={setFeed} />
+      <F label="Tip radius (mm)" value={tip} onChange={setTip} />
+    </Form>
+  );
+}
+
+function Results() {
+  const plans = usePlanList();
+  const rows = useMemo(
+    () =>
+      plans
+        .flatMap((p) => Object.values(p.results).map((r) => ({ r, title: p.title, key: `${p.id}:${r.name}` })))
+        .sort((a, b) => b.r.at - a.r.at)
+        .slice(0, 12),
+    [plans],
+  );
+  if (rows.length === 0) return <div className="dim small">No captured results yet.</div>;
+  return (
+    <table className="kv">
+      <tbody>
+        {rows.map(({ r, title, key }) => (
+          <tr key={key}>
+            <th style={{ width: "6em" }}>{r.name}</th>
+            <td>
+              <span className="mono">{fmtValue(r.value)}</span>
+              <div className="dim small">
+                {new Date(r.at).toLocaleString()} · {title}
+              </div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function ProbingPanel() {
+  const plans = usePlanList();
+  const prefill = latestTopZ(plans);
+  return (
+    <Collapsible title="Probing">
+      <ProbeZForm />
+      <StockLengthForm />
+      <CornerForm prefill={prefill} />
+      <fieldset className="settings-section">
+        <legend>Recent results</legend>
+        <Results />
+      </fieldset>
+    </Collapsible>
+  );
+}
