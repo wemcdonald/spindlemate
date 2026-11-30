@@ -14,6 +14,9 @@ import { CameraPanel } from "./components/CameraPanel.tsx";
 import { EventLogPanel } from "./components/EventLogPanel.tsx";
 import { LoginScreen } from "./components/Login.tsx";
 import { PasswordBanner } from "./components/PasswordBanner.tsx";
+import { CopilotPanel } from "./components/CopilotPanel.tsx";
+import { PlansPanel } from "./components/PlansPanel.tsx";
+import { ProbingPanel } from "./components/ProbingPanel.tsx";
 import { SettingsPanel } from "./components/SettingsPanel.tsx";
 import { useStore } from "./store.ts";
 
@@ -36,8 +39,11 @@ export function App() {
           <JogPad />
         </div>
         <div className="col wide">
+          <PlansPanel />
+          <CopilotPanel />
           <PreviewHost />
           <CameraPanel />
+          <ProbingPanel />
           <FilesPanel />
           <Console />
           <DiagnosePanel />

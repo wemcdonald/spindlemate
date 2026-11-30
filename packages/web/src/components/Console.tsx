@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store.ts";
 import { send } from "../ws.ts";
 import { RO_TIP } from "../util.ts";
+import { PLAN_RUNNING_TIP } from "../gate.ts";
+import { usePlanRunning } from "../plans.ts";
 
 const KEY = "z1.console.history";
 
@@ -25,6 +27,7 @@ export function Console() {
   const lines = useStore((s) => s.console);
   const readOnly = useStore((s) => s.readOnly);
   const link = useStore((s) => s.link);
+  const planRunning = usePlanRunning();
   const [text, setText] = useState("");
   const history = useRef<string[]>(loadHistory());
   const idx = useRef(history.current.length);
@@ -62,9 +65,9 @@ export function Console() {
       <div className="console-in">
         <input
           value={text}
-          disabled={link !== "open"}
+          disabled={link !== "open" || planRunning}
           placeholder={readOnly ? "Read-only: only status commands (version, ls, diagnose...) are allowed" : "G-code or shell command"}
-          title={readOnly ? RO_TIP : undefined}
+          title={readOnly ? RO_TIP : planRunning ? PLAN_RUNNING_TIP : undefined}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
@@ -89,7 +92,7 @@ export function Console() {
             }
           }}
         />
-        <button disabled={link !== "open"} onClick={submit}>Send</button>
+        <button disabled={link !== "open" || planRunning} title={planRunning ? PLAN_RUNNING_TIP : undefined} onClick={submit}>Send</button>
       </div>
     </section>
   );

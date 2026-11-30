@@ -3,6 +3,8 @@ import type { JogAxis } from "@mc/protocol";
 import { useStore } from "../store.ts";
 import { send } from "../ws.ts";
 import { RO_TIP } from "../util.ts";
+import { PLAN_RUNNING_TIP } from "../gate.ts";
+import { usePlanRunning } from "../plans.ts";
 
 const STEPS = [0.01, 0.1, 1, 10] as const;
 const FEEDS = [100, 500, 1000, 2000] as const;
@@ -16,7 +18,9 @@ export function JogPad() {
   const [feed, setFeed] = useState<number>(1000);
   const held = useRef<Held | undefined>(undefined);
   const hb = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-  const disabled = readOnly || link !== "open";
+  const planRunning = usePlanRunning();
+  const disabled = readOnly || link !== "open" || planRunning;
+  const tip = readOnly ? RO_TIP : planRunning ? PLAN_RUNNING_TIP : undefined;
 
   const stop = useCallback(() => {
     if (!held.current) return;
@@ -54,7 +58,7 @@ export function JogPad() {
     <button
       className={`jog ${cls}`}
       disabled={disabled}
-      title={readOnly ? RO_TIP : undefined}
+      title={tip}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture?.(e.pointerId);
         start(axis, dir);

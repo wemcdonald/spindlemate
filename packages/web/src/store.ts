@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type {
   ConnectionState,
+  CopilotConversationSummary,
+  CopilotDisplayMessage,
   ConsoleLine,
   Diagnose,
   FileEntry,
@@ -8,6 +10,7 @@ import type {
   LibraryFile,
   MachineIdentity,
   MachineStatus,
+  Plan,
   PublicSettings,
   SessionInfo,
 } from "@mc/protocol";
@@ -35,6 +38,18 @@ export interface UiState {
   session: SessionInfo | undefined;
   /** undefined until `/api/settings` has loaded */
   settings: PublicSettings | undefined;
+  /** plans by id */
+  plans: Record<string, Plan>;
+  conversations: CopilotConversationSummary[];
+  /** conversation shown in the chat panel; undefined = a fresh one the server creates on first send */
+  conversationId: string | undefined;
+  messages: CopilotDisplayMessage[];
+  /** assistant text streamed so far in the running turn */
+  streaming: string;
+  /** a copilot turn is in flight */
+  turnRunning: boolean;
+  /** tool calls of the running turn that have no result yet */
+  liveTools: { id: string; name: string }[];
 }
 
 export interface Toast {
@@ -71,6 +86,13 @@ export const useStore = create<UiState>(() => ({
   toasts: [],
   session: undefined,
   settings: undefined,
+  plans: {},
+  conversations: [],
+  conversationId: undefined,
+  messages: [],
+  streaming: "",
+  turnRunning: false,
+  liveTools: [],
 }));
 
 let toastSeq = 0;

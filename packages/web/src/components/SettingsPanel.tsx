@@ -305,6 +305,92 @@ function AccountSection({ hasPassword }: { hasPassword: boolean }) {
   );
 }
 
+function McpSection({ tokens }: { tokens: PublicSettings["mcpTokens"] }) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [fresh, setFresh] = useState<{ name: string; token: string } | undefined>(undefined);
+  const [confirmId, setConfirmId] = useState<string | undefined>(undefined);
+  const url = `${location.origin}/mcp`;
+  const cmd = `claude mcp add --transport http z1 ${url} --header "Authorization: Bearer ${fresh?.token ?? "<token>"}"`;
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      addToast({ level: "success", title: "Copied", body: undefined });
+    } catch {
+      addToast({ level: "warning", title: "Copy failed", body: "Select the text and copy it manually." });
+    }
+  };
+  const create = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ id: string; name: string; token: string }>("POST", "/api/mcp-tokens", { name: name.trim() === "" ? undefined : name.trim() });
+      setFresh({ name: r.name, token: r.token });
+      setName("");
+    } catch (e) {
+      addToast({ level: "error", title: "Token not created", body: errorMessage(e) });
+    }
+    setBusy(false);
+  };
+  const remove = async (id: string) => {
+    setConfirmId(undefined);
+    try {
+      await api<unknown>("DELETE", `/api/mcp-tokens/${encodeURIComponent(id)}`);
+      addToast({ level: "success", title: "Token deleted", body: undefined });
+    } catch (e) {
+      addToast({ level: "error", title: "Token not deleted", body: errorMessage(e) });
+    }
+  };
+
+  return (
+    <fieldset className="settings-section">
+      <legend>MCP access</legend>
+      <div className="dim small">Lets an AI agent (e.g. Claude Code) propose plans over MCP. Plans still wait for your approval here.</div>
+      {fresh && (
+        <div className="banner banner-warn stack" role="status">
+          <strong>Token "{fresh.name}" (shown once, copy it now)</strong>
+          <code className="tokenbox">{fresh.token}</code>
+          <div className="btnrow tight">
+            <button onClick={() => void copy(fresh.token)}>Copy token</button>
+            <button onClick={() => setFresh(undefined)}>Done</button>
+          </div>
+          <div className="dim small">MCP URL: {url}</div>
+          <code className="tokenbox">{cmd}</code>
+          <div className="btnrow tight">
+            <button onClick={() => void copy(cmd)}>Copy command</button>
+          </div>
+        </div>
+      )}
+      {tokens.length === 0 ? (
+        <div className="dim small">No tokens yet.</div>
+      ) : (
+        <ul className="tokenlist">
+          {tokens.map((t) => (
+            <li key={t.id}>
+              <span>
+                <strong>{t.name}</strong> <span className="dim small">{new Date(t.createdAt).toLocaleString()}</span>
+              </span>
+              {confirmId === t.id ? (
+                <span className="confirm">
+                  <span className="dim small">Delete? Agents using it lose access.</span>
+                  <button className="danger" onClick={() => void remove(t.id)}>Delete</button>
+                  <button onClick={() => setConfirmId(undefined)}>Keep</button>
+                </span>
+              ) : (
+                <button onClick={() => setConfirmId(t.id)}>Delete</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="btnrow tight">
+        <input placeholder="Token name, e.g. claude-code" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void create()} />
+        <button className="active" disabled={busy} onClick={() => void create()}>Create token</button>
+      </div>
+    </fieldset>
+  );
+}
+
 function SettingsBody() {
   const settings = useStore((s) => s.settings);
   if (!settings) return <div className="dim">Loading settings...</div>;
@@ -315,6 +401,7 @@ function SettingsBody() {
       <ApprovalSection mode={settings.approvalMode} />
       <AiSection key={JSON.stringify(settings.ai)} ai={settings.ai} />
       <CameraSection key={JSON.stringify(settings.camera)} camera={settings.camera} />
+      <McpSection tokens={settings.mcpTokens} />
       <AccountSection hasPassword={settings.auth.hasPassword} />
     </>
   );
