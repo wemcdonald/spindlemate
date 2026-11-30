@@ -153,8 +153,8 @@ function LibraryTab() {
               <ConfirmButton
                 label="Delete"
                 id={f.id}
-                disabled={readOnly}
-                title={readOnly ? RO_TIP : undefined}
+                disabled={false}
+                title={undefined}
                 onConfirm={() => {
                   if (previewId === f.id) useStore.setState({ previewId: undefined });
                   send({ type: "deleteLibraryFile", id: f.id });
