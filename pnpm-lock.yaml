@@ -39,6 +39,9 @@ importers:
       '@fastify/websocket':
         specifier: ^11.0.1
         version: 11.3.7
+      '@mc/gcode':
+        specifier: workspace:*
+        version: link:../gcode
       '@mc/protocol':
         specifier: workspace:*
         version: link:../protocol
