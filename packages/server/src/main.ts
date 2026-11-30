@@ -9,6 +9,16 @@ import { transportFor, type TransportKind } from "./transport.js";
 import { Settings } from "./settings.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
+import { escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
+import { PlanService } from "./plans.js";
+import { safetyClassifier } from "./classifier.js";
+import { liveSnapshot } from "./snapshot.js";
+import { Copilot } from "./copilot/copilot.js";
+import { aiSettingsFromEnv, providerFromSettings } from "./copilot/factory.js";
+import { registerCopilot } from "./copilot/register.js";
+import type { ToolDeps } from "./copilot/tools.js";
+import { registerMcp } from "./mcp/server.js";
+import { createMcpToken } from "./mcp/tokens.js";
 
 const env = process.env;
 const readOnly = env["READ_ONLY"] !== "0";
@@ -35,6 +45,38 @@ const camera = new CameraBroker(
   new Z1CameraSource({ host: () => driver.host, socketFactory: socketFactoryFor(transport) }),
   DEFAULT_BROKER_OPTIONS,
 );
+
+// --- plans (deterministic safety classifier), copilot, MCP ---
+const plans = new PlanService({
+  driver,
+  store,
+  classifier: safetyClassifier,
+  safety: () => settings.get("safety"),
+  approvalMode: () => settings.get("approvalMode"),
+  snapshot: () => liveSnapshot(driver),
+  parseProbe: parseProbeLine,
+  readWcs: async (wcs) => {
+    const o = await driver.readOffsets("server");
+    const v = o.wcs[wcs as keyof typeof o.wcs];
+    return v ? { x: v.x, y: v.y, z: v.z } : undefined;
+  },
+});
+const toolDeps: ToolDeps = {
+  machine: driver,
+  store,
+  library,
+  plans,
+  listSdFiles: async (dir) => parseFileList((await driver.command(`ls -s ${escapePath(dir)}`, "server")).join("\n")),
+  readOffsets: () => driver.readOffsets("server"),
+  job: () => jobs.state,
+};
+// AI settings: the settings store wins; env (AI_*) fills fields left unset (e.g. effort, fallbacks).
+const aiSettings = () => {
+  const env = aiSettingsFromEnv();
+  const s = settings.get("ai");
+  return { ...env, provider: s.provider, model: s.model || env.model, baseUrl: s.baseUrl ?? env.baseUrl, apiKey: s.apiKey ?? env.apiKey };
+};
+const copilot = new Copilot({ store, plans, tools: toolDeps, provider: providerFromSettings(aiSettings), approvalMode: () => settings.get("approvalMode") });
 const app = await buildApp({
   driver,
   store,
@@ -46,6 +88,27 @@ const app = await buildApp({
   webDist: fileURLToPath(new URL("../../web/dist", import.meta.url)),
   jogHeartbeatTimeoutMs: 600,
   logger: true,
+  plugins: [
+    async (a, { broadcast }) => {
+      registerMcp(a, { tools: toolDeps, plans, tokens: () => settings.get("mcpTokens"), log: (src, type, p) => store.log(src, type, p) });
+      // MCP token management (session-authenticated like the rest of /api). Plaintext is shown once.
+      a.post<{ Body: { name?: unknown } }>("/api/mcp-tokens", async (req, reply) => {
+        const name = typeof req.body?.name === "string" && req.body.name.trim() ? req.body.name.trim().slice(0, 60) : "agent";
+        const { token, record } = createMcpToken(name);
+        settings.set("mcpTokens", [...settings.get("mcpTokens"), record]);
+        store.log("ui", "mcp.token.created", { id: record.id, name });
+        broadcast({ type: "settings", settings: settings.publicView() });
+        return reply.send({ id: record.id, name, token });
+      });
+      a.delete<{ Params: { id: string } }>("/api/mcp-tokens/:id", async (req, reply) => {
+        settings.set("mcpTokens", settings.get("mcpTokens").filter((t) => t.id !== req.params.id));
+        store.log("ui", "mcp.token.deleted", { id: req.params.id });
+        broadcast({ type: "settings", settings: settings.publicView() });
+        return reply.send({ ok: true });
+      });
+      return registerCopilot(a, { broadcast, copilot, plans, log: (src, type, p) => store.log(src, type, p) });
+    },
+  ],
 });
 
 driver.on("log", (m) => app.log.info({ driver: true }, m));

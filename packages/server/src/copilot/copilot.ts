@@ -1,0 +1,364 @@
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import type { ApprovalMode, CopilotDisplayMessage, CopilotEvent, LibraryFile, Plan, PlanInput, PlanSource } from "@mc/protocol";
+import type { Store } from "../store.js";
+import type { SubmitOptions } from "../plans.js";
+import { ConversationStore, summaryOf, type Conversation } from "./conversations.js";
+import { ProviderError, type NativeMessage, type Provider, type ToolCall, type ToolResult } from "./provider.js";
+import { diagnoseView, planInputSchema, planView, queryEvents, readToolByName, readTools, resultText, specOf, statusView, toPlanInput, type ToolDeps, type ToolSpec } from "./tools.js";
+import { z } from "zod";
+
+export const SYSTEM_PROMPT_VERSION = "v1";
+
+/** The versioned system prompt, read once at startup. */
+export function loadSystemPrompt(version = SYSTEM_PROMPT_VERSION): string {
+  return readFileSync(new URL(`./prompts/system-${version}.md`, import.meta.url), "utf8");
+}
+
+/** The PlanService surface the copilot uses. */
+export interface CopilotPlans {
+  submit(input: PlanInput, source: PlanSource, opts?: SubmitOptions): Promise<Plan>;
+  get(id: string): Plan | undefined;
+  list(limit?: number): Plan[];
+  readonly active: Plan | undefined;
+  on(event: "plan", fn: (p: Plan) => void): unknown;
+}
+
+export interface CopilotDeps {
+  store: Store;
+  plans: CopilotPlans;
+  tools: ToolDeps;
+  provider: () => Provider;
+  approvalMode: () => ApprovalMode;
+  systemPrompt?: string;
+  /** File the copilot should treat as loaded/previewed (defaults: job's file, else newest library file). */
+  currentFile?: () => LibraryFile | undefined;
+  /** Model calls per turn before giving up. Default 12. */
+  maxIterations?: number;
+  /** propose_plan rejections per turn before the model must stop and tell Will. Default 3. */
+  maxRejections?: number;
+  /** How many events go into the context block. Default 12. */
+  contextEvents?: number;
+}
+
+export interface CopilotEvents {
+  copilot: [CopilotEvent];
+}
+
+export const PROPOSE_PLAN_DESCRIPTION =
+  "Propose a plan of machine steps for Will to approve. The server classifies every step; blocked plans come back as an error with reasons. When it succeeds, stop and wait: the outcome arrives as a later message.";
+
+const proposePlanSpec: ToolSpec = specOf({ name: "propose_plan", description: PROPOSE_PLAN_DESCRIPTION, schema: planInputSchema });
+
+const OUTCOME_STATUSES = new Set<Plan["status"]>(["done", "failed", "aborted"]);
+
+type DoneStop = Extract<CopilotEvent, { kind: "done" }>["stop"];
+
+/**
+ * The in-app copilot: persisted conversations, a provider-agnostic tool loop over the read tools
+ * plus propose_plan, and automatic plan-outcome feedback.
+ */
+export class Copilot extends EventEmitter<CopilotEvents> {
+  readonly conversations: ConversationStore;
+  private system: string;
+  private chains = new Map<string, Promise<void>>();
+  private controllers = new Map<string, AbortController>();
+  private fed = new Set<string>();
+
+  constructor(private deps: CopilotDeps) {
+    super();
+    this.conversations = new ConversationStore(deps.store.db);
+    this.system = deps.systemPrompt ?? loadSystemPrompt();
+    deps.plans.on("plan", (p) => this.onPlan(p));
+  }
+
+  get tools(): ToolSpec[] {
+    return [...readTools.map(specOf), proposePlanSpec];
+  }
+
+  /** Start an empty conversation on the current provider. */
+  newConversation(): Conversation {
+    return this.conversations.create(this.deps.provider().id, "New conversation");
+  }
+
+  /**
+   * Send Will's message. Starts a new conversation when `conversationId` is undefined or the
+   * provider changed since it began. Resolves with the conversation id once the reply is done.
+   */
+  async send(conversationId: string | undefined, text: string): Promise<string> {
+    const providerId = this.deps.provider().id;
+    let conv = conversationId ? this.conversations.get(conversationId) : undefined;
+    if (conversationId && !conv) throw new Error(`No conversation ${conversationId}`);
+    if (conv && conv.provider !== providerId) {
+      const old = conv;
+      conv = this.conversations.create(providerId, text);
+      this.display(conv, { role: "event", text: `The AI provider changed (${old.provider} to ${providerId}), so this is a new conversation.` });
+    }
+    if (!conv) conv = this.conversations.create(providerId, text);
+    else if (conv.history.length === 0 && conv.title === "New conversation") this.conversations.rename(conv, text);
+    const c = conv;
+    await this.enqueue(c.id, () => this.runTurn(c, text, { role: "user", text }));
+    return c.id;
+  }
+
+  /** Abort the in-flight reply (queued turns still run). */
+  cancel(conversationId: string): void {
+    this.controllers.get(conversationId)?.abort();
+  }
+
+  isBusy(conversationId: string): boolean {
+    return this.chains.has(conversationId);
+  }
+
+  /** Resolves when the conversation has no queued or running turn (tests, shutdown). */
+  async idle(conversationId: string): Promise<void> {
+    while (this.chains.has(conversationId)) await this.chains.get(conversationId);
+  }
+
+  // ---------- context ----------
+
+  /** Compact, volatile machine snapshot placed in the user turn (after the cached prefix). */
+  async buildContext(conversationId: string | undefined): Promise<string> {
+    const d = this.deps.tools;
+    const parts: string[] = [];
+    parts.push(`time: ${new Date().toISOString()}`);
+    parts.push(`status: ${compact(statusView(d))}`);
+    const diag = diagnoseView(d.machine.lastDiagnose);
+    if (diag) parts.push(`diagnose: ${compact(diag)}`);
+    if (d.readOffsets) {
+      const offsets = await withTimeout(d.readOffsets(), 1500).catch(() => undefined);
+      parts.push(`offsets: ${offsets ? compact(offsets) : "unavailable"}`);
+    }
+    const events = queryEvents(d.store, { limit: this.deps.contextEvents ?? 12 }).reverse();
+    if (events.length) {
+      parts.push("recent_events:");
+      for (const e of events) parts.push(`- ${new Date(e.ts).toISOString().slice(11, 19)} ${e.source} ${e.type} ${truncate(compact(e.payload), 160)}`);
+    }
+    const probes = queryEvents(d.store, { limit: 5, type: "capture" });
+    if (probes.length) parts.push(`recent_captures: ${compact(probes.map((p) => ({ ts: new Date(p.ts).toISOString().slice(11, 19), ...(p.payload as object) })))}`);
+    const file = this.currentFile();
+    if (file) parts.push(`file: ${compact({ id: file.id, name: file.name, size: file.size, stats: file.stats })}`);
+    const active = d.plans.active;
+    if (active) parts.push(`active_plan: ${compact(brief(active))}`);
+    const mine = conversationId ? d.plans.list(30).find((p) => p.conversationId === conversationId) : undefined;
+    if (mine && mine.id !== active?.id) parts.push(`last_plan_in_conversation: ${compact(brief(mine))}`);
+    return `<machine_context>\n${parts.join("\n")}\n</machine_context>`;
+  }
+
+  private currentFile(): LibraryFile | undefined {
+    if (this.deps.currentFile) return this.deps.currentFile();
+    const job = this.deps.tools.job?.();
+    const files = this.deps.tools.library.list();
+    return (job?.libraryId ? files.find((f) => f.id === job.libraryId) : undefined) ?? files[0];
+  }
+
+  // ---------- turn loop ----------
+
+  private enqueue(id: string, fn: () => Promise<void>): Promise<void> {
+    const prev = this.chains.get(id) ?? Promise.resolve();
+    const next = prev.then(fn, fn).finally(() => {
+      if (this.chains.get(id) === next) this.chains.delete(id);
+    });
+    this.chains.set(id, next);
+    return next;
+  }
+
+  private async runTurn(conv: Conversation, text: string, shown: { role: CopilotDisplayMessage["role"]; text: string; planId?: string }): Promise<void> {
+    const ac = new AbortController();
+    this.controllers.set(conv.id, ac);
+    this.emitEvent({ kind: "started", conversationId: conv.id });
+    let stop: DoneStop = "end_turn";
+    try {
+      const provider = this.deps.provider();
+      this.display(conv, shown);
+      if (provider.id !== conv.provider) {
+        throw new ProviderError(`The AI provider changed to ${provider.id}; start a new conversation to continue.`, false);
+      }
+      const context = await this.buildContext(conv.id);
+      this.conversations.appendNative(conv, provider.userMessage(text, context));
+      stop = await this.loop(conv, provider, ac.signal);
+    } catch (e) {
+      if (ac.signal.aborted || (e instanceof ProviderError && e.message === "Cancelled")) stop = "cancelled";
+      else {
+        stop = "error";
+        const message = e instanceof Error ? e.message : String(e);
+        this.display(conv, { role: "error", text: message });
+        this.emitEvent({ kind: "error", conversationId: conv.id, message });
+      }
+    } finally {
+      this.controllers.delete(conv.id);
+      this.emitEvent({ kind: "done", conversationId: conv.id, stop });
+    }
+  }
+
+  private async loop(conv: Conversation, provider: Provider, signal: AbortSignal): Promise<DoneStop> {
+    const maxIter = this.deps.maxIterations ?? 12;
+    const turnState = { rejections: 0 };
+    for (let iter = 0; ; iter++) {
+      if (signal.aborted) return "cancelled";
+      if (iter >= maxIter) {
+        const message = `Stopped after ${maxIter} model calls in one turn.`;
+        this.display(conv, { role: "error", text: message });
+        this.emitEvent({ kind: "error", conversationId: conv.id, message });
+        return "limit";
+      }
+      const res = await provider.turn({
+        system: this.system,
+        tools: this.tools,
+        history: conv.history,
+        signal,
+        onText: (t) => this.emitEvent({ kind: "delta", conversationId: conv.id, text: t }),
+      });
+      if (res.text.trim()) this.display(conv, { role: "assistant", text: res.text });
+
+      if (res.stop === "max_tokens" || res.stop === "refusal") {
+        // Never run tools from a cut-off or refused reply; close any tool calls so history stays valid.
+        const closing = res.toolCalls.map((c): ToolResult => ({ id: c.id, content: "Not run: the reply was cut off.", isError: true }));
+        this.conversations.appendNative(conv, [...res.assistant, ...(closing.length ? provider.toolResults(closing) : [])]);
+        const message = res.stopDetail ?? (res.stop === "refusal" ? "The model declined to answer." : "The reply hit the token limit.");
+        this.display(conv, { role: "error", text: message });
+        this.emitEvent({ kind: "error", conversationId: conv.id, message });
+        return res.stop;
+      }
+      if (res.toolCalls.length === 0) {
+        this.conversations.appendNative(conv, res.assistant);
+        return "end_turn";
+      }
+
+      const results: ToolResult[] = [];
+      let proposed = false;
+      for (const call of res.toolCalls) {
+        this.emitEvent({ kind: "toolCall", conversationId: conv.id, id: call.id, name: call.name, input: call.input });
+        const r = call.name === "propose_plan" ? await this.proposePlan(conv, call, turnState, proposed) : await this.readTool(call);
+        if (r.proposed) proposed = true;
+        results.push(r.result);
+        const summary = truncate(r.result.content, 300);
+        this.emitEvent({ kind: "toolResult", conversationId: conv.id, id: call.id, name: call.name, isError: r.result.isError, summary });
+        if (call.name !== "propose_plan") this.display(conv, { role: "tool", text: `${call.name}${r.result.isError ? " failed" : ""}: ${truncate(r.result.content, 200)}`, toolName: call.name });
+      }
+      // Assistant content (thinking blocks included) and its tool results go in together, unchanged.
+      this.conversations.appendNative(conv, [...res.assistant, ...provider.toolResults(results)]);
+      if (proposed) return "plan_proposed";
+    }
+  }
+
+  private async readTool(call: ToolCall): Promise<{ result: ToolResult; proposed: boolean }> {
+    const tool = readToolByName.get(call.name);
+    if (!tool) return { result: { id: call.id, content: `Unknown tool ${call.name}`, isError: true }, proposed: false };
+    const out = await tool.call(this.deps.tools, call.input);
+    return { result: out.ok ? { id: call.id, content: resultText(out.result), isError: false } : { id: call.id, content: out.error, isError: true }, proposed: false };
+  }
+
+  private async proposePlan(conv: Conversation, call: ToolCall, state: { rejections: number }, alreadyProposed: boolean): Promise<{ result: ToolResult; proposed: boolean }> {
+    const err = (content: string) => ({ result: { id: call.id, content, isError: true }, proposed: false });
+    const max = this.deps.maxRejections ?? 3;
+    if (alreadyProposed) return err("Only one plan per turn. The first plan is already with Will.");
+    if (state.rejections >= max) return err(`Plan limit reached: ${max} plans were rejected this turn. Stop proposing and tell Will what is blocking it.`);
+    const parsed = planInputSchema.safeParse(call.input);
+    if (!parsed.success) return err(`Invalid plan input: ${z.prettifyError(parsed.error)}`);
+    const preApproved = this.chainApproved(conv.id);
+    const plan = await this.deps.plans.submit(toPlanInput(parsed.data), "copilot", { conversationId: conv.id, preApproved });
+    if (plan.status === "rejected") {
+      state.rejections++;
+      const left = max - state.rejections;
+      const tail = left > 0 ? `Fix the plan and propose again (${left} attempt${left === 1 ? "" : "s"} left this turn).` : "That was the last attempt this turn. Stop and tell Will what is blocking it.";
+      this.display(conv, { role: "tool", text: `Plan rejected by the safety check: ${plan.message ?? ""}`, toolName: "propose_plan", planId: plan.id });
+      return err(`Plan rejected by the safety classifier:\n${plan.message ?? "(no reason given)"}\n${tail}`);
+    }
+    this.display(conv, { role: "plan", text: plan.title, planId: plan.id });
+    this.emitEvent({ kind: "plan", conversationId: conv.id, planId: plan.id, status: plan.status });
+    const content =
+      plan.status === "running"
+        ? `Plan ${plan.id} is running (approved as a follow-up in chain mode); you will receive its outcome.`
+        : `Plan ${plan.id} shown to Will for approval; you will receive its outcome.`;
+    return { result: { id: call.id, content, isError: false }, proposed: true };
+  }
+
+  /** plan_and_chain: the previous plan in this conversation was approved by Will and finished done. */
+  private chainApproved(conversationId: string): boolean {
+    if (this.deps.approvalMode() !== "plan_and_chain") return false;
+    const prev = this.deps.plans.list(50).find((p) => p.conversationId === conversationId);
+    return prev?.status === "done";
+  }
+
+  // ---------- plan outcomes ----------
+
+  private onPlan(p: Plan): void {
+    if (!p.conversationId) return;
+    const conv = this.conversations.get(p.conversationId);
+    if (!conv) return;
+    this.emitEvent({ kind: "plan", conversationId: conv.id, planId: p.id, status: p.status });
+    let key: string | undefined;
+    if (OUTCOME_STATUSES.has(p.status)) key = `${p.id}:${p.status}`;
+    else if (p.status === "paused" && p.pause && p.pause.kind !== "confirm") key = `${p.id}:paused:${p.pause.kind}:${p.pause.step}:${p.updatedAt}`;
+    if (!key || this.fed.has(key)) return;
+    this.fed.add(key);
+    const text = describeOutcome(p);
+    const shown = `Plan "${p.title}" ${p.status === "paused" ? `paused (${p.pause?.kind ?? ""})` : p.status}.`;
+    void this.enqueue(conv.id, () => this.runTurn(conv, text, { role: "event", text: shown, planId: p.id }));
+  }
+
+  // ---------- helpers ----------
+
+  private display(conv: Conversation, m: { role: CopilotDisplayMessage["role"]; text: string; toolName?: string; planId?: string }): void {
+    const msg: CopilotDisplayMessage = { id: randomUUID(), ts: Date.now(), role: m.role, text: m.text, toolName: m.toolName, planId: m.planId };
+    this.conversations.appendDisplay(conv, msg);
+    this.emitEvent({ kind: "message", conversationId: conv.id, message: msg });
+  }
+
+  private emitEvent(e: CopilotEvent): void {
+    this.emit("copilot", e);
+  }
+
+  summary(id: string) {
+    const c = this.conversations.get(id);
+    return c ? { conversation: summaryOf(c), messages: c.display } : undefined;
+  }
+}
+
+/** The plan-outcome message fed back to the model. */
+export function describeOutcome(p: Plan): string {
+  const v = planView(p, { outputLines: 8 });
+  const lines = [`[Plan outcome] Plan ${p.id} "${p.title}" is ${p.status}.`];
+  if (p.message) lines.push(`Reason: ${p.message}`);
+  if (p.status === "paused" && p.pause) lines.push(`Paused at step ${p.pause.step + 1} (${p.pause.kind}): ${"message" in p.pause ? p.pause.message : p.pause.prompt}. Will can continue or stop it from the UI.`);
+  if (Object.keys(p.results).length) lines.push(`Captured: ${compact(p.results)}`);
+  lines.push("Steps:");
+  for (const s of v.steps) {
+    const extra = [s.captured ? `captured ${compact(s.captured)}` : "", s.error ? `error: ${s.error}` : "", s.output.length ? `output: ${s.output.join(" | ")}` : ""].filter(Boolean).join("; ");
+    lines.push(`${s.index + 1}. [${s.status}] ${s.description}${extra ? ` — ${extra}` : ""}`);
+  }
+  lines.push("Report the result to Will in plain words, then suggest the next step if there is one.");
+  return lines.join("\n");
+}
+
+function brief(p: Plan) {
+  return { id: p.id, title: p.title, source: p.source, status: p.status, step: p.current, pause: p.pause, message: p.message, results: p.results };
+}
+
+function compact(v: unknown): string {
+  return JSON.stringify(v, (_k, val: unknown) => (typeof val === "number" && !Number.isInteger(val) ? Math.round(val * 1000) / 1000 : val));
+}
+
+function truncate(s: string, n: number): string {
+  return s.length > n ? `${s.slice(0, n)}…` : s;
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("timeout")), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(t);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
+}
+
+export type { NativeMessage };

@@ -2,7 +2,7 @@
  * Browser <-> server WebSocket contract (`/ws`). JSON messages.
  */
 import type { Diagnose, DiscoveryInfo, FileEntry, MachineStatus } from "./status.js";
-import type { ApprovalMode, SafetyConfig } from "./plan.js";
+import type { ApprovalMode, Plan, PlanStatus, SafetyConfig } from "./plan.js";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "stale" | "busy" | "released";
 
@@ -81,7 +81,8 @@ export type ServerMessage =
   | { type: "job"; job: JobState }
   | { type: "notify"; level: "info" | "success" | "warning" | "error"; title: string; body: string | undefined }
   | { type: "error"; message: string }
-  | { type: "settings"; settings: PublicSettings };
+  | { type: "settings"; settings: PublicSettings }
+  | CopilotServerMessage;
 
 /** browser -> server */
 export type ClientMessage =
@@ -104,7 +105,8 @@ export type ClientMessage =
   | { type: "jobAbort" }
   | { type: "deleteLibraryFile"; id: string }
   | { type: "deleteSdFile"; path: string }
-  | { type: "override"; kind: "feed" | "spindle"; percent: number };
+  | { type: "override"; kind: "feed" | "spindle"; percent: number }
+  | CopilotClientMessage;
 
 // --- settings, auth, events (REST under /api) ---
 
@@ -156,3 +158,57 @@ export interface EventsPage {
   types: string[];
   sources: string[];
 }
+
+// ---------------------------------------------------------------------------
+// Copilot + plans (appended). Separate unions, included at the end of ServerMessage /
+// ClientMessage, so they merge cleanly with other additions.
+// ---------------------------------------------------------------------------
+
+/** One entry in a conversation's display transcript (what the chat UI renders). */
+export interface CopilotDisplayMessage {
+  id: string;
+  ts: number;
+  role: "user" | "assistant" | "tool" | "plan" | "event" | "error";
+  text: string;
+  /** For role "tool": tool name. */
+  toolName: string | undefined;
+  /** For role "plan" (and plan outcome events): the plan id. */
+  planId: string | undefined;
+}
+
+export interface CopilotConversationSummary {
+  id: string;
+  title: string;
+  provider: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type CopilotEvent =
+  | { kind: "started"; conversationId: string }
+  | { kind: "delta"; conversationId: string; text: string }
+  | { kind: "message"; conversationId: string; message: CopilotDisplayMessage }
+  | { kind: "toolCall"; conversationId: string; id: string; name: string; input: unknown }
+  | { kind: "toolResult"; conversationId: string; id: string; name: string; isError: boolean; summary: string }
+  | { kind: "plan"; conversationId: string; planId: string; status: PlanStatus }
+  | { kind: "error"; conversationId: string; message: string }
+  | { kind: "done"; conversationId: string; stop: "end_turn" | "plan_proposed" | "max_tokens" | "refusal" | "cancelled" | "error" | "limit" };
+
+export type CopilotServerMessage =
+  | { type: "copilot"; event: CopilotEvent }
+  | { type: "conversation"; conversation: CopilotConversationSummary; messages: CopilotDisplayMessage[] }
+  | { type: "conversations"; conversations: CopilotConversationSummary[] }
+  | { type: "plan"; plan: Plan }
+  | { type: "plans"; plans: Plan[] };
+
+export type CopilotClientMessage =
+  | { type: "copilotSend"; conversationId: string | undefined; text: string }
+  | { type: "copilotCancel"; conversationId: string }
+  | { type: "copilotNew" }
+  | { type: "copilotOpen"; conversationId: string }
+  | { type: "copilotList" }
+  | { type: "plansList" }
+  | { type: "planApprove"; id: string }
+  | { type: "planDecline"; id: string }
+  | { type: "planContinue"; id: string }
+  | { type: "planStop" };

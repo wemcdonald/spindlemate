@@ -32,7 +32,16 @@ export interface AppOptions {
   /** Continuous jog stops if no client heartbeat for this long. */
   jogHeartbeatTimeoutMs: number;
   logger: boolean;
+  /** Feature modules (copilot, MCP...) that add routes and handle their own WS messages. */
+  plugins?: AppPlugin[];
 }
+
+/** A feature module's WS hooks. `handle` returns true when it handled the message. */
+export interface AppExtension {
+  handle(m: ClientMessage, reply: (m: ServerMessage) => void): Promise<boolean>;
+  onConnect?(send: (m: ServerMessage) => void): void;
+}
+export type AppPlugin = (app: FastifyInstance, ctx: { broadcast: (m: ServerMessage) => void }) => Promise<AppExtension | undefined>;
 
 const CONSOLE_KEEP = 500;
 
@@ -65,6 +74,12 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     if (consoleBuf.length > CONSOLE_KEEP) consoleBuf.shift();
     broadcast({ type: "console", line });
   };
+
+  const extensions: AppExtension[] = [];
+  for (const plugin of o.plugins ?? []) {
+    const ext = await plugin(app, { broadcast });
+    if (ext) extensions.push(ext);
+  }
 
   // --- driver -> clients ---
   driver.on("status", (status) => broadcast({ type: "status", status }));
@@ -228,6 +243,7 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
       job: jobs.state,
     };
     socket.send(JSON.stringify(hello));
+    for (const x of extensions) x.onConnect?.((m) => socket.send(JSON.stringify(m)));
     socket.on("close", () => {
       clients.delete(socket);
       if (jogOwner === socket) {
@@ -324,6 +340,7 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
         return;
       }
     }
+    for (const x of extensions) if (await x.handle(m, (r) => socket.send(JSON.stringify(r)))) return;
   }
 
   if (o.webDist && existsSync(o.webDist)) {

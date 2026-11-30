@@ -1,0 +1,346 @@
+/**
+ * Read tools shared by the copilot and the MCP server, plus the plan input schema used by
+ * `propose_plan` (copilot) and `submit_plan` (MCP). One registry, two front ends.
+ */
+import { z } from "zod";
+import { alarmInfo, RECOVERY_TEXT, type ConnectionState, type Diagnose, type FileEntry, type JobState, type MachineStatus, type Plan } from "@mc/protocol";
+import type { Library } from "../library.js";
+import type { Store } from "../store.js";
+
+/** What the read tools need. Optional pieces are honestly optional (other agents add them). */
+export interface ToolDeps {
+  machine: {
+    readonly connection: ConnectionState;
+    readonly lastStatus: MachineStatus | undefined;
+    readonly lastDiagnose: Diagnose | undefined;
+  };
+  store: Store;
+  library: Library;
+  plans: { get(id: string): Plan | undefined; list(limit?: number): Plan[]; readonly active: Plan | undefined };
+  /** `ls -s <dir>` on the machine SD card. Undefined when not wired. */
+  listSdFiles?: (dir: string) => Promise<FileEntry[]>;
+  /** Parsed work offsets (driver.readOffsets, being added by another agent). */
+  readOffsets?: () => Promise<object | undefined>;
+  /** Current job state (which file is loaded/running). */
+  job?: () => JobState;
+}
+
+export interface JsonSchema {
+  type: "object";
+  properties?: Record<string, unknown>;
+  required?: string[];
+  [k: string]: unknown;
+}
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  inputSchema: JsonSchema;
+}
+
+export type ToolOutcome = { ok: true; result: unknown } | { ok: false; error: string };
+
+/** A tool with its input type erased; `call` validates input before running. */
+export interface AnyTool {
+  name: string;
+  description: string;
+  schema: z.ZodType;
+  call(deps: ToolDeps, rawInput: unknown): Promise<ToolOutcome>;
+}
+
+export function defineTool<S extends z.ZodType>(t: {
+  name: string;
+  description: string;
+  schema: S;
+  run: (deps: ToolDeps, input: z.output<S>) => Promise<unknown>;
+}): AnyTool {
+  return {
+    name: t.name,
+    description: t.description,
+    schema: t.schema,
+    async call(deps, rawInput) {
+      const parsed = t.schema.safeParse(rawInput ?? {});
+      if (!parsed.success) return { ok: false, error: `Invalid input for ${t.name}: ${z.prettifyError(parsed.error)}` };
+      try {
+        return { ok: true, result: await t.run(deps, parsed.data) };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    },
+  };
+}
+
+/** JSON schema for a zod object schema, cleaned up for LLM tool definitions. */
+export function jsonSchemaOf(schema: z.ZodType): JsonSchema {
+  const js = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+  delete js["$schema"];
+  return { ...js, type: "object" } as JsonSchema;
+}
+
+export function specOf(t: Pick<AnyTool, "name" | "description" | "schema">): ToolSpec {
+  return { name: t.name, description: t.description, inputSchema: jsonSchemaOf(t.schema) };
+}
+
+// ---------------------------------------------------------------------------
+// Plan input (propose_plan / submit_plan)
+// ---------------------------------------------------------------------------
+
+const captureSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("probe"), name: z.string().min(1), axis: z.enum(["x", "y", "z"]) }).describe("Last probe contact on this axis, machine coords"),
+  z.object({ kind: z.literal("position"), name: z.string().min(1), frame: z.enum(["machine", "work"]) }).describe("Position after the step"),
+  z.object({ kind: z.literal("wcs"), name: z.string().min(1), wcs: z.string().regex(/^G5[4-9](\.\d)?$/) }).describe("Offsets of a WCS after the step"),
+]);
+
+const stepSchema = z.object({
+  description: z.string().min(1).describe("Plain English: what this step does and why. One sentence or two."),
+  gcode: z.array(z.string()).min(1).describe("G-code / console lines sent in order"),
+  risk: z.enum(["low", "medium", "high"]).optional().describe("Your own risk guess. Advisory; the server's classifier decides."),
+  expect: z.string().optional().describe("What should be true after the step"),
+  confirmPrompt: z.string().optional().describe("Plain-English question shown if this step needs Will's confirmation"),
+  capture: captureSchema.optional().describe("Value to record once the step finishes"),
+});
+
+export const planInputSchema = z.object({
+  title: z.string().min(1).describe("Short title, e.g. 'Measure rod length'"),
+  summary: z.string().describe("One or two sentences on what the plan does"),
+  steps: z.array(stepSchema).min(1).max(40),
+});
+
+export type PlanInputParsed = z.output<typeof planInputSchema>;
+
+/** Strip undefined optionals so the result matches PlanInput under exactOptionalPropertyTypes. */
+export function toPlanInput(p: PlanInputParsed): import("@mc/protocol").PlanInput {
+  return {
+    title: p.title,
+    summary: p.summary,
+    steps: p.steps.map((s) => ({
+      description: s.description,
+      gcode: s.gcode,
+      ...(s.risk !== undefined ? { risk: s.risk } : {}),
+      ...(s.expect !== undefined ? { expect: s.expect } : {}),
+      ...(s.confirmPrompt !== undefined ? { confirmPrompt: s.confirmPrompt } : {}),
+      ...(s.capture !== undefined ? { capture: s.capture } : {}),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Compact views
+// ---------------------------------------------------------------------------
+
+const r3 = (n: number | undefined) => (n === undefined || !Number.isFinite(n) ? undefined : Math.round(n * 1000) / 1000);
+const xyz = (a: { x: number; y: number; z: number; a?: number | undefined }) => ({ x: r3(a.x), y: r3(a.y), z: r3(a.z), ...(a.a !== undefined && Number.isFinite(a.a) ? { a: r3(a.a) } : {}) });
+
+export function statusView(deps: ToolDeps) {
+  const s = deps.machine.lastStatus;
+  const alarm = s?.haltReason !== undefined && s.haltReason !== 0 ? alarmInfo(s.haltReason) : undefined;
+  return {
+    connection: deps.machine.connection,
+    state: s?.state,
+    machinePosition: s ? xyz(s.mpos) : undefined,
+    workPosition: s ? xyz(s.wpos) : undefined,
+    tool: s?.tool ? { number: s.tool.number, lengthOffset: r3(s.tool.tlo) } : undefined,
+    spindle: s?.spindle ? { rpm: s.spindle.current, targetRpm: s.spindle.target, overridePct: s.spindle.overridePct } : undefined,
+    feed: s?.feed ? { current: s.feed.current, target: s.feed.target, overridePct: s.feed.overridePct } : undefined,
+    progress: s?.progress ? { lines: s.progress.lines, percent: s.progress.percent, elapsedSec: s.progress.elapsedSec } : undefined,
+    alarm: alarm ? { code: alarm.code, meaning: alarm.meaning, recovery: RECOVERY_TEXT[alarm.recovery] } : undefined,
+    units: s?.config ? (s.config.inch ? "inch" : "mm") : undefined,
+    job: deps.job?.(),
+  };
+}
+
+export function diagnoseView(d: Diagnose | undefined) {
+  if (!d) return undefined;
+  return { rssi: d.rssi, eStop: d.eStop, fields: d.fields };
+}
+
+export function planView(p: Plan, opts: { outputLines?: number } = {}) {
+  const n = opts.outputLines ?? 10;
+  return {
+    id: p.id,
+    source: p.source,
+    title: p.title,
+    status: p.status,
+    mode: p.mode,
+    message: p.message,
+    pause: p.pause,
+    current: p.current,
+    results: p.results,
+    steps: p.steps.map((s) => ({
+      index: s.index,
+      description: s.description,
+      gcode: s.gcode,
+      verdict: s.verdict.verdict,
+      reasons: s.verdict.reasons,
+      status: s.status,
+      output: s.output.slice(-n),
+      captured: s.captured,
+      error: s.error,
+    })),
+  };
+}
+
+function findLibraryFile(deps: ToolDeps, ref: { id?: string | undefined; name?: string | undefined }) {
+  const files = deps.library.list();
+  const f = ref.id ? files.find((x) => x.id === ref.id) : ref.name ? files.find((x) => x.name === ref.name) ?? files.find((x) => x.name.toLowerCase() === ref.name!.toLowerCase()) : undefined;
+  if (!f) throw new Error(`No library file ${ref.id ?? ref.name ?? "(none given)"}`);
+  return f;
+}
+
+interface EventRowRaw {
+  id: number;
+  ts: number;
+  source: string;
+  type: string;
+  payload: string;
+}
+
+export function queryEvents(store: Store, f: { limit: number; type?: string | undefined; source?: string | undefined; sinceMs?: number | undefined; excludeCommands?: boolean }) {
+  const where: string[] = [];
+  const args: (string | number)[] = [];
+  if (f.type) {
+    where.push("type LIKE ?");
+    args.push(`${f.type}%`);
+  }
+  if (f.source) {
+    where.push("source = ?");
+    args.push(f.source);
+  }
+  if (f.sinceMs !== undefined) {
+    where.push("ts >= ?");
+    args.push(f.sinceMs);
+  }
+  if (f.excludeCommands) where.push("type != 'command'");
+  const sql = `SELECT * FROM events ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`;
+  const rows = store.db.prepare(sql).all(...args, f.limit) as EventRowRaw[];
+  return rows.map((r) => ({ id: r.id, ts: r.ts, source: r.source, type: r.type, payload: JSON.parse(r.payload) as unknown }));
+}
+
+// ---------------------------------------------------------------------------
+// Read tools
+// ---------------------------------------------------------------------------
+
+const fileRef = z
+  .object({
+    id: z.string().optional().describe("Library file id"),
+    name: z.string().optional().describe("Library file name (used if id is not given)"),
+  })
+  .refine((v) => v.id !== undefined || v.name !== undefined, { message: "Give id or name" });
+
+export const readTools: AnyTool[] = [
+  defineTool({
+    name: "get_status",
+    description: "Current machine status: connection, state, machine and work positions, tool, spindle, feed, job progress, and any alarm with its meaning and recovery.",
+    schema: z.object({}),
+    run: async (deps) => statusView(deps),
+  }),
+  defineTool({
+    name: "get_diagnose",
+    description: "Latest diagnose report from the machine (switches, spindle, sensors, wifi RSSI, e-stop).",
+    schema: z.object({}),
+    run: async (deps) => diagnoseView(deps.machine.lastDiagnose) ?? { unavailable: "No diagnose report received yet" },
+  }),
+  defineTool({
+    name: "get_offsets",
+    description: "Work coordinate offsets (G54-G59), tool length offset and related parameters, read from the machine.",
+    schema: z.object({}),
+    run: async (deps) => {
+      if (!deps.readOffsets) return { unavailable: "Offset reading is not available on this server yet" };
+      return (await deps.readOffsets()) ?? { unavailable: "Could not read offsets (machine not connected?)" };
+    },
+  }),
+  defineTool({
+    name: "list_files",
+    description: "G-code files: the server library (with stats) and, if requested, the machine SD card directory.",
+    schema: z.object({
+      sd: z.boolean().default(true).describe("Also list the machine SD card"),
+      dir: z.string().default("/sd/gcodes").describe("SD directory to list"),
+    }),
+    run: async (deps, input) => {
+      const library = deps.library.list().map((f) => ({ id: f.id, name: f.name, size: f.size, addedAt: f.addedAt, estimatedSec: f.stats?.estimatedSec, tools: f.stats?.tools }));
+      let sd: unknown;
+      if (input.sd) {
+        if (!deps.listSdFiles) sd = { unavailable: "SD listing not wired" };
+        else {
+          try {
+            sd = { dir: input.dir, entries: await deps.listSdFiles(input.dir) };
+          } catch (e) {
+            sd = { error: e instanceof Error ? e.message : String(e) };
+          }
+        }
+      }
+      return { library, sd };
+    },
+  }),
+  defineTool({
+    name: "get_file",
+    description: "Content of a library G-code file, as numbered lines. Long files are truncated; page with offset.",
+    schema: z.object({
+      id: z.string().optional().describe("Library file id"),
+      name: z.string().optional().describe("Library file name (used if id is not given)"),
+      offset: z.number().int().min(0).default(0).describe("First line (0-based)"),
+      limit: z.number().int().min(1).max(2000).default(200).describe("Max lines to return"),
+    }),
+    run: async (deps, input) => {
+      const f = findLibraryFile(deps, input);
+      const lines = new TextDecoder().decode(deps.library.bytes(f.id)).split(/\r?\n/);
+      const slice = lines.slice(input.offset, input.offset + input.limit);
+      return { id: f.id, name: f.name, totalLines: lines.length, offset: input.offset, lines: slice, truncated: input.offset + slice.length < lines.length };
+    },
+  }),
+  defineTool({
+    name: "get_file_stats",
+    description: "Stats for a library file from the G-code interpreter: work-coordinate bounds, estimated time, tools, WCS used, max spindle, warnings.",
+    schema: fileRef,
+    run: async (deps, input) => {
+      const f = findLibraryFile(deps, input);
+      return { id: f.id, name: f.name, size: f.size, stats: f.stats ?? { unavailable: "Analysis failed for this file" } };
+    },
+  }),
+  defineTool({
+    name: "get_probe_results",
+    description: "Recent captured values from plan steps (probe contacts, positions, WCS offsets), newest first.",
+    schema: z.object({ limit: z.number().int().min(1).max(100).default(10) }),
+    run: async (deps, input) => ({ results: queryEvents(deps.store, { limit: input.limit, type: "capture" }).map((e) => ({ ts: e.ts, source: e.source, ...(e.payload as object) })) }),
+  }),
+  defineTool({
+    name: "get_events",
+    description: "Recent event log (commands sent, alarms, connection changes, plan lifecycle, captures), newest first. Filter by type prefix (e.g. 'plan.', 'alarm'), source (ui, copilot, mcp, machine, server) or time.",
+    schema: z.object({
+      limit: z.number().int().min(1).max(200).default(30),
+      type: z.string().optional().describe("Type prefix filter"),
+      source: z.string().optional(),
+      sinceMinutes: z.number().positive().optional().describe("Only events from the last N minutes"),
+    }),
+    run: async (deps, input) => ({
+      events: queryEvents(deps.store, { limit: input.limit, type: input.type, source: input.source, sinceMs: input.sinceMinutes !== undefined ? Date.now() - input.sinceMinutes * 60_000 : undefined }),
+    }),
+  }),
+  defineTool({
+    name: "get_plan",
+    description: "A plan by id: steps with classifier verdicts and reasons, step status and machine output, captured results, pause reason.",
+    schema: z.object({ id: z.string() }),
+    run: async (deps, input) => {
+      const p = deps.plans.get(input.id);
+      if (!p) throw new Error(`No plan ${input.id}`);
+      return planView(p);
+    },
+  }),
+  defineTool({
+    name: "list_plans",
+    description: "Recent plans, newest first, with status and source.",
+    schema: z.object({ limit: z.number().int().min(1).max(50).default(10) }),
+    run: async (deps, input) => ({
+      active: deps.plans.active?.id,
+      plans: deps.plans.list(input.limit).map((p) => ({ id: p.id, title: p.title, source: p.source, status: p.status, createdAt: p.createdAt, message: p.message })),
+    }),
+  }),
+];
+
+export const readToolByName = new Map(readTools.map((t) => [t.name, t]));
+
+/** Serialize a tool result for a model, capped so one tool cannot flood the context. */
+export function resultText(v: unknown, max = 20_000): string {
+  const s = JSON.stringify(v, (_k, val: unknown) => (val === undefined ? null : val));
+  return s.length > max ? `${s.slice(0, max)}... [truncated ${s.length - max} chars]` : s;
+}
