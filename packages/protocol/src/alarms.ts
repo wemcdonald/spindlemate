@@ -22,6 +22,7 @@ const TABLE: Record<number, [string, AlarmRecovery]> = {
   12: ["Wireless probe battery dead", "unlock"],
   13: ["E-stop pressed", "unlock"],
   14: ["Electronics overheated", "unlock"],
+  15: ["Machine not homed", "unlock"],
   16: ["Probe crash detected", "unlock"],
   21: ["Hard limit triggered", "reset"],
   22: ["X axis motor error", "reset"],

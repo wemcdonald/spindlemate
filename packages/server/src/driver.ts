@@ -13,6 +13,7 @@ import {
   parseDiagnose,
   parseDiscovery,
   parseKeyValue,
+  parseOffsets,
   parseStatus,
   realtimeFrame,
   type ConnectionState,
@@ -22,6 +23,7 @@ import {
   type JogAxis,
   type MachineIdentity,
   type MachineStatus,
+  type Offsets,
   type UploadResult,
 } from "@mc/protocol";
 import type { Transport, TransportFactory } from "./transport.js";
@@ -126,6 +128,15 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
   lastStatus: MachineStatus | undefined;
   lastDiagnose: Diagnose | undefined;
   identity: MachineIdentity | undefined;
+  /**
+   * Whether the machine has been homed since power-up. The Z1 firmware keeps this flag internally
+   * (Endstops.cpp `homed`) and exposes it nowhere (no status field, no query), so this is inferred:
+   * undefined after connecting (unknown), true after we observe a homing cycle (state Home) finish
+   * without an alarm, false when a homing cycle starts or alarm 2 (homing fail) / 15 (not homed) shows.
+   */
+  homed: boolean | undefined;
+  private homeRequested = false;
+  private homingSeen = false;
 
   constructor(opts: DriverOptions) {
     super();
@@ -281,6 +292,22 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
     await this.command("$X", source, { expectReply: false });
   }
 
+  /** Read the offset table (`$#`: G54-G59.3, G28, G30, G92, TLO, last probe). Pure read, allowed read-only. */
+  async readOffsets(source: CommandSource): Promise<Offsets> {
+    return parseOffsets(await this.command("$#", source));
+  }
+
+  private trackHoming(s: MachineStatus): void {
+    if (s.state === "Home") this.homingSeen = true;
+    if (s.state === "Alarm" && (s.haltReason === 2 || s.haltReason === 15)) {
+      this.homed = false;
+      this.homeRequested = false;
+    } else if (this.homeRequested && this.homingSeen && s.state !== "Home") {
+      this.homeRequested = false;
+      this.homed = s.state !== "Alarm";
+    }
+  }
+
   /** Relative step jog. Stock Z1 `$J` sends no `ok`, so don't wait for one. */
   async jogStep(axis: JogAxis, distance: number, feed: number, source: CommandSource): Promise<void> {
     if (!Number.isFinite(distance) || !Number.isFinite(feed) || feed <= 0) throw new Error("bad jog");
@@ -312,6 +339,11 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
     const timeout = setTimeout(() => this.finishActive(), this.opts.commandTimeoutMs);
     this.active = { cmd, lines: [], quietTimer: undefined, timeout };
     this.emit("sent", cmd.line, cmd.source);
+    if (/^(\$H|G28(\.2)?)$/i.test(cmd.line)) {
+      this.homed = false; // firmware clears the homed flags when a homing cycle starts
+      this.homeRequested = true;
+      this.homingSeen = false;
+    }
     this.transport.write(commandFrame(cmd.line));
     if (!cmd.expectReply) {
       // brief window to catch an immediate error line, then move on
@@ -406,6 +438,8 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
       this.decoder = new FrameDecoder();
       this.lastFrameAt = Date.now();
       this.lastStatusAt = 0;
+      this.homed = undefined;
+      this.homeRequested = false;
       t.onData((chunk) => this.onData(chunk));
       t.onClose((reason) => {
         if (this.transport !== t) return;
@@ -503,6 +537,7 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
           if (s) {
             this.lastStatus = s;
             this.lastStatusAt = Date.now();
+            this.trackHoming(s);
             if (this.state === "stale") this.setState("connected");
             this.emit("status", s);
           }

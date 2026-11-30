@@ -18,6 +18,14 @@ const READONLY_COMMANDS: RegExp[] = [
   /^md5sum\s+\S+(\s+-e)?$/,
   /^config-get\s+\S+(\s+\S+)?$/,
   /^pwd$/,
+  // Pure reads per MakeraZ1Firmware: `$#` SimpleShell.cpp:1414 (prints offsets), `get wcs`
+  // (same, verbose), `$G` (prints modal state), M114.x Robot.cpp:417 (prints position),
+  // M119 Endstops.cpp:1417 / ZProbe.cpp:~496 (prints pin states).
+  /^\$#$/,
+  /^\$G$/,
+  /^get\s+wcs$/,
+  /^M114(\.[1-5])?$/i,
+  /^M119$/i,
   /^mem$/,
 ];
 
