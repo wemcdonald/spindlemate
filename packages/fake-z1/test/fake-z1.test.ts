@@ -105,8 +105,8 @@ describe("FakeZ1", () => {
     expect(await c.waitFor(FrameType.Text)).toBe("ok\n");
     const done = await c.status();
     expect(done.state).toBe("Idle");
-    expect(done.mpos.x).toBeCloseTo(0);
-    expect(done.mpos.z).toBeCloseTo(0);
+    expect(done.mpos.x).toBeCloseTo(-1);
+    expect(done.mpos.z).toBeCloseTo(-1);
     expect(sim.homed).toBe(true);
   });
 
@@ -115,15 +115,15 @@ describe("FakeZ1", () => {
     c.cmd("$H");
     await c.waitFor(FrameType.Text);
     c.cmd("$J X-10 Y-5 F1000");
-    const s = await c.until((s) => s.state === "Idle" && s.mpos.x < -9);
-    expect(s.mpos.x).toBeCloseTo(-10);
-    expect(s.mpos.y).toBeCloseTo(-5);
+    const s = await c.until((s) => s.state === "Idle" && s.mpos.x < -10);
+    expect(s.mpos.x).toBeCloseTo(-11);
+    expect(s.mpos.y).toBeCloseTo(-6);
     expect(c.frames.filter((f) => f.type === FrameType.Text)).toHaveLength(0);
     c.cmd("G10 L20 P0 X0 Y0 Z0");
     expect(await c.waitFor(FrameType.Text)).toBe("ok\n");
     const w = await c.status();
     expect(w.wpos.x).toBeCloseTo(0);
-    expect(w.mpos.x).toBeCloseTo(-10);
+    expect(w.mpos.x).toBeCloseTo(-11);
   });
 
   it("continuous jog runs until 0x19", async () => {

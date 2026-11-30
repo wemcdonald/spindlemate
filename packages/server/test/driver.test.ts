@@ -61,15 +61,15 @@ describe("MachineDriver vs fake-z1", () => {
   it("homes and step-jogs", async () => {
     const { driver } = await setup();
     await driver.home("ui");
-    await until(() => driver.lastStatus?.state === "Idle" && driver.lastStatus.mpos.x === 0);
+    await until(() => driver.lastStatus?.state === "Idle" && driver.lastStatus.mpos.x === -1);
     await driver.jogStep("x", -5, 1000, "ui");
-    await until(() => Math.abs((driver.lastStatus?.mpos.x ?? 0) + 5) < 0.01);
+    await until(() => Math.abs((driver.lastStatus?.mpos.x ?? 0) + 6) < 0.01);
   });
 
   it("continuous jog keeps moving while polled, stops on jogStop", async () => {
     const { driver } = await setup();
     await driver.home("ui");
-    await until(() => driver.lastStatus?.mpos.x === 0 && driver.lastStatus.state === "Idle");
+    await until(() => driver.lastStatus?.mpos.x === -1 && driver.lastStatus.state === "Idle");
     await driver.jogStart("x", -1, 1000, "ui");
     await new Promise((r) => setTimeout(r, 1500)); // longer than fake's 1 s keepalive timeout
     expect(driver.lastStatus?.state).toBe("Run");
@@ -133,7 +133,7 @@ describe("WebSocket gateway", () => {
     await until(() => msgs.some((m) => m.type === "console" && m.line.dir === "in" && /version =/.test(m.line.text)));
 
     ws.send(JSON.stringify({ type: "home" }));
-    await until(() => driver.lastStatus?.mpos.x === 0 && driver.lastStatus.state === "Idle");
+    await until(() => driver.lastStatus?.mpos.x === -1 && driver.lastStatus.state === "Idle");
     ws.send(JSON.stringify({ type: "jogStart", axis: "x", direction: -1, feed: 1000 }));
     await until(() => driver.lastStatus?.state === "Run");
     // no heartbeats -> server stops jog

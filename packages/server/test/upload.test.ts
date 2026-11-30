@@ -86,7 +86,7 @@ describe("play", () => {
     await new Promise((r) => setTimeout(r, 400));
     expect(driver.lastStatus?.state).toBe("Idle"); // not homed: ignored
     await driver.home("ui");
-    await until(() => driver.lastStatus?.state === "Idle" && driver.lastStatus.mpos.x === 0);
+    await until(() => driver.lastStatus?.state === "Idle" && driver.lastStatus.mpos.x === -1);
     await driver.play("/sd/gcodes/job.nc");
     await until(() => driver.lastStatus?.state === "Run" && (driver.lastStatus.progress?.lines ?? 0) > 0);
     await driver.pauseJob();

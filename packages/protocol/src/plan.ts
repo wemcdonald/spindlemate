@@ -187,8 +187,8 @@ export interface ClassifiedPlan {
 export const DEFAULT_SAFETY_CONFIG: SafetyConfig = {
   clearanceZ: -1,
   clearanceTolerance: 0.05,
-  // Placeholder envelope until confirmed from Z1 config (soft endstops). Machine coords, home at -1,-1,-1.
-  travel: { min: { x: -400, y: -300, z: -150 }, max: { x: 0, y: 0, z: 0 } },
+  // Z1 soft-limit envelope from firmware source (research/probing-wcs.md); machine coords, home ~(-1,-1,-1).
+  travel: { min: { x: -206, y: -206, z: -102 }, max: { x: -1, y: -1, z: -1 } },
   confirm: {},
   denylist: ["config-set", "config-default", "config-restore", "dfu", "upgrade", "reset", "M500", "M502", "rm", "mv", "format"],
   positionTolerance: 0.1,

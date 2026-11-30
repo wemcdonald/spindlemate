@@ -3,7 +3,7 @@
  *
  * Coordinate convention: machine coordinates (MPos) are negative away from the home
  * position, which is 0,0,0 (Smoothie/Carvera style). Travel limits:
- *   X [-300, 0]  Y [-200, 0]  Z [-100, 0]   (A/B axes are reported but fixed)
+ *   X [-206, -1]  Y [-206, -1]  Z [-102, -1] (Z1 soft limits from firmware; home at -1,-1,-1)   (A/B axes are reported but fixed)
  * WPos = MPos - wco, where wco is the G54 offset (set via `G10 L20 P0`).
  * Motion always runs at `speedMmPerSec`; F words are recorded and reported only.
  */
@@ -43,9 +43,9 @@ export interface FakeZ1Options {
 }
 
 export const LIMITS = {
-  x: [-300, 0],
-  y: [-200, 0],
-  z: [-100, 0],
+  x: [-206, -1],
+  y: [-206, -1],
+  z: [-102, -1],
 } as const;
 
 const TICK_MS = 20;
@@ -415,7 +415,7 @@ export class FakeZ1 {
 
   private cmdHome(): void {
     this.homed = false; // firmware clears the homed flags when a homing cycle starts
-    this.motion = { kind: "home", target: { x: 0, y: 0, z: 0 } };
+    this.motion = { kind: "home", target: { x: -1, y: -1, z: -1 } };
     this.state = "Home";
     this.haltReason = 0;
     this.pendingOk.push(() => this.text("ok\n"));
