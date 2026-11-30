@@ -10,11 +10,21 @@ import { JobPanel } from "./components/JobPanel.tsx";
 import { Overrides } from "./components/Overrides.tsx";
 import { PreviewHost } from "./components/PreviewHost.tsx";
 import { Toasts } from "./components/Toasts.tsx";
+import { CameraPanel } from "./components/CameraPanel.tsx";
+import { EventLogPanel } from "./components/EventLogPanel.tsx";
+import { LoginScreen } from "./components/Login.tsx";
+import { PasswordBanner } from "./components/PasswordBanner.tsx";
+import { SettingsPanel } from "./components/SettingsPanel.tsx";
+import { useStore } from "./store.ts";
 
 export function App() {
+  const session = useStore((s) => s.session);
+  if (!session) return <div className="login dim">Connecting...</div>;
+  if (session.authRequired && !session.loggedIn) return <LoginScreen />;
   return (
     <div className="app">
       <ConnectionBar />
+      <PasswordBanner />
       <AlarmBanner />
       <Toasts />
       <main className="cols">
@@ -27,9 +37,12 @@ export function App() {
         </div>
         <div className="col wide">
           <PreviewHost />
+          <CameraPanel />
           <FilesPanel />
           <Console />
           <DiagnosePanel />
+          <EventLogPanel />
+          <SettingsPanel />
         </div>
       </main>
     </div>

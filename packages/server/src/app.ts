@@ -2,18 +2,32 @@ import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import { existsSync } from "node:fs";
 import Fastify, { type FastifyInstance } from "fastify";
-import { escapePath, parseFileList, type ClientMessage, type ConsoleLine, type ServerMessage } from "@mc/protocol";
+import {
+  escapePath,
+  parseFileList,
+  type ClientMessage,
+  type ConsoleLine,
+  type EventsPage,
+  type ServerMessage,
+  type SessionInfo,
+} from "@mc/protocol";
 import type { WebSocket } from "ws";
 import { MachineDriver } from "./driver.js";
 import type { Store } from "./store.js";
 import type { Library } from "./library.js";
 import { SD_GCODE_DIR, type JobService } from "./jobs.js";
+import type { Auth } from "./auth.js";
+import type { CameraBroker } from "./camera.js";
+import { ValidationError, WRITABLE_KEYS, type Settings, type WritableKey } from "./settings.js";
 
 export interface AppOptions {
   driver: MachineDriver;
   store: Store;
   library: Library;
   jobs: JobService;
+  settings: Settings;
+  auth: Auth;
+  camera: CameraBroker;
   webDist: string | undefined;
   /** Continuous jog stops if no client heartbeat for this long. */
   jogHeartbeatTimeoutMs: number;
@@ -23,9 +37,21 @@ export interface AppOptions {
 const CONSOLE_KEEP = 500;
 
 export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
-  const { driver, store, library, jobs } = o;
+  const { driver, store, library, jobs, settings, auth, camera } = o;
   const app = Fastify({ logger: o.logger, bodyLimit: 64 * 1024 * 1024 });
   await app.register(fastifyWebsocket);
+
+  // --- auth guard: all /api/* (except login/session/health) and the /ws upgrades ---
+  const OPEN_PATHS = new Set(["/api/login", "/api/session", "/api/health"]);
+  const isSecure = (req: { headers: Record<string, string | string[] | undefined>; raw: { socket: unknown } }): boolean =>
+    req.headers["x-forwarded-proto"] === "https" || (req.raw.socket as { encrypted?: boolean }).encrypted === true;
+  app.addHook("onRequest", async (req, reply) => {
+    const path = req.url.split("?")[0] ?? "";
+    const guarded = path.startsWith("/api/") || path === "/ws" || path.startsWith("/ws/");
+    if (!guarded || OPEN_PATHS.has(path)) return;
+    const r = auth.check({ cookie: req.headers.cookie, authorization: req.headers.authorization });
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+  });
   app.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
 
   const clients = new Set<WebSocket>();
@@ -97,7 +123,10 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
       pushConsole({ ts: Date.now(), dir: "info", source: undefined, text: "Jog stopped: client heartbeat lost" });
     }
   }, 100);
-  app.addHook("onClose", async () => clearInterval(hb));
+  app.addHook("onClose", async () => {
+    clearInterval(hb);
+    camera.close();
+  });
 
   app.get("/api/health", async () => ({ ok: true, connection: driver.connection, readOnly: driver.opts.readOnly }));
   app.get("/api/machine", async () => ({
@@ -107,7 +136,83 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     status: driver.lastStatus,
     readOnly: driver.opts.readOnly,
   }));
-  app.get("/api/events", async () => store.recent(200));
+  app.get<{ Querystring: { before?: string; limit?: string; type?: string; source?: string } }>("/api/events", async (req): Promise<EventsPage> => {
+    const q = req.query;
+    const before = q.before !== undefined && Number.isFinite(Number(q.before)) ? Number(q.before) : undefined;
+    const limit = Math.min(500, Math.max(1, Math.floor(Number(q.limit ?? 50)) || 50));
+    const rows = store.page({ before, limit: limit + 1, type: q.type || undefined, source: q.source || undefined });
+    const events = rows.slice(0, limit);
+    return {
+      events,
+      nextBefore: rows.length > limit ? events[events.length - 1]?.id : undefined,
+      types: store.distinct("type"),
+      sources: store.distinct("source"),
+    };
+  });
+
+  // --- auth endpoints ---
+  const sessionInfo = (cookie: string | undefined): SessionInfo => ({
+    authRequired: auth.passwordSet,
+    loggedIn: !auth.passwordSet || auth.hasSession(cookie),
+  });
+  app.get("/api/session", async (req) => sessionInfo(req.headers.cookie));
+  app.post<{ Body: { password?: unknown } }>("/api/login", async (req, reply) => {
+    if (!auth.passwordSet) return reply.code(400).send({ error: "no password is set" });
+    if (auth.throttled) return reply.code(429).send({ error: "too many failed attempts, wait a minute" });
+    const pw = req.body?.password;
+    const cookie = typeof pw === "string" ? await auth.login(pw) : undefined;
+    if (!cookie) {
+      store.log("ui", "login_failed", { ip: req.ip });
+      return reply.code(401).send({ error: "wrong password" });
+    }
+    store.log("ui", "login", { ip: req.ip });
+    void reply.header("set-cookie", auth.cookieHeader(cookie, isSecure(req)));
+    return { ok: true };
+  });
+  app.post("/api/logout", async (req, reply) => {
+    auth.logout(req.headers.cookie);
+    void reply.header("set-cookie", auth.clearCookieHeader(isSecure(req)));
+    return { ok: true };
+  });
+  // Guarded: allowed with no password set (first-time setup) or when logged in.
+  app.post<{ Body: { password?: unknown } }>("/api/password", async (req, reply) => {
+    const pw = req.body?.password;
+    if (typeof pw !== "string") return reply.code(400).send({ error: "password required" });
+    try {
+      auth.setPassword(pw);
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message });
+    }
+    store.log("ui", "password_set", {});
+    void reply.header("set-cookie", auth.cookieHeader(auth.createSession(), isSecure(req))); // keep this browser signed in
+    broadcast({ type: "settings", settings: settings.publicView() });
+    return { ok: true };
+  });
+
+  // --- settings ---
+  app.get("/api/settings", async () => settings.publicView());
+  app.put<{ Params: { key: string } }>("/api/settings/:key", async (req, reply) => {
+    const key = req.params.key;
+    if (!(WRITABLE_KEYS as readonly string[]).includes(key)) return reply.code(404).send({ error: `unknown or read-only setting: ${key}` });
+    try {
+      settings.put(key as WritableKey, req.body);
+    } catch (e) {
+      if (e instanceof ValidationError) return reply.code(400).send({ error: e.message });
+      throw e;
+    }
+    // Never log the API key.
+    store.log("ui", "settings_changed", { key });
+    const view = settings.publicView();
+    broadcast({ type: "settings", settings: view });
+    return view;
+  });
+
+  // --- camera viewers: binary JPEG frames, JSON text for status ---
+  app.get("/ws/camera", { websocket: true }, (socket) => {
+    const unsubscribe = camera.subscribe(socket);
+    socket.on("close", unsubscribe);
+    socket.on("error", () => undefined);
+  });
 
   app.get("/ws", { websocket: true }, (socket) => {
     clients.add(socket);

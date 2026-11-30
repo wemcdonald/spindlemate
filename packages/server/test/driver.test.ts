@@ -11,6 +11,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tcpTransport } from "../src/transport.js";
+import { Settings } from "../src/settings.js";
+import { Auth } from "../src/auth.js";
+import { CameraBroker, Z1CameraSource } from "../src/camera.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -117,7 +120,10 @@ describe("WebSocket gateway", () => {
     const store = new Store(":memory:");
     const library = new Library(store.db, mkdtempSync(join(tmpdir(), "mc-lib-")), () => undefined);
     const jobs = new JobService(driver, library);
-    const app = await buildApp({ driver, store, library, jobs, webDist: undefined, jogHeartbeatTimeoutMs: 400, logger: false });
+    const settings = new Settings(store.db);
+    const auth = new Auth(store.db, settings);
+    const camera = new CameraBroker(new Z1CameraSource({ host: () => undefined }));
+    const app = await buildApp({ driver, store, library, jobs, settings, auth, camera, webDist: undefined, jogHeartbeatTimeoutMs: 400, logger: false });
     await app.listen({ host: "127.0.0.1", port: 0 });
     cleanups.push(() => app.close());
     const addr = app.server.address();
