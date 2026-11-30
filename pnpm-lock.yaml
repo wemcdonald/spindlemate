@@ -31,6 +31,15 @@ importers:
 
   packages/protocol: {}
 
+  packages/safety:
+    dependencies:
+      '@mc/gcode':
+        specifier: workspace:*
+        version: link:../gcode
+      '@mc/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
   packages/server:
     dependencies:
       '@fastify/static':

@@ -1,0 +1,712 @@
+import {
+  AXIS_BIT,
+  Interpreter,
+  WCS_NAMES,
+  XYZ,
+  parseLine,
+  type AxisMask,
+  type InitialState,
+  type MachineState,
+  type Move,
+  type ParsedLine,
+  type StepResult,
+  type Vec4,
+  type WcsName,
+} from "@mc/gcode";
+import {
+  isReadOnlyCommand,
+  type ClassifiedPlan,
+  type ConfirmCategory,
+  type RiskCategory,
+  type SafetyConfig,
+  type SafetySnapshot,
+  type StepInput,
+  type StepVerdict,
+  type Vec3,
+  type Verdict,
+} from "@mc/protocol";
+
+/**
+ * How it works
+ * ------------
+ * Two interpreters run side by side. The primary is seeded with everything the snapshot tells us.
+ * The shadow is seeded identically, except every value we do NOT know (machine position when
+ * disconnected, missing WCS offsets, a bad tool offset, and after a job or raw command: all offsets,
+ * units, distance mode and plane) is replaced by an arbitrary different value. Any predicted
+ * coordinate that differs between the two depends on an unknown, so it is treated as uncertain.
+ * This is combined with the interpreter's own per-axis uncertainty (after probes, tool changes,
+ * unknown codes...). Uncertain moves are never auto, except a Z-only move to a known machine Z at or
+ * above clearance (it can only go up, or stay above clearance).
+ */
+
+const RANK: Record<Verdict, number> = { auto: 0, confirm: 1, blocked: 2 };
+const EPS = 1e-6;
+const X = AXIS_BIT.x, Y = AXIS_BIT.y, Z = AXIS_BIT.z;
+
+const CONFIRMABLE = new Set<RiskCategory>([
+  "z_down", "xy_below_clearance", "probe", "spindle", "laser", "offset_write",
+  "job_start", "homing", "tool_change", "raw", "unknown",
+] satisfies ConfirmCategory[]);
+
+interface Finding {
+  verdict: Verdict;
+  category: RiskCategory | undefined;
+  reason: string;
+  /** Fragment for the confirm question. Defaults to `reason`; "" leaves it out. */
+  prompt?: string;
+}
+
+interface World {
+  p: Interpreter;
+  s: Interpreter;
+  /** Snapshot had no machine position: every motion asks (no uncertain-position exception) until homing. */
+  noPosException: boolean;
+  /** An internal error happened in an earlier step: nothing after it can be trusted. */
+  broken: string | undefined;
+}
+
+// Arbitrary perturbations for the shadow world.
+const PM: Vec4 = { x: 123.457, y: -78.913, z: 45.671, a: 0 };
+const PW: Vec4 = { x: -211.37, y: 139.71, z: -63.19, a: 0 };
+const PG: Vec4 = { x: 31.9, y: -47.3, z: 17.7, a: 0 };
+const PT_Z = 29.13;
+
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+function isVec3(v: unknown): v is Vec3 {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return finite(o.x) && finite(o.y) && finite(o.z);
+}
+const isWcs = (w: unknown): w is WcsName => typeof w === "string" && (WCS_NAMES as readonly string[]).includes(w);
+const add = (a: Vec4, b: Vec4): Vec4 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, a: a.a + b.a });
+
+function diffMask(a: Vec4, b: Vec4): AxisMask {
+  let m = 0;
+  if (Math.abs(a.x - b.x) > EPS) m |= X;
+  if (Math.abs(a.y - b.y) > EPS) m |= Y;
+  if (Math.abs(a.z - b.z) > EPS) m |= Z;
+  return m;
+}
+
+// ------------------------------------------------------------------ formatting
+
+/** Machine position: always at least one decimal ("-1.0", "-21.25"). */
+export function fmtPos(v: number): string {
+  const r = Math.round(v * 1000) / 1000;
+  return Number.isInteger(r) ? r.toFixed(1) : String(r);
+}
+/** Distance: trimmed ("20", "2.5"). */
+export function fmtDist(v: number): string {
+  return String(Math.round(Math.abs(v) * 1000) / 1000);
+}
+const code = (t: string): string => "`" + (t.length > 80 ? t.slice(0, 77) + "..." : t) + "`";
+
+// ------------------------------------------------------------------ world setup
+
+function makeWorld(snapshot: SafetySnapshot): World {
+  const snap: Partial<SafetySnapshot> = typeof snapshot === "object" && snapshot !== null ? snapshot : {};
+  const mposOk = isVec3(snap.mpos);
+  const mpos = mposOk ? { x: snap.mpos!.x, y: snap.mpos!.y, z: snap.mpos!.z, a: 0 } : { x: 0, y: 0, z: 0, a: 0 };
+  const activeOk = isWcs(snap.activeWcs);
+  const activeWcs: WcsName = activeOk ? (snap.activeWcs as WcsName) : "G54";
+  const offsets: unknown = snap.wcsOffsets;
+  const pW: Partial<Record<WcsName, Partial<Vec4>>> = {};
+  const sW: Partial<Record<WcsName, Partial<Vec4>>> = {};
+  for (const w of WCS_NAMES) {
+    const o = typeof offsets === "object" && offsets !== null ? (offsets as Record<string, unknown>)[w] : undefined;
+    const known = isVec3(o) && !(w === activeWcs && !activeOk);
+    if (known) {
+      pW[w] = { x: o.x, y: o.y, z: o.z, a: 0 };
+      sW[w] = pW[w];
+    } else {
+      pW[w] = { x: 0, y: 0, z: 0, a: 0 };
+      sW[w] = PW;
+    }
+  }
+  const tloOk = finite(snap.toolOffsetZ);
+  const homed = snap.homed === true;
+  const base: InitialState = { activeWcs, homed };
+  const p = new Interpreter({
+    ...base,
+    mpos,
+    wcsOffsets: pW,
+    toolOffset: { z: tloOk ? snap.toolOffsetZ! : 0 },
+    uncertainPosition: mposOk ? 0 : XYZ,
+  });
+  const s = new Interpreter({
+    ...base,
+    mpos: mposOk ? mpos : PM,
+    wcsOffsets: sW,
+    toolOffset: { z: tloOk ? snap.toolOffsetZ! : PT_Z },
+    uncertainPosition: mposOk ? 0 : XYZ,
+  });
+  return { p, s, noPosException: !mposOk, broken: undefined };
+}
+
+/**
+ * After something we cannot model (a job, a raw console command, unparseable input, an unknown code)
+ * the machine's position, offsets and modal state are all unknown. Rebuild both worlds so the shadow
+ * differs in every unknown.
+ */
+function loseTrack(w: World): void {
+  const st = w.p.state;
+  const common: InitialState = {
+    activeWcs: st.activeWcs,
+    motion: st.motion,
+    feed: st.feed,
+    tool: st.tool,
+    spindle: st.spindle,
+    spindleSpeed: st.spindleSpeed,
+    homed: st.homed,
+    uncertainPosition: XYZ,
+  };
+  w.p = new Interpreter({
+    ...common,
+    mpos: st.mpos,
+    wcsOffsets: { ...st.wcsOffsets },
+    g92Offset: st.g92Offset,
+    toolOffset: st.toolOffset,
+    units: st.units,
+    distance: st.distance,
+    plane: st.plane,
+  });
+  const sW: Partial<Record<WcsName, Partial<Vec4>>> = {};
+  for (const n of WCS_NAMES) sW[n] = add(st.wcsOffsets[n], PW);
+  w.s = new Interpreter({
+    ...common,
+    mpos: add(st.mpos, PM),
+    wcsOffsets: sW,
+    g92Offset: add(st.g92Offset, PG),
+    toolOffset: { ...st.toolOffset, z: st.toolOffset.z + PT_Z },
+    units: st.units === "mm" ? "inch" : "mm",
+    distance: st.distance === "absolute" ? "relative" : "absolute",
+    plane: st.plane === "XY" ? "ZX" : "XY",
+  });
+}
+
+// ------------------------------------------------------------------ line analysis
+
+const GM_RE = /([GM])\s*0*(\d+(?:\.\d+)?)/g;
+
+function gmCodes(parsed: ParsedLine, t: string): Set<string> {
+  const out = new Set<string>();
+  if (parsed.kind === "gcode") {
+    for (const w of parsed.words) if (w.letter === "G" || w.letter === "M") out.add(w.letter + Math.round(w.value * 10));
+  } else if (parsed.kind === "error") {
+    // Unparseable: scan textually so a denylisted code inside garbage is still caught (fail closed).
+    for (const m of t.toUpperCase().matchAll(GM_RE)) out.add(m[1]! + Math.round(Number(m[2]) * 10));
+  }
+  return out;
+}
+
+function denylistHit(t: string, parsed: ParsedLine, cfg: SafetyConfig): string | undefined {
+  const list: unknown = cfg.denylist;
+  if (!Array.isArray(list)) return undefined;
+  const first = (t.split(/\s+/)[0] ?? "").toLowerCase();
+  let codes: Set<string> | undefined;
+  for (const e of list) {
+    if (typeof e !== "string") continue;
+    const el = e.trim().toLowerCase();
+    if (el === "") continue;
+    const m = /^([gm])\s*0*(\d+(?:\.\d+)?)$/.exec(el);
+    if (m) {
+      codes ??= gmCodes(parsed, t);
+      if (codes.has(m[1]!.toUpperCase() + Math.round(Number(m[2]) * 10))) return e;
+    } else if (first.startsWith(el)) return e;
+  }
+  return undefined;
+}
+
+const OFFSET_CODES = new Set(["G100", "G920", "G921", "G922", "G923", "G281", "G301"]);
+
+interface LineCtx {
+  w: World;
+  cfg: SafetyConfig;
+  out: Finding[];
+}
+
+function runLine(ctx: LineCtx, line: string): void {
+  const { w, cfg, out } = ctx;
+  const t = line.trim();
+  if (t === "") return;
+  if (t === "?") {
+    out.push({ verdict: "auto", category: "read", reason: "Reads the machine status (?)" });
+    return;
+  }
+  const parsed = parseLine(t);
+  const deny = denylistHit(t, parsed, cfg);
+  if (deny !== undefined) {
+    out.push({ verdict: "blocked", category: "denylisted", reason: `${code(t)} is on the denylist (${deny}) and is never sent` });
+  }
+
+  if (parsed.kind === "shell") {
+    if (parsed.command === "play") {
+      out.push({
+        verdict: "confirm",
+        category: "job_start",
+        reason: `Start the job ${parsed.args === "" ? "(no file given)" : parsed.args}`,
+      });
+      loseTrack(w);
+    } else if (isReadOnlyCommand(t)) {
+      out.push({ verdict: "auto", category: "read", reason: `Read-only command ${code(t)}` });
+    } else {
+      out.push({ verdict: "confirm", category: "raw", reason: `Run console command ${code(t)}` });
+      loseTrack(w);
+    }
+    // Keep the interpreters' line counters in step; they ignore shell lines.
+    return;
+  }
+
+  // Z1-specific M codes the interpreter does not know. Accessory on/off codes are taken off the line
+  // before interpreting (they cannot move anything); the rest stay, so the interpreter still treats
+  // them as unknown (position and offsets uncertain afterwards), but they get a specific category.
+  const z1: Z1Code[] = [];
+  let interpLine = t;
+  if (parsed.kind === "gcode") {
+    const kept = [];
+    for (const wd of parsed.words) {
+      const zc = wd.letter === "M" ? z1MCode(Math.round(wd.value * 10)) : undefined;
+      if (zc) z1.push(zc);
+      if (!(zc && zc.kind === "accessory")) kept.push(wd);
+    }
+    if (z1.some((z) => z.kind === "accessory")) interpLine = kept.map((wd) => wd.letter + numStr(wd.value)).join(" ");
+  }
+
+  const before: MachineState = w.p.snapshot();
+  const r: StepResult = w.p.step(interpLine);
+  const rs: StepResult = w.s.step(interpLine);
+  const codes = gmCodes(parsed, t);
+
+  // ----- events
+  for (const ev of r.events) {
+    switch (ev.type) {
+      case "query":
+        out.push({ verdict: "auto", category: "read", reason: `Reads ${ev.command}` });
+        break;
+      case "unlock":
+        out.push({ verdict: "confirm", category: "raw", reason: "Clear the alarm lock ($X)" });
+        break;
+      case "homing":
+        out.push({
+          verdict: "confirm",
+          category: "homing",
+          reason: `Home the machine (${parsed.kind === "dollar" ? "$H" : "G28.2"}): Z rises to the top, then X and Y move to home`,
+        });
+        break;
+      case "spindle":
+        if (ev.state === "off") out.push({ verdict: "auto", category: undefined, reason: "Turns the spindle off" });
+        else {
+          const dir = ev.state === "ccw" ? " counter-clockwise" : "";
+          out.push({
+            verdict: "confirm",
+            category: "spindle",
+            reason: ev.speed > 0 ? `Turn spindle on${dir} at ${fmtDist(ev.speed)} rpm` : `Turn spindle on${dir} (no speed set)`,
+          });
+        }
+        break;
+      case "toolChange":
+        out.push({
+          verdict: "confirm",
+          category: "tool_change",
+          reason: `Change tool${ev.tool === null ? "" : ` to T${ev.tool}`} (M6; the Z1 then measures the tool length)`,
+        });
+        break;
+      default:
+        break;
+    }
+  }
+  if ([...codes].some((c) => OFFSET_CODES.has(c))) {
+    const ev = r.events.find((e) => e.type === "offsetChange");
+    const target = ev?.type === "offsetChange" && ev.wcs !== undefined ? ` (${ev.wcs})` : "";
+    const verb = codes.has("G281") || codes.has("G301") ? "Store a reference position" : "Write work offsets";
+    out.push({ verdict: "confirm", category: "offset_write", reason: `${verb}: ${code(t)}${target}` });
+  }
+  for (const z of z1) out.push({ verdict: z.kind === "accessory" ? "auto" : "confirm", category: z.kind === "accessory" ? undefined : z.kind, reason: z.text });
+  const handled = new Set(z1.map((z) => `unsupported M-code ${z.name}`));
+
+  // ----- warnings: anything the interpreter cannot model fails closed
+  const msgs = r.warnings.filter((wn) => !handled.has(wn.message)).map((wn) => wn.message);
+  if (msgs.length > 0) {
+    out.push({
+      verdict: "confirm",
+      category: "unknown",
+      reason: `${code(t)} cannot be fully checked: ${msgs.join("; ")}`,
+      prompt: `Send ${code(t)}, which the safety checker cannot fully model (${msgs.join("; ")})`,
+    });
+  }
+
+  // ----- moves
+  analyzeMoves(ctx, t, before, r, rs);
+
+  // ----- anything that may have changed state we cannot model
+  const lost =
+    parsed.kind === "error" ||
+    (parsed.kind === "dollar" && r.warnings.some((wn) => wn.unsupported === true)) ||
+    (!before.tainted && r.state.tainted);
+  if (lost) loseTrack(w);
+}
+
+interface Z1Code {
+  kind: "probe" | "tool_change" | "laser" | "accessory";
+  name: string;
+  text: string;
+}
+
+const ACCESSORY_M = new Set([8210, 8220, 8010, 8020, 8110, 8120, 8310, 8320, 8410, 8420, 8510, 8520, 8610, 8620, 3310, 3320]);
+
+/** Makera Z1 firmware M codes (value*10) that @mc/gcode does not model. */
+function z1MCode(c: number): Z1Code | undefined {
+  const name = `M${c % 10 === 0 ? c / 10 : (c / 10).toFixed(1)}`;
+  if (ACCESSORY_M.has(c)) return { kind: "accessory", name, text: `Switches an accessory (${name})` };
+  if (c === 4950 || c === 4953 || (c >= 4800 && c <= 4809)) {
+    return { kind: "probe", name, text: `Run the Z1 probing routine ${name} (it moves the machine and probes)` };
+  }
+  if (c === 4901 || c === 4902) {
+    return { kind: "tool_change", name, text: c === 4901 ? `Wait for a manual tool change (${name})` : `Continue after the manual tool change (${name})` };
+  }
+  if (c === 3210) return { kind: "laser", name, text: "Turn on laser mode (M321)" };
+  if (c === 3230) return { kind: "laser", name, text: "Turn on the laser test beam (M323)" };
+  if (c === 3240) return { kind: "laser", name, text: "Laser test (M324)" };
+  return undefined;
+}
+
+function numStr(v: number): string {
+  if (Number.isInteger(v)) return String(v);
+  return v.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+function insideTravel(cfg: SafetyConfig, v: number, ax: "x" | "y" | "z"): boolean {
+  const min = cfg.travel?.min?.[ax];
+  const max = cfg.travel?.max?.[ax];
+  // Written so NaN/undefined limits fail closed (outside).
+  return finite(min) && finite(max) && v >= min - EPS && v <= max + EPS;
+}
+
+function travelFinding(cfg: SafetyConfig, pts: Vec4[], mask: AxisMask, t: string, midPath: boolean): Finding | undefined {
+  for (const p of pts) {
+    for (const ax of ["x", "y", "z"] as const) {
+      if (mask & AXIS_BIT[ax]) continue;
+      if (!insideTravel(cfg, p[ax], ax)) {
+        const lo = cfg.travel?.min?.[ax], hi = cfg.travel?.max?.[ax];
+        const where = midPath ? "mid-path" : "at the end of the move";
+        return {
+          verdict: "blocked",
+          category: "out_of_travel",
+          reason: `${code(t)} reaches ${ax.toUpperCase()} ${fmtPos(p[ax])} (machine) ${where}, outside machine travel (${ax.toUpperCase()} ${String(lo)} to ${String(hi)})`,
+        };
+      }
+    }
+  }
+  return undefined;
+}
+
+function pathPoints(m: Move): Vec4[] {
+  const out: Vec4[] = [];
+  const p = m.path;
+  if (!p) return out;
+  for (let i = 0; i + 3 < p.length; i += 4) out.push({ x: p[i]!, y: p[i + 1]!, z: p[i + 2]!, a: p[i + 3]! });
+  return out;
+}
+
+function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResult, rs: StepResult): void {
+  const { w, cfg, out } = ctx;
+  const moves = r.moves;
+  if (moves.length === 0) return;
+  const same = rs.moves.length === moves.length;
+  const startMask = before.uncertain.position & XYZ;
+  const endMask = r.state.uncertain.position & XYZ;
+  const st = r.state;
+  const offUnc = (st.uncertain.wcs[st.activeWcs] | st.uncertain.g92 | st.uncertain.toolOffset) & XYZ;
+  const clr = cfg.clearanceZ - cfg.clearanceTolerance;
+  let prevTo = startMask;
+  let unhomedReported = false;
+  let travelReported = false;
+
+  for (let i = 0; i < moves.length; i++) {
+    const m = moves[i]!;
+    const sm = same ? rs.moves[i] : undefined;
+    const last = i === moves.length - 1;
+    const fromMask = (i === 0 ? startMask : prevTo) | (sm ? diffMask(m.from, sm.from) : XYZ);
+    const toMask = ((last ? endMask : startMask | endMask) | (sm ? diffMask(m.to, sm.to) : XYZ)) & XYZ;
+    prevTo = toMask;
+
+    if (m.kind !== "home" && !wasHomedAt(before, moves, i) && !unhomedReported) {
+      unhomedReported = true;
+      out.push({
+        verdict: "blocked",
+        category: "unhomed_motion",
+        reason: `The machine is not homed, so ${code(t)} would move it without known limits. Home first ($H)`,
+      });
+    }
+
+    // Travel: endpoint (and arc path when the arc is fully known). Probes: the commanded target.
+    if (!travelReported) {
+      const tMask = m.kind === "probe" ? (startMask | offUnc | (sm ? diffMask(m.to, sm.to) : XYZ)) & XYZ : toMask;
+      let f = travelFinding(cfg, [m.to], tMask, t, false);
+      if (!f && m.path && (fromMask | toMask) === 0) f = travelFinding(cfg, pathPoints(m), 0, t, true);
+      if (f) {
+        travelReported = true;
+        out.push(f);
+      }
+    }
+
+    if (m.kind === "home") {
+      // Homing re-establishes the position, so the snapshot-unknown rule no longer applies.
+      w.noPosException = false;
+      continue;
+    }
+
+    if (Math.abs(m.to.a - m.from.a) > EPS) {
+      out.push({
+        verdict: "confirm",
+        category: "unknown",
+        reason: `${code(t)} rotates the A axis (${fmtPos(m.from.a)}° → ${fmtPos(m.to.a)}°), which the safety checker does not model`,
+      });
+    }
+
+    if (m.kind === "probe") {
+      out.push({ verdict: "confirm", category: "probe", reason: probeText(m) });
+      if (fromMask !== 0) {
+        out.push({
+          verdict: "confirm",
+          category: "uncertain_position",
+          reason: `The probe in ${code(t)} starts from an unknown position, so its path cannot be checked`,
+          prompt: "",
+        });
+      }
+      continue;
+    }
+
+    const unc = fromMask | toMask;
+    if (unc !== 0) {
+      const zOnly =
+        Math.abs(m.to.x - m.from.x) <= EPS &&
+        Math.abs(m.to.y - m.from.y) <= EPS &&
+        ((fromMask ^ toMask) & (X | Y)) === 0 &&
+        (!sm || (Math.abs(sm.to.x - sm.from.x) <= EPS && Math.abs(sm.to.y - sm.from.y) <= EPS)) &&
+        m.kind !== "arc";
+      if (!w.noPosException && zOnly && (toMask & Z) === 0 && m.to.z >= clr && insideTravel(cfg, m.to.z, "z")) {
+        out.push({
+          verdict: "auto",
+          category: "z_up",
+          reason: `Raises Z to ${fmtPos(m.to.z)} (machine, at/above clearance) from an unknown height`,
+        });
+      } else {
+        const axes = ["x", "y", "z"].filter((a) => unc & AXIS_BIT[a as "x"]).map((a) => a.toUpperCase()).join("");
+        out.push({
+          verdict: "confirm",
+          category: "uncertain_position",
+          reason: `${code(t)} starts or ends at an unknown position (${axes}), so it cannot be checked against clearance or travel`,
+          prompt: `Move from or to an unknown position: ${code(t)} (it cannot be checked against clearance or travel)`,
+        });
+      }
+    } else {
+      geometry(ctx, m, clr);
+      if (m.uncertain) {
+        out.push({
+          verdict: "confirm",
+          category: "unknown",
+          reason: `The path of ${code(t)} cannot be fully predicted (G28/G30 or a canned cycle)`,
+        });
+      }
+    }
+  }
+}
+
+/** Homed state at the start of move i (homing moves within the line count). */
+function wasHomedAt(before: MachineState, moves: Move[], i: number): boolean {
+  if (before.homed) return true;
+  for (let k = 0; k < i; k++) if (moves[k]!.kind === "home") return true;
+  return false;
+}
+
+function probeText(m: Move): string {
+  const d = { x: m.to.x - m.from.x, y: m.to.y - m.from.y, z: m.to.z - m.from.z };
+  const dist = Math.hypot(d.x, d.y, d.z);
+  const moved = (["x", "y", "z"] as const).filter((a) => Math.abs(d[a]) > EPS);
+  let dir: string;
+  if (moved.length === 1 && moved[0] === "z") dir = d.z < 0 ? "down" : "up";
+  else if (moved.length === 0) dir = "in place";
+  else dir = "toward " + moved.map((a) => (d[a] < 0 ? "-" : "+") + a.toUpperCase()).join(" ");
+  const feed = m.feed !== null && m.feed > 0 ? ` at ${fmtDist(m.feed)} mm/min` : "";
+  return `Probe ${dir} up to ${fmtDist(dist)} mm${feed}`;
+}
+
+function geometry(ctx: LineCtx, m: Move, clr: number): void {
+  const { out } = ctx;
+  const pts = [m.from, ...pathPoints(m), m.to];
+  let minZ = Infinity;
+  let maxXY = 0;
+  for (const p of pts) {
+    minZ = Math.min(minZ, p.z);
+    maxXY = Math.max(maxXY, Math.hypot(p.x - m.from.x, p.y - m.from.y));
+  }
+  const down = m.from.z - minZ;
+  const xy = Math.hypot(m.to.x - m.from.x, m.to.y - m.from.y);
+  const movesXY = maxXY > EPS;
+  const zRange = `Z ${fmtPos(m.from.z)} → ${fmtPos(m.to.z)} machine`;
+  const xyText = xy > EPS ? `${fmtDist(xy)} mm in XY` : "around an arc in XY";
+  if (down > EPS) {
+    out.push({
+      verdict: "confirm",
+      category: "z_down",
+      reason: movesXY
+        ? `Now moving down ${fmtDist(down)} mm while moving ${xyText} (${zRange})`
+        : `Now moving down ${fmtDist(down)} mm toward the stock (${zRange})`,
+    });
+  }
+  if (movesXY) {
+    if (!(minZ >= clr)) {
+      out.push({
+        verdict: "confirm",
+        category: "xy_below_clearance",
+        reason: `Moving ${xyText} with Z down to ${fmtPos(minZ)}, below the clearance height (${fmtPos(ctx.cfg.clearanceZ)})`,
+        ...(down > EPS ? { prompt: "" } : {}),
+      });
+    } else {
+      out.push({
+        verdict: "auto",
+        category: "xy_at_clearance",
+        reason: `Moves ${xyText} at clearance (Z ${fmtPos(minZ)} machine) to X ${fmtPos(m.to.x)} Y ${fmtPos(m.to.y)}`,
+      });
+    }
+  } else if (down <= EPS && m.to.z - m.from.z > EPS) {
+    out.push({ verdict: "auto", category: "z_up", reason: `Raises Z ${fmtDist(m.to.z - m.from.z)} mm (${zRange})` });
+  }
+}
+
+// ------------------------------------------------------------------ step / plan
+
+const promptFragments = new WeakMap<StepVerdict, string[]>();
+
+function toLines(step: StepInput): string[] {
+  const g: unknown = (step as Partial<StepInput> | null | undefined)?.gcode;
+  const arr: unknown[] = Array.isArray(g) ? g : typeof g === "string" ? [g] : [];
+  const out: string[] = [];
+  for (const l of arr) {
+    const s = typeof l === "string" ? l : String(l);
+    for (const part of s.split(/\r\n|\r|\n/)) out.push(part);
+  }
+  return out;
+}
+
+function finalize(findings: Finding[], cfg: SafetyConfig, predictedEnd: Vec3 | undefined): StepVerdict {
+  const confirm: unknown = cfg.confirm;
+  const toggles = typeof confirm === "object" && confirm !== null ? (confirm as Record<string, unknown>) : {};
+  const fs = findings.map((f) => {
+    if (f.verdict === "confirm" && f.category !== undefined && CONFIRMABLE.has(f.category) && toggles[f.category] === false) {
+      return { verdict: "auto" as Verdict, category: f.category, reason: `${f.reason} (confirmation turned off in settings)`, prompt: "" };
+    }
+    return f;
+  });
+  let verdict: Verdict = "auto";
+  const categories: RiskCategory[] = [];
+  for (const f of fs) {
+    if (RANK[f.verdict] > RANK[verdict]) verdict = f.verdict;
+    if (f.category !== undefined && !categories.includes(f.category)) categories.push(f.category);
+  }
+  const ordered = [...fs].sort((a, b) => RANK[b.verdict] - RANK[a.verdict]);
+  const reasons: string[] = [];
+  for (const f of ordered) if (!reasons.includes(f.reason)) reasons.push(f.reason);
+  const v: StepVerdict = { verdict, categories, reasons, predictedEnd };
+  const frags: string[] = [];
+  for (const f of ordered) {
+    if (f.verdict === "auto") continue;
+    const p = f.prompt ?? f.reason;
+    if (p !== "" && !frags.includes(p)) frags.push(p);
+  }
+  promptFragments.set(v, frags);
+  return v;
+}
+
+function predicted(w: World): Vec3 | undefined {
+  const a = w.p.state, b = w.s.state;
+  if ((a.uncertain.position & XYZ) !== 0 || diffMask(a.mpos, b.mpos) !== 0) return undefined;
+  return { x: a.mpos.x, y: a.mpos.y, z: a.mpos.z };
+}
+
+function classifyInWorld(w: World, step: StepInput, cfg: SafetyConfig): StepVerdict {
+  if (w.broken !== undefined) {
+    return finalize([{ verdict: "blocked", category: "unknown", reason: `Cannot classify after an earlier internal error (${w.broken})` }], cfg, undefined);
+  }
+  try {
+    const ctx: LineCtx = { w, cfg, out: [] };
+    for (const line of toLines(step)) runLine(ctx, line);
+    return finalize(ctx.out, cfg, predicted(w));
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    w.broken = msg;
+    return finalize([{ verdict: "blocked", category: "unknown", reason: `Safety classifier internal error: ${msg}` }], cfg, undefined);
+  }
+}
+
+/** Classifies one step from a live snapshot (the executor calls this right before running a step). */
+export function classifyStep(snapshot: SafetySnapshot, step: StepInput, config: SafetyConfig): StepVerdict {
+  let w: World;
+  try {
+    w = makeWorld(snapshot);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return finalize([{ verdict: "blocked", category: "unknown", reason: `Safety classifier internal error: ${msg}` }], config, undefined);
+  }
+  return classifyInWorld(w, step, config);
+}
+
+/** Classifies a whole plan, chaining the predicted machine state from step to step. */
+export function classifyPlan(snapshot: SafetySnapshot, steps: StepInput[], config: SafetyConfig): ClassifiedPlan {
+  const list: StepInput[] = Array.isArray(steps) ? steps : [];
+  let w: World | undefined;
+  try {
+    w = makeWorld(snapshot);
+  } catch {
+    w = undefined;
+  }
+  const out: StepVerdict[] = [];
+  let verdict: Verdict = "auto";
+  for (const step of list) {
+    const v =
+      w === undefined
+        ? finalize([{ verdict: "blocked", category: "unknown", reason: "Safety classifier internal error (bad snapshot)" }], config, undefined)
+        : classifyInWorld(w, step, config);
+    out.push(v);
+    if (RANK[v.verdict] > RANK[verdict]) verdict = v.verdict;
+  }
+  return { steps: out, verdict };
+}
+
+// ------------------------------------------------------------------ confirm prompt
+
+const cap = (s: string): string => (s.length === 0 ? s : s[0]!.toUpperCase() + s.slice(1));
+
+function joinFragments(frags: string[]): string {
+  const shown = frags.slice(0, 3).map((f, i) => (i === 0 ? cap(f) : f));
+  let s = shown.join("; ");
+  if (frags.length > 3) s += `; and ${frags.length - 3} more`;
+  return `${s}. Correct?`;
+}
+
+/**
+ * Plain-English confirmation question for a step, e.g. "Now moving down 20 mm toward the stock
+ * (Z -1.0 → -21.0 machine). Correct?". Uses the findings recorded when `verdict` was produced; for a
+ * verdict that did not come from this module (e.g. deserialized), re-derives them from `start`.
+ */
+export function defaultConfirmPrompt(step: StepInput, verdict: StepVerdict, start: Vec3 | undefined): string {
+  try {
+    let frags = promptFragments.get(verdict);
+    if (frags === undefined && isVec3(start)) {
+      const v = classifyStep(
+        { mpos: start, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: "Idle" },
+        step,
+        { clearanceZ: -1, clearanceTolerance: 0.05, travel: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, confirm: {}, denylist: [], positionTolerance: 0.1 },
+      );
+      frags = promptFragments.get(v);
+    }
+    if (frags !== undefined && frags.length > 0) return joinFragments(frags);
+    const reasons = Array.isArray(verdict?.reasons) ? verdict.reasons.filter((r) => typeof r === "string") : [];
+    if (reasons.length > 0) return joinFragments(reasons);
+    const d = typeof step?.description === "string" && step.description.trim() !== "" ? step.description.trim().replace(/[.?!]+$/, "") : "Run this step";
+    return `${cap(d)}. Correct?`;
+  } catch {
+    return "Run this step? Correct?";
+  }
+}
