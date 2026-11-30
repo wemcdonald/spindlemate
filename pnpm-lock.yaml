@@ -27,6 +27,8 @@ importers:
         specifier: workspace:*
         version: link:../protocol
 
+  packages/gcode: {}
+
   packages/protocol: {}
 
   packages/server:
