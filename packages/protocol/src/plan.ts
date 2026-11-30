@@ -1,0 +1,195 @@
+/**
+ * Plan / step contract shared by the safety classifier, plan executor, copilot, MCP and web UI.
+ *
+ * A Plan is a list of Steps. Each step is plain English + G-code lines. The deterministic safety
+ * classifier (not the LLM) assigns each step a verdict: auto (runs without asking), confirm (pauses
+ * for Will with a plain-English question) or blocked (never runs; the plan is rejected).
+ */
+
+export type PlanSource = "ui" | "copilot" | "mcp";
+export type Verdict = "auto" | "confirm" | "blocked";
+export type ApprovalMode = "per_step" | "plan_with_checkpoints" | "plan_and_chain";
+
+/** Why a step got its verdict. One step can hit several categories; the strictest verdict wins. */
+export type RiskCategory =
+  | "read" // queries: ?, $#, diagnose, ls, version...
+  | "z_up" // motion that only raises Z (XY unchanged)
+  | "xy_at_clearance" // XY motion with Z at/above the clearance height for the whole move
+  | "z_down" // any motion that lowers Z
+  | "xy_below_clearance" // XY motion with Z below clearance
+  | "probe" // G38.x
+  | "spindle" // M3/M4 (spindle on)
+  | "laser" // laser on (M321 or laser mode)
+  | "offset_write" // G10, G92, WCS zeroing
+  | "job_start" // play <file>
+  | "homing" // $H, G28.2
+  | "tool_change" // M6, T
+  | "raw" // a console/shell command the copilot authored that is not on the read allowlist
+  | "unknown" // the interpreter could not model the line (fails closed)
+  | "out_of_travel" // predicted position outside machine travel (blocked)
+  | "unhomed_motion" // motion while not homed (blocked, except homing itself)
+  | "denylisted" // command on the denylist: config-set, dfu, config-default... (blocked)
+  | "uncertain_position"; // the start position is unknown, so the move cannot be checked
+
+/** Categories whose confirm can be turned off in settings. Blocked categories are never toggleable. */
+export type ConfirmCategory =
+  | "z_down"
+  | "xy_below_clearance"
+  | "probe"
+  | "spindle"
+  | "laser"
+  | "offset_write"
+  | "job_start"
+  | "homing"
+  | "tool_change"
+  | "raw"
+  | "unknown";
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface SafetyConfig {
+  /** Machine-coordinate Z at/above which XY moves are considered safe. Default: top of travel (-1). */
+  clearanceZ: number;
+  /** Tolerance (mm) when comparing Z to clearanceZ. Default 0.05. */
+  clearanceTolerance: number;
+  /** Machine travel envelope (machine coords, mm). Predicted positions outside it are blocked. */
+  travel: { min: Vec3; max: Vec3 };
+  /** Per-category confirm toggles. true = ask Will. Missing key = true (fail closed). */
+  confirm: Partial<Record<ConfirmCategory, boolean>>;
+  /**
+   * Command prefixes that are always blocked (case-insensitive, matched against the first word of a
+   * console/shell line, or the whole line for G/M code entries such as "M500").
+   */
+  denylist: string[];
+  /** Allowed deviation (mm) between the predicted and actual position after a step. */
+  positionTolerance: number;
+}
+
+/** What a step should capture into the plan's results once it finishes. */
+export type CaptureSpec =
+  | { kind: "probe"; name: string; axis: "x" | "y" | "z" } // last probe contact on this axis (machine coords)
+  | { kind: "position"; name: string; frame: "machine" | "work" } // position after the step
+  | { kind: "wcs"; name: string; wcs: string }; // offsets of a WCS (G54..G59) after the step
+
+export interface StepInput {
+  /** Plain English: what this step does and why. */
+  description: string;
+  /** G-code / console lines, sent in order. */
+  gcode: string[];
+  /** The proposer's own risk guess. Advisory only; the classifier decides. */
+  risk?: "low" | "medium" | "high";
+  /** What should be true after the step ("Z touches the stock top around Z=-60"). */
+  expect?: string;
+  /** Question shown when this step needs confirmation. The executor writes one if missing. */
+  confirmPrompt?: string;
+  capture?: CaptureSpec;
+}
+
+export interface PlanInput {
+  title: string;
+  summary: string;
+  steps: StepInput[];
+}
+
+export interface StepVerdict {
+  verdict: Verdict;
+  categories: RiskCategory[];
+  /** Plain-English reasons, one per finding. */
+  reasons: string[];
+  /** Predicted machine position after the step, if the classifier could predict it. */
+  predictedEnd: Vec3 | undefined;
+}
+
+export type StepStatus = "pending" | "awaiting_confirm" | "running" | "done" | "failed" | "skipped";
+
+export interface CapturedValue {
+  name: string;
+  value: number | Vec3 | Record<string, number>;
+  at: number;
+}
+
+export interface PlanStep extends StepInput {
+  index: number;
+  verdict: StepVerdict;
+  status: StepStatus;
+  /** Lines the machine sent back while the step ran (text replies, probe results). */
+  output: string[];
+  captured: CapturedValue | undefined;
+  error: string | undefined;
+  startedAt: number | undefined;
+  finishedAt: number | undefined;
+}
+
+export type PlanStatus =
+  | "rejected" // failed the classifier (blocked step); never shown for approval
+  | "proposed" // waiting for Will to approve
+  | "running"
+  | "paused" // waiting on a confirm step, or paused by an alarm/probe fail/deviation/link loss/Stop
+  | "done"
+  | "failed"
+  | "aborted"
+  | "declined"; // Will said no
+
+export type PauseReason =
+  | { kind: "confirm"; step: number; prompt: string }
+  | { kind: "alarm"; step: number; message: string }
+  | { kind: "probe_failed"; step: number; message: string }
+  | { kind: "deviation"; step: number; message: string }
+  | { kind: "link_lost"; step: number; message: string }
+  | { kind: "hold"; step: number; message: string };
+
+export interface Plan {
+  id: string;
+  source: PlanSource;
+  /** Copilot conversation this plan belongs to, if any. */
+  conversationId: string | undefined;
+  title: string;
+  summary: string;
+  mode: ApprovalMode;
+  status: PlanStatus;
+  steps: PlanStep[];
+  /** Index of the step running or waiting. */
+  current: number | undefined;
+  pause: PauseReason | undefined;
+  /** Captured values by name. */
+  results: Record<string, CapturedValue>;
+  createdAt: number;
+  updatedAt: number;
+  /** Rejection or failure explanation. */
+  message: string | undefined;
+}
+
+/** Minimal machine snapshot the classifier needs. Built from MachineStatus + offsets. */
+export interface SafetySnapshot {
+  /** Machine position, or undefined if unknown (disconnected). */
+  mpos: Vec3 | undefined;
+  homed: boolean;
+  /** Active WCS name, e.g. "G54". */
+  activeWcs: string;
+  /** WCS offsets by name (machine = work + offset). Missing entries are treated as unknown. */
+  wcsOffsets: Record<string, Vec3>;
+  /** Tool length offset on Z (TLO), mm. */
+  toolOffsetZ: number;
+  /** State string from the machine (Idle, Run, Alarm...). */
+  state: string;
+}
+
+export interface ClassifiedPlan {
+  steps: StepVerdict[];
+  /** Strictest verdict across steps. */
+  verdict: Verdict;
+}
+
+export const DEFAULT_SAFETY_CONFIG: SafetyConfig = {
+  clearanceZ: -1,
+  clearanceTolerance: 0.05,
+  // Placeholder envelope until confirmed from Z1 config (soft endstops). Machine coords, home at -1,-1,-1.
+  travel: { min: { x: -400, y: -300, z: -150 }, max: { x: 0, y: 0, z: 0 } },
+  confirm: {},
+  denylist: ["config-set", "config-default", "config-restore", "dfu", "upgrade", "reset", "M500", "M502", "rm", "mv", "format"],
+  positionTolerance: 0.1,
+};
