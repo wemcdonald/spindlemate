@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup C · Spatial bed</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#0a1220; --bg2:#0e1829; --panel:#0f1b2e; --panel2:#13233a; --grid:#1a2c46; --grid2:#24405f;
+  --ink:#dbe7f5; --dim:#7f95b0; --faint:#4d6585; --cyan:#5fd4ff; --amber:#ffb547; --red:#ff5a5f; --green:#4ee3a1;
+  --mono:"Space Mono",ui-monospace,monospace; --sans:"Space Grotesk",system-ui,sans-serif;
+}
+*{box-sizing:border-box} html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--grid2);border-radius:8px;padding:7px 12px;cursor:pointer}
+.mono{font-family:var(--mono)}
+.lbl{font:700 10px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
+.shell{display:grid;grid-template-columns:1fr 420px;height:100vh}
+.stage{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#10203a 0,var(--bg) 70%)}
+.bar{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:14px;padding:14px 18px;z-index:2}
+.state{font:700 13px var(--mono);letter-spacing:.12em;color:#1d1300;background:var(--amber);padding:6px 12px;border-radius:6px}
+.name{font-weight:600}.name span{color:var(--dim);font-weight:400;margin-left:8px;font-size:12px}
+.sp{flex:1}
+.tag{font:700 10px var(--mono);letter-spacing:.12em;color:var(--amber);border:1px solid #6b4c18;border-radius:5px;padding:4px 8px}
+.stop{background:var(--red);border:0;color:#fff;font:700 13px var(--mono);letter-spacing:.2em;padding:10px 20px;box-shadow:0 0 30px #ff5a5f44}
+svg.bed{position:absolute;inset:70px 120px 120px 90px;width:calc(100% - 210px);height:calc(100% - 190px)}
+.dro{position:absolute;left:18px;bottom:18px;background:#0b1526ee;border:1px solid var(--grid2);border-radius:12px;padding:14px 16px;backdrop-filter:blur(6px);z-index:2;min-width:260px}
+.dro .r{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:baseline}
+.dro .a{font:700 12px var(--mono);color:var(--dim)}
+.dro .w{font:400 26px/1.25 var(--mono);text-align:right;letter-spacing:-.02em}
+.dro .m{font:11px var(--mono);color:var(--faint);text-align:right;width:70px}
+.jog{position:absolute;right:18px;bottom:18px;display:grid;grid-template-columns:repeat(3,48px) 14px 48px;grid-template-rows:repeat(3,44px);gap:6px;background:#0b1526ee;border:1px solid var(--grid2);border-radius:12px;padding:12px;z-index:2}
+.jog button{padding:0;font:700 12px var(--mono);border-radius:8px}
+.jog .z{grid-column:5;border-color:#2e6a58;color:var(--green)}
+.jog .st{grid-column:1/-1;display:flex;gap:4px}
+.zg{position:absolute;right:46px;top:90px;bottom:150px;width:46px;z-index:1}
+.zg .track{position:absolute;left:18px;top:0;bottom:0;width:8px;border-radius:4px;background:var(--panel2);border:1px solid var(--grid2)}
+.zg .mk{position:absolute;left:0;right:-60px;font:10px var(--mono);color:var(--dim);display:flex;align-items:center;gap:6px}
+.zg .mk i{display:block;width:44px;height:1px;background:currentColor}
+/* side */
+.side{background:var(--bg2);border-left:1px solid var(--grid);display:grid;grid-template-rows:auto 1fr auto;min-height:0}
+.job{padding:16px 18px;border-bottom:1px solid var(--grid)}
+.job h4{margin:0;color:var(--amber);font-size:15px}
+.job p{margin:2px 0 10px;color:var(--dim);font-size:13px}
+.pb{height:4px;background:var(--panel2);border-radius:2px;overflow:hidden}.pb i{display:block;height:100%;width:74%;background:var(--amber)}
+.job .meta{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--faint);margin-top:6px}
+.feed{overflow:auto;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.u{align-self:flex-end;background:var(--panel2);border:1px solid var(--grid2);padding:9px 13px;border-radius:12px 12px 2px 12px;max-width:88%}
+.a{color:#c3d3e6}
+.plan{border:1px solid var(--grid2);border-radius:12px;overflow:hidden;background:var(--panel)}
+.plan-h{padding:12px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--grid)}
+.st{display:grid;grid-template-columns:22px 1fr auto;gap:8px;padding:9px 14px;border-bottom:1px solid var(--grid);font-size:13px}
+.st .n{width:18px;height:18px;border-radius:50%;border:1px solid var(--cyan);color:var(--cyan);font:700 10px var(--mono);display:flex;align-items:center;justify-content:center}
+.st.ask .n{border-color:var(--amber);color:var(--amber)}
+.st code{display:block;font:11px var(--mono);color:var(--faint)}
+.v{font:700 9.5px var(--mono);letter-spacing:.12em;color:var(--faint)}
+.st.ask .v{color:var(--amber)}
+.pf{display:flex;gap:8px;padding:12px 14px}
+.primary{background:var(--cyan);border-color:var(--cyan);color:#04141f;font-weight:700}
+.composer{padding:14px 18px 18px;border-top:1px solid var(--grid)}
+.box{display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--grid2);border-radius:12px;padding:8px 8px 8px 14px}
+.box div{flex:1;color:var(--faint)}
+.legend{position:absolute;left:90px;top:62px;display:flex;gap:16px;font:11px var(--mono);color:var(--dim);z-index:2}
+.legend i{display:inline-block;width:14px;height:2px;margin-right:6px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="shell">
+  <section class="stage">
+    <div class="bar">
+      <span class="state">TOOL CHANGE</span>
+      <span class="name">Makera_Z1_012189<span>fw 1.0.12 · linked</span></span>
+      <div class="sp"></div>
+      <span class="tag">READ-ONLY</span>
+      <button class="stop">STOP</button>
+    </div>
+    <div class="legend"><span><i style="background:var(--cyan)"></i>proposed rapid</span><span><i style="background:var(--amber)"></i>asks first</span><span><i style="background:#8fa6c4;height:1px;border-top:1px dashed #8fa6c4"></i>stock (last probe)</span></div>
+    <svg class="bed" viewBox="-218 -6 226 226" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <pattern id="g" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#1a2c46" stroke-width=".3"/></pattern>
+        <pattern id="G" width="50" height="50" patternUnits="userSpaceOnUse" x="-206" y="-206"><path d="M50 0H0V50" fill="none" stroke="#24405f" stroke-width=".5"/></pattern>
+      </defs>
+      <g transform="scale(1,-1)">
+        <rect x="-206" y="-206" width="205" height="205" fill="url(#g)"/>
+        <rect x="-206" y="-206" width="205" height="205" fill="url(#G)" stroke="#2f5079" stroke-width=".8" rx="2"/>
+        <!-- stock -->
+        <rect x="-168" y="-150" width="90" height="70" fill="#5fd4ff0a" stroke="#8fa6c4" stroke-dasharray="2 1.5" stroke-width=".5"/>
+        <!-- G54 origin -->
+        <g transform="translate(-167.8,-125.4)" stroke="#4ee3a1" stroke-width=".6"><path d="M0 0H8M0 0V8"/><circle r="1.4" fill="#4ee3a1"/></g>
+        <!-- plan path -->
+        <path d="M-9.83 -13.39 L-100 -100" stroke="#5fd4ff" stroke-width=".8" stroke-dasharray="3 2" fill="none"/>
+        <circle cx="-100" cy="-100" r="3.2" fill="none" stroke="#ffb547" stroke-width=".8"/>
+        <circle cx="-100" cy="-100" r="6.5" fill="none" stroke="#ffb54755" stroke-width=".5"/>
+        <!-- tool -->
+        <g transform="translate(-9.83,-13.39)"><circle r="5" fill="#5fd4ff22"/><path d="M-7 0H7M0 -7V7" stroke="#dbe7f5" stroke-width=".5"/><circle r="1.6" fill="#dbe7f5"/></g>
+      </g>
+      <g font-family="Space Mono" font-size="4.2" fill="#7f95b0">
+        <text x="-206" y="214">X −206</text><text x="-14" y="214">−1</text><text x="-218" y="4">Y −1</text><text x="-218" y="206">−206</text>
+        <text x="-165" y="121" fill="#4ee3a1">G54</text>
+        <text x="-94" y="110" fill="#ffb547">③ probe ↓30 mm</text>
+        <text x="-94" y="116" fill="#ffb547">④ zero G54 Z</text>
+        <text x="-52" y="52" fill="#5fd4ff">② rapid at Z−1</text>
+        <text x="-24" y="22" fill="#dbe7f5">tool</text>
+      </g>
+    </svg>
+    <div class="zg">
+      <div class="track"></div>
+      <div class="mk" style="top:0;color:#5fd4ff"><i></i>Z−1 clear</div>
+      <div class="mk" style="top:2%;color:#dbe7f5"><i style="height:2px"></i>tool −3.0</div>
+      <div class="mk" style="top:45%;color:#8fa6c4"><i></i>stock −47.3</div>
+      <div class="mk" style="top:29%;color:#ffb547"><i></i>probe to −31</div>
+      <div class="mk" style="top:99%;color:var(--faint)"><i></i>−102</div>
+    </div>
+    <div class="dro">
+      <div class="lbl" style="margin-bottom:6px">Work · G54</div>
+      <div class="r"><span class="a">X</span><span class="w">157.991</span><span class="m">−9.830</span></div>
+      <div class="r"><span class="a">Y</span><span class="w">112.000</span><span class="m">−13.390</span></div>
+      <div class="r"><span class="a">Z</span><span class="w">33.706</span><span class="m">−3.000</span></div>
+      <div class="lbl" style="margin-top:8px;color:var(--dim)">T1 · TLO 10.569 · S0 · F0</div>
+    </div>
+    <div class="jog">
+      <span></span><button>Y+</button><span></span><span></span><button class="z">Z+</button>
+      <button>X−</button><button style="font-size:10px;color:var(--faint)">1mm</button><button>X+</button><span></span><span></span>
+      <span></span><button>Y−</button><span></span><span></span><button class="z">Z−</button>
+    </div>
+  </section>
+  <aside class="side">
+    <div class="job"><h4>Install T2, then continue</h4><p>menorah-setup2-v3.nc paused for a tool change</p><div class="pb"><i></i></div><div class="meta"><span>74% · L22706</span><span>~2:12 left</span></div></div>
+    <div class="feed">
+      <div class="u">Probe the top of the stock at X-100 Y-100 and set G54 Z zero there.</div>
+      <div class="a">The job is paused at a tool change, so this waits until it's idle. The path is drawn on the bed. Step ④ overwrites G54 Z (−47.275).</div>
+      <div class="plan">
+        <div class="plan-h"><b>Probe stock top · zero G54 Z</b><span class="v" style="color:var(--amber)">2 CHECKS</span></div>
+        <div class="st"><span class="n">1</span><div>Lift to clearance<code>G53 G0 Z-1</code></div><span class="v">AUTO</span></div>
+        <div class="st"><span class="n">2</span><div>Rapid to X−100 Y−100<code>G53 G0 X-100 Y-100</code></div><span class="v">AUTO</span></div>
+        <div class="st ask"><span class="n">3</span><div>Probe down ≤30 mm<code>G38.2 Z-30 F100</code></div><span class="v">ASKS</span></div>
+        <div class="st ask"><span class="n">4</span><div>Zero G54 Z at contact<code>G10 L20 P1 Z0</code></div><span class="v">ASKS</span></div>
+        <div class="st" style="border-bottom:0"><span class="n">5</span><div>Lift to clearance<code>G53 G0 Z-1</code></div><span class="v">AUTO</span></div>
+        <div class="pf"><button class="primary">Approve</button><button>Decline</button></div>
+      </div>
+    </div>
+    <div class="composer"><div class="box"><div>Describe what to do…</div><button class="primary">Send</button></div></div>
+  </aside>
+</div>
+</body>
+</html>

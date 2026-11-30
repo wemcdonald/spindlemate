@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup B · Copilot-first</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --paper:#f4f1ea; --card:#fbfaf6; --ink:#1d1b17; --ink2:#4a463f; --mute:#8a8479; --line:#e2ddd2; --line2:#d3ccbe;
+  --accent:#d2541a; --accentbg:#fbe6da; --ok:#2f8a57; --warn:#b7791f; --warnbg:#f8ecd2; --bad:#c8352b;
+  --mono:"IBM Plex Mono",ui-monospace,monospace; --sans:"Instrument Sans",system-ui,sans-serif; --serif:"Instrument Serif",Georgia,serif;
+}
+*{box-sizing:border-box} html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line2);border-radius:999px;padding:7px 14px;cursor:pointer}
+.mono{font-family:var(--mono)}
+.shell{display:grid;grid-template-columns:1fr 380px;height:100vh}
+.left{display:grid;grid-template-rows:auto 1fr auto;min-height:0}
+/* HUD */
+.hud{display:flex;align-items:center;gap:22px;padding:14px 28px;border-bottom:1px solid var(--line);background:var(--paper)}
+.brand{font:400 24px var(--serif);letter-spacing:-.01em}
+.brand i{font-style:italic;color:var(--accent)}
+.state{display:flex;align-items:center;gap:8px;background:var(--warnbg);color:#7a4f0f;border:1px solid #ecd3a3;border-radius:999px;padding:5px 12px 5px 8px;font-weight:600;font-size:13px}
+.state b{width:8px;height:8px;border-radius:50%;background:var(--warn)}
+.pos{display:flex;gap:18px;font:500 15px var(--mono)}
+.pos span em{font-style:normal;color:var(--mute);margin-right:5px;font-size:12px}
+.prog{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink2)}
+.prog .bar{width:120px;height:4px;background:var(--line);border-radius:2px;overflow:hidden}.prog .bar i{display:block;height:100%;width:74%;background:var(--warn)}
+.sp{flex:1}
+.ro{font-size:12px;color:var(--mute);border:1px dashed var(--line2);border-radius:999px;padding:3px 10px}
+.stop{background:var(--bad);color:#fff;border:0;font-weight:700;letter-spacing:.12em;padding:9px 20px}
+/* timeline */
+.tl{overflow:auto;padding:36px 0}
+.col{max-width:760px;margin:0 auto;padding:0 28px;display:flex;flex-direction:column;gap:22px}
+.day{text-align:center;font-size:12px;color:var(--mute)}
+.event{display:flex;gap:12px;align-items:flex-start;color:var(--ink2);font-size:14px}
+.event .ic{width:26px;height:26px;border-radius:50%;background:var(--warnbg);display:flex;align-items:center;justify-content:center;color:var(--warn);flex:none;font-size:13px}
+.event b{color:var(--ink)}
+.u{align-self:flex-end;background:var(--ink);color:var(--paper);padding:11px 16px;border-radius:18px 18px 4px 18px;max-width:80%}
+.a p{margin:0 0 10px}.a{max-width:92%}
+.a .who{font:400 17px var(--serif);font-style:italic;color:var(--accent);margin-bottom:4px}
+.plan{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 1px 0 #fff inset,0 10px 30px -18px #3a2c1a40;overflow:hidden}
+.plan-h{padding:16px 18px 6px}
+.plan-h h3{margin:0;font:400 22px var(--serif)}
+.plan-h p{margin:2px 0 0;color:var(--mute);font-size:13px}
+.steps{list-style:none;margin:8px 0 0;padding:0}
+.steps li{display:grid;grid-template-columns:30px 1fr auto;gap:10px;padding:10px 18px;border-top:1px solid var(--line);align-items:start}
+.steps .n{font:500 12px var(--mono);color:var(--mute);padding-top:2px}
+.steps code{display:block;font:12.5px var(--mono);color:var(--mute);margin-top:2px}
+.steps .t{font-size:12px;color:var(--mute);padding-top:2px}
+.steps li.ask{background:linear-gradient(90deg,var(--warnbg),transparent 70%)}
+.steps li.ask .t{color:#7a4f0f;font-weight:600}
+.plan-f{display:flex;gap:8px;align-items:center;padding:14px 18px;border-top:1px solid var(--line);background:#f7f4ec}
+.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.composer{padding:16px 28px 24px}
+.box{max-width:760px;margin:0 auto;background:var(--card);border:1px solid var(--line2);border-radius:22px;padding:12px 12px 12px 20px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 30px -20px #3a2c1a55}
+.box div{flex:1;color:var(--mute)}
+.sugg{max-width:760px;margin:10px auto 0;display:flex;gap:8px;flex-wrap:wrap}
+.sugg span{font-size:13px;color:var(--ink2);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+/* drawer */
+.drawer{background:var(--card);border-left:1px solid var(--line);overflow:auto;padding:22px}
+.dh{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.dh h2{margin:0;font:400 26px var(--serif)}
+.big{display:grid;grid-template-columns:24px 1fr;align-items:baseline;gap:2px 8px;margin-bottom:6px}
+.big .ax{font:600 13px var(--mono);color:var(--mute)}
+.big .v{font:500 30px/1.2 var(--mono);text-align:right;font-variant-numeric:tabular-nums}
+.sub{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--mute);padding:8px 0 16px;border-bottom:1px solid var(--line)}
+.h{font:600 11px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:18px 0 10px}
+.pad{display:grid;grid-template-columns:repeat(3,64px) 20px 64px;grid-template-rows:repeat(3,56px);gap:8px;justify-content:center}
+.pad button{border-radius:14px;font:600 14px var(--mono);background:var(--paper)}
+.pad .z{grid-column:5}
+.steps2{display:flex;gap:6px;justify-content:center;margin-top:12px}
+.steps2 button{font:500 12px var(--mono);padding:5px 12px}
+.steps2 .on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.row{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.row button{border-radius:12px;padding:10px;text-align:left}
+.row button small{display:block;color:var(--mute);font-size:12px}
+.job{background:var(--warnbg);border:1px solid #ecd3a3;border-radius:14px;padding:14px}
+.job b{display:block}
+.job p{margin:2px 0 10px;color:#7a4f0f;font-size:13px}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="left">
+    <header class="hud">
+      <div class="brand">Z1 <i>copilot</i></div>
+      <span class="state"><b></b>Tool change · T2</span>
+      <div class="pos"><span><em>X</em>157.991</span><span><em>Y</em>112.000</span><span><em>Z</em>33.706</span></div>
+      <div class="prog"><div class="bar"><i></i></div>74% · ~2:12 left</div>
+      <div class="sp"></div>
+      <span class="ro">read-only</span>
+      <button class="stop">STOP</button>
+    </header>
+    <main class="tl">
+      <div class="col">
+        <div class="day">Today · 7:42 PM</div>
+        <div class="event"><span class="ic">⏸</span><div><b>Job paused for a tool change.</b> menorah-setup2-v3.nc is 74% through. Install T2 and press Continue on the machine.</div></div>
+        <div class="u">Probe the top of the stock at X-100 Y-100 and set G54 Z zero there.</div>
+        <div class="a"><div class="who">Copilot</div>
+          <p>The machine is mid-job, so this should wait until it's idle. Here's the plan. Note it overwrites G54 Z (currently <b class="mono">−47.275</b>), which the paused job uses.</p>
+          <div class="plan">
+            <div class="plan-h"><h3>Probe the stock top, zero G54 Z</h3><p>5 steps · 2 will ask you first · ~40 s</p></div>
+            <ol class="steps">
+              <li><span class="n">01</span><div>Lift to the top of travel<code>G53 G0 Z-1</code></div><span class="t">runs</span></li>
+              <li><span class="n">02</span><div>Travel to X −100, Y −100 at clearance<code>G53 G0 X-100 Y-100</code></div><span class="t">runs</span></li>
+              <li class="ask"><span class="n">03</span><div>Probe down slowly, up to 30 mm<code>G38.2 Z-30 F100</code></div><span class="t">asks you</span></li>
+              <li class="ask"><span class="n">04</span><div>Set G54 Z zero at the contact<code>G10 L20 P1 Z0</code></div><span class="t">asks you</span></li>
+              <li><span class="n">05</span><div>Lift back to the top<code>G53 G0 Z-1</code></div><span class="t">runs</span></li>
+            </ol>
+            <div class="plan-f"><button class="primary">Approve</button><button>Not now</button><div class="sp"></div><span class="ro">checkpoints mode</span></div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <div class="composer">
+      <div class="box"><div>Tell the Z1 what you want to do…</div><button class="primary">Send</button></div>
+      <div class="sugg"><span>Probe Z here</span><span>Measure a rod</span><span>Re-home</span><span>What's on the SD card?</span></div>
+    </div>
+  </div>
+  <aside class="drawer">
+    <div class="dh"><h2>Machine</h2><button>Hide</button></div>
+    <div class="job"><b>Install tool T2, then continue</b><p>Line 22,706 of 30,680 · 6:18 elapsed</p><div class="row"><button>Pause</button><button>Abort…</button></div></div>
+    <div class="h">Work position · G54</div>
+    <div class="big"><span class="ax">X</span><span class="v">157.991</span><span class="ax">Y</span><span class="v">112.000</span><span class="ax">Z</span><span class="v">33.706</span></div>
+    <div class="sub"><span>machine −9.830 −13.390 −3.000</span><span>T1 · TLO 10.569</span></div>
+    <div class="h">Jog</div>
+    <div class="pad">
+      <span></span><button>Y+</button><span></span><span></span><button class="z">Z+</button>
+      <button>X−</button><span></span><button>X+</button><span></span><span></span>
+      <span></span><button>Y−</button><span></span><span></span><button class="z">Z−</button>
+    </div>
+    <div class="steps2"><button>0.01</button><button>0.1</button><button class="on">1 mm</button><button>10</button><button>hold</button></div>
+    <div class="h">Machine</div>
+    <div class="row"><button>Home<small>All axes</small></button><button>Light<small>Off</small></button><button>Unlock<small>Clear alarm</small></button><button>Files<small>3 on SD</small></button></div>
+  </aside>
+</div>
+</body>
+</html>
