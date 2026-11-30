@@ -299,6 +299,8 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
 
   private trackHoming(s: MachineStatus): void {
     if (s.state === "Home") this.homingSeen = true;
+    // `play` only runs when homed (firmware raises alarm 15 otherwise), so a job in progress proves it.
+    if (this.homed === undefined && s.progress !== undefined && (s.state === "Run" || s.state === "Pause" || s.state === "Tool" || s.state === "Hold")) this.homed = true;
     if (s.state === "Alarm" && (s.haltReason === 2 || s.haltReason === 15)) {
       this.homed = false;
       this.homeRequested = false;
@@ -404,8 +406,9 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
       const info = parseDiscovery(msg.toString("utf8"));
       if (!info) return;
       const isNew = !this.discoveredInfo || this.discoveredInfo.ip !== info.ip;
+      const changed = JSON.stringify(this.discoveredInfo) !== JSON.stringify(info);
       this.discoveredInfo = info;
-      this.emit("discovered", info);
+      if (changed) this.emit("discovered", info); // broadcasts arrive every ~0.5 s; only report changes
       if (isNew && !this.opts.host && !this.transport && !this.released) {
         clearTimeout(this.reconnectTimer);
         void this.connect();
