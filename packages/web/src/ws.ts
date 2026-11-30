@@ -1,5 +1,15 @@
 import type { ClientMessage, ServerMessage } from "@mc/protocol";
-import { appendConsole, useStore } from "./store.ts";
+import { addToast, appendConsole, IDLE_JOB, useStore } from "./store.ts";
+
+function desktopNotify(title: string, body: string | undefined): void {
+  try {
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      new Notification(title, body !== undefined ? { body } : undefined);
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 let socket: WebSocket | undefined;
 let attempt = 0;
@@ -21,7 +31,25 @@ function handle(msg: ServerMessage): void {
         status: msg.status,
         diagnose: msg.diagnose,
         console: msg.console,
+        library: msg.library,
+        job: msg.job,
       });
+      if (msg.job.libraryId) set({ previewId: msg.job.libraryId });
+      break;
+    case "library":
+      set({ library: msg.files });
+      break;
+    case "job": {
+      const prev = useStore.getState().job;
+      set({ job: msg.job });
+      if (msg.job.libraryId && msg.job.libraryId !== prev.libraryId && msg.job.phase !== "idle") {
+        set({ previewId: msg.job.libraryId });
+      }
+      break;
+    }
+    case "notify":
+      addToast({ level: msg.level, title: msg.title, body: msg.body });
+      desktopNotify(msg.title, msg.body);
       break;
     case "status":
       set({ status: msg.status });
@@ -40,6 +68,8 @@ function handle(msg: ServerMessage): void {
       break;
     case "error":
       set({ lastError: msg.message });
+      addToast({ level: "error", title: "Error", body: msg.message });
+      desktopNotify("Error", msg.message);
       appendConsole([{ ts: Date.now(), dir: "error", source: "server", text: msg.message }]);
       break;
   }
@@ -64,7 +94,7 @@ export function connectSocket(): void {
   };
   ws.onclose = () => {
     if (socket !== ws) return;
-    useStore.setState({ link: "closed", connection: "disconnected" });
+    useStore.setState({ link: "closed", connection: "disconnected", job: IDLE_JOB });
     const delay = Math.min(10000, 500 * 2 ** attempt++);
     timer = setTimeout(connectSocket, delay);
   };

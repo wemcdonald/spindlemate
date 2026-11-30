@@ -1,6 +1,7 @@
 import { useStore } from "../store.ts";
 import { send } from "../ws.ts";
 import { RO_TIP } from "../util.ts";
+import { NotifyButton } from "./Toasts.tsx";
 import { StopButton } from "./StopButton.tsx";
 
 export function ConnectionBar() {
@@ -24,6 +25,7 @@ export function ConnectionBar() {
         )}
       </span>
       <span className="spacer" />
+      <NotifyButton />
       <button disabled={link !== "open"} onClick={() => send({ type: "release" })}>
         Release
       </button>
