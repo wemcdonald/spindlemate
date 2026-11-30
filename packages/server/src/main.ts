@@ -55,6 +55,7 @@ const plans = new PlanService({
   approvalMode: () => settings.get("approvalMode"),
   snapshot: () => liveSnapshot(driver),
   parseProbe: parseProbeLine,
+  readOnly: () => readOnly,
   readWcs: async (wcs) => {
     const o = await driver.readOffsets("server");
     const v = o.wcs[wcs as keyof typeof o.wcs];

@@ -57,6 +57,8 @@ export interface PlanServiceDeps {
   parseProbe: (line: string) => ProbeResult | undefined;
   /** Offsets of a WCS, for `wcs` captures. */
   readWcs?: (wcs: string) => Promise<Record<string, number> | undefined>;
+  /** True when the server runs read-only: plans can be proposed (and shown) but never approved. */
+  readOnly?: () => boolean;
   /** Max wait for Idle before/after a step (homing and long moves can take a while). */
   idleTimeoutMs?: number;
   /** Status must report Idle this many consecutive polls after motion to count as settled. */
@@ -206,6 +208,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
     const plan = this.must(id);
     if (plan.status !== "proposed") throw new Error(`Plan is ${plan.status}, not proposed`);
     if (this.running) throw new Error("Another plan is active; stop or finish it first");
+    if (this.deps.readOnly?.()) throw new Error("Server is in read-only mode (READ_ONLY=1): plans can't run");
     plan.status = "running";
     this.running = plan.id;
     this.stopRequested = false;
