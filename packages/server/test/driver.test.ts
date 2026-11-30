@@ -1,0 +1,136 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { FakeZ1 } from "fake-z1";
+import WebSocket from "ws";
+import type { ServerMessage } from "@mc/protocol";
+import { buildApp } from "../src/app.js";
+import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError } from "../src/driver.js";
+import { Store } from "../src/store.js";
+import { tcpTransport } from "../src/transport.js";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
+
+async function setup(readOnly = false, opts: Partial<typeof DEFAULT_DRIVER_OPTIONS> = {}) {
+  const fake = new FakeZ1({ tcpPort: 0 });
+  const { tcpPort } = await fake.start();
+  cleanups.push(() => fake.stop());
+  const driver = new MachineDriver({
+    ...DEFAULT_DRIVER_OPTIONS,
+    host: "127.0.0.1",
+    port: tcpPort,
+    transport: tcpTransport,
+    readOnly,
+    discoveryPort: undefined,
+    ...opts,
+  });
+  cleanups.push(() => driver.stop());
+  driver.start();
+  await until(() => driver.connection === "connected" && driver.lastStatus !== undefined);
+  return { fake, driver };
+}
+
+async function until(fn: () => boolean, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error("timeout");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+describe("MachineDriver vs fake-z1", () => {
+  it("connects, polls status, reads identity", async () => {
+    const { driver } = await setup();
+    await until(() => driver.identity?.firmware !== undefined);
+    expect(driver.identity?.model).toBe("Z1");
+    expect(driver.lastStatus?.state).toBe("Idle");
+  });
+
+  it("collects command replies", async () => {
+    const { driver } = await setup();
+    const lines = await driver.command("ls -s /sd/gcodes", "ui");
+    expect(lines.some((l) => /Load directory finished/.test(l))).toBe(true);
+  });
+
+  it("homes and step-jogs", async () => {
+    const { driver } = await setup();
+    await driver.home("ui");
+    await until(() => driver.lastStatus?.state === "Idle" && driver.lastStatus.mpos.x === 0);
+    await driver.jogStep("x", -5, 1000, "ui");
+    await until(() => Math.abs((driver.lastStatus?.mpos.x ?? 0) + 5) < 0.01);
+  });
+
+  it("continuous jog keeps moving while polled, stops on jogStop", async () => {
+    const { driver } = await setup();
+    await driver.home("ui");
+    await until(() => driver.lastStatus?.mpos.x === 0 && driver.lastStatus.state === "Idle");
+    await driver.jogStart("x", -1, 1000, "ui");
+    await new Promise((r) => setTimeout(r, 1500)); // longer than fake's 1 s keepalive timeout
+    expect(driver.lastStatus?.state).toBe("Run");
+    driver.jogStop("ui");
+    await until(() => driver.lastStatus?.state === "Idle");
+  });
+
+  it("enforces read-only mode before the wire", async () => {
+    const { fake, driver } = await setup(true);
+    await expect(driver.command("G0 X-10", "ui")).rejects.toBeInstanceOf(ReadOnlyError);
+    await expect(driver.home("ui")).rejects.toBeInstanceOf(ReadOnlyError);
+    expect(() => driver.realtime("hold", "ui")).toThrow(ReadOnlyError);
+    expect((await driver.command("version", "ui")).join()).toMatch(/version/);
+    expect(fake.homed).toBe(false);
+  });
+
+  it("goes stale on silence and recovers", async () => {
+    const { fake, driver } = await setup(false, { staleMs: 400 });
+    fake.goSilent(1200);
+    await until(() => driver.connection === "stale");
+    await until(() => driver.connection === "connected", 4000);
+  });
+
+  it("reconnects after drop", async () => {
+    const { fake, driver } = await setup();
+    fake.dropClients();
+    await until(() => driver.connection !== "connected");
+    await until(() => driver.connection === "connected", 6000);
+  });
+
+  it("release keeps it disconnected until reconnect", async () => {
+    const { driver } = await setup();
+    driver.release();
+    expect(driver.connection).toBe("released");
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(driver.connection).toBe("released");
+    driver.reconnect();
+    await until(() => driver.connection === "connected");
+  });
+});
+
+describe("WebSocket gateway", () => {
+  it("hello, command round-trip, and jog heartbeat stop", async () => {
+    const { driver } = await setup();
+    const store = new Store(":memory:");
+    const app = await buildApp({ driver, store, webDist: undefined, jogHeartbeatTimeoutMs: 400, logger: false });
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    cleanups.push(() => app.close());
+    const addr = app.server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const msgs: ServerMessage[] = [];
+    ws.on("message", (d) => msgs.push(JSON.parse(String(d)) as ServerMessage));
+    await new Promise((r) => ws.once("open", r));
+    cleanups.push(() => ws.close());
+    await until(() => msgs.some((m) => m.type === "hello"));
+
+    ws.send(JSON.stringify({ type: "command", line: "version" }));
+    await until(() => msgs.some((m) => m.type === "console" && m.line.dir === "in" && /version =/.test(m.line.text)));
+
+    ws.send(JSON.stringify({ type: "home" }));
+    await until(() => driver.lastStatus?.mpos.x === 0 && driver.lastStatus.state === "Idle");
+    ws.send(JSON.stringify({ type: "jogStart", axis: "x", direction: -1, feed: 1000 }));
+    await until(() => driver.lastStatus?.state === "Run");
+    // no heartbeats -> server stops jog
+    await until(() => driver.lastStatus?.state === "Idle", 3000);
+    expect(store.recent().some((e) => e.type === "command")).toBe(true);
+  });
+});
