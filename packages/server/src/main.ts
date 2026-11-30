@@ -2,6 +2,9 @@ import { fileURLToPath } from "node:url";
 import { buildApp } from "./app.js";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "./driver.js";
 import { Store } from "./store.js";
+import { Library } from "./library.js";
+import { JobService } from "./jobs.js";
+import { analyzeGcode } from "./analyze.js";
 import { transportFor, type TransportKind } from "./transport.js";
 
 const env = process.env;
@@ -21,9 +24,13 @@ const driver = new MachineDriver({
   discoveryPort,
 });
 const store = new Store(env["DB_PATH"] ?? fileURLToPath(new URL("../../../data/events.db", import.meta.url)));
+const library = new Library(store.db, env["FILES_DIR"] ?? fileURLToPath(new URL("../../../data/files", import.meta.url)), analyzeGcode);
+const jobs = new JobService(driver, library);
 const app = await buildApp({
   driver,
   store,
+  library,
+  jobs,
   webDist: fileURLToPath(new URL("../../web/dist", import.meta.url)),
   jogHeartbeatTimeoutMs: 600,
   logger: true,

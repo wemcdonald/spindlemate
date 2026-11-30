@@ -1,0 +1,85 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type Database from "better-sqlite3";
+import type { FileStats, LibraryFile } from "@mc/protocol";
+
+export type Analyzer = (text: string) => FileStats | undefined;
+
+/** Server-side G-code library: bytes on disk, metadata + stats in SQLite. */
+export class Library {
+  constructor(
+    private db: Database.Database,
+    private dir: string,
+    private analyze: Analyzer,
+  ) {
+    mkdirSync(dir, { recursive: true });
+    db.exec(`CREATE TABLE IF NOT EXISTS files (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, md5 TEXT NOT NULL,
+      added_at INTEGER NOT NULL, stats TEXT
+    )`);
+  }
+
+  list(): LibraryFile[] {
+    const rows = this.db.prepare("SELECT * FROM files ORDER BY added_at DESC").all() as Row[];
+    return rows.map(toFile);
+  }
+
+  get(id: string): LibraryFile | undefined {
+    const r = this.db.prepare("SELECT * FROM files WHERE id = ?").get(id) as Row | undefined;
+    return r ? toFile(r) : undefined;
+  }
+
+  bytes(id: string): Uint8Array {
+    return new Uint8Array(readFileSync(join(this.dir, id)));
+  }
+
+  add(name: string, bytes: Uint8Array): LibraryFile {
+    const clean = sanitizeName(name);
+    const id = randomUUID();
+    writeFileSync(join(this.dir, id), bytes);
+    let stats: FileStats | undefined;
+    try {
+      stats = this.analyze(new TextDecoder().decode(bytes));
+    } catch {
+      stats = undefined;
+    }
+    const file: LibraryFile = {
+      id,
+      name: clean,
+      size: bytes.length,
+      md5: createHash("md5").update(bytes).digest("hex"),
+      addedAt: Date.now(),
+      stats,
+    };
+    this.db
+      .prepare("INSERT INTO files (id, name, size, md5, added_at, stats) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(file.id, file.name, file.size, file.md5, file.addedAt, stats ? JSON.stringify(stats) : null);
+    return file;
+  }
+
+  remove(id: string): void {
+    this.db.prepare("DELETE FROM files WHERE id = ?").run(id);
+    rmSync(join(this.dir, id), { force: true });
+  }
+}
+
+interface Row {
+  id: string;
+  name: string;
+  size: number;
+  md5: string;
+  added_at: number;
+  stats: string | null;
+}
+
+function toFile(r: Row): LibraryFile {
+  return { id: r.id, name: r.name, size: r.size, md5: r.md5, addedAt: r.added_at, stats: r.stats ? (JSON.parse(r.stats) as FileStats) : undefined };
+}
+
+/** Keep a safe flat filename for the SD card. */
+export function sanitizeName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "file.nc";
+  const cleaned = base.replace(/[^\w.\- ]/g, "_").trim() || "file.nc";
+  return /\.(nc|gcode|ngc|tap|cnc|txt)$/i.test(cleaned) ? cleaned : `${cleaned}.nc`;
+}

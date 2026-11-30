@@ -2,14 +2,18 @@ import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import { existsSync } from "node:fs";
 import Fastify, { type FastifyInstance } from "fastify";
-import { parseFileList, type ClientMessage, type ConsoleLine, type ServerMessage } from "@mc/protocol";
+import { escapePath, parseFileList, type ClientMessage, type ConsoleLine, type ServerMessage } from "@mc/protocol";
 import type { WebSocket } from "ws";
 import { MachineDriver } from "./driver.js";
 import type { Store } from "./store.js";
+import type { Library } from "./library.js";
+import { SD_GCODE_DIR, type JobService } from "./jobs.js";
 
 export interface AppOptions {
   driver: MachineDriver;
   store: Store;
+  library: Library;
+  jobs: JobService;
   webDist: string | undefined;
   /** Continuous jog stops if no client heartbeat for this long. */
   jogHeartbeatTimeoutMs: number;
@@ -19,9 +23,10 @@ export interface AppOptions {
 const CONSOLE_KEEP = 500;
 
 export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
-  const { driver, store } = o;
-  const app = Fastify({ logger: o.logger });
+  const { driver, store, library, jobs } = o;
+  const app = Fastify({ logger: o.logger, bodyLimit: 64 * 1024 * 1024 });
   await app.register(fastifyWebsocket);
+  app.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
 
   const clients = new Set<WebSocket>();
   const consoleBuf: ConsoleLine[] = [];
@@ -59,6 +64,29 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     }
   });
 
+  // --- jobs + library ---
+  jobs.on("job", (job) => broadcast({ type: "job", job }));
+  jobs.on("notify", (level, title, body) => {
+    store.log("server", "notify", { level, title, body });
+    broadcast({ type: "notify", level, title, body });
+  });
+  const sendLibrary = () => broadcast({ type: "library", files: library.list() });
+
+  app.post("/api/files", async (req, reply) => {
+    const name = String(req.headers["x-filename"] ?? "upload.nc");
+    const body = req.body;
+    if (!(body instanceof Buffer) || body.length === 0) return reply.code(400).send({ error: "send raw bytes as application/octet-stream" });
+    const file = library.add(decodeURIComponent(name), new Uint8Array(body));
+    store.log("ui", "file_added", { id: file.id, name: file.name, size: file.size });
+    sendLibrary();
+    return file;
+  });
+  app.get("/api/files", async () => library.list());
+  app.get<{ Params: { id: string } }>("/api/files/:id/content", async (req, reply) => {
+    if (!library.get(req.params.id)) return reply.code(404).send({ error: "not found" });
+    return reply.type("text/plain").send(Buffer.from(library.bytes(req.params.id)));
+  });
+
   // --- jog heartbeat watchdog ---
   let lastHeartbeat = 0;
   let jogOwner: WebSocket | undefined;
@@ -91,6 +119,8 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
       status: driver.lastStatus,
       diagnose: driver.lastDiagnose,
       console: consoleBuf.slice(-200),
+      library: library.list(),
+      job: jobs.state,
     };
     socket.send(JSON.stringify(hello));
     socket.on("close", () => {
@@ -157,6 +187,37 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
       case "reconnect":
         driver.reconnect();
         return;
+      case "runLibraryFile":
+        await jobs.runLibraryFile(m.id, "ui");
+        return;
+      case "runSdFile":
+        await jobs.runSdFile(m.path, "ui");
+        return;
+      case "jobPause":
+        await jobs.pause("ui");
+        return;
+      case "jobResume":
+        await jobs.resume("ui");
+        return;
+      case "jobAbort":
+        await jobs.abort("ui");
+        return;
+      case "deleteLibraryFile":
+        library.remove(m.id);
+        sendLibrary();
+        return;
+      case "deleteSdFile": {
+        if (!m.path.startsWith(`${SD_GCODE_DIR}/`)) throw new Error(`Only files under ${SD_GCODE_DIR} can be deleted`);
+        if (driver.opts.readOnly) throw new Error("Refused in read-only mode: delete");
+        await driver.command(`rm ${escapePath(m.path)}`, "ui", { expectReply: false });
+        return;
+      }
+      case "override": {
+        const pct = Math.round(m.percent);
+        if (!(pct >= 10 && pct <= 200)) throw new Error("Override must be 10-200%");
+        await driver.command(`${m.kind === "feed" ? "M220" : "M223"} S${pct}`, "ui", { expectReply: false });
+        return;
+      }
     }
   }
 

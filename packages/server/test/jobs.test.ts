@@ -1,0 +1,106 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { FakeZ1 } from "fake-z1";
+import type { JobState } from "@mc/protocol";
+import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "../src/driver.js";
+import { JobService } from "../src/jobs.js";
+import { Library, sanitizeName } from "../src/library.js";
+import { Store } from "../src/store.js";
+import { tcpTransport } from "../src/transport.js";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
+
+async function until(fn: () => boolean, ms = 8000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error("timeout");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+async function setup() {
+  const fake = new FakeZ1({ tcpPort: 0, playDurationMs: 1200 });
+  const { tcpPort } = await fake.start();
+  cleanups.push(() => fake.stop());
+  const driver = new MachineDriver({ ...DEFAULT_DRIVER_OPTIONS, host: "127.0.0.1", port: tcpPort, transport: tcpTransport, readOnly: false, discoveryPort: undefined });
+  cleanups.push(() => driver.stop());
+  driver.start();
+  await until(() => driver.connection === "connected" && driver.lastStatus !== undefined);
+  const store = new Store(":memory:");
+  const library = new Library(store.db, mkdtempSync(join(tmpdir(), "mc-lib-")), (t) => ({
+    lines: t.split("\n").length,
+    bounds: undefined,
+    estimatedSec: 0,
+    tools: [],
+    wcs: [],
+    spindleMax: 0,
+    warnings: 0,
+    errors: 0,
+  }));
+  const jobs = new JobService(driver, library, 1500);
+  const phases: JobState["phase"][] = [];
+  jobs.on("job", (j) => {
+    if (phases[phases.length - 1] !== j.phase) phases.push(j.phase);
+  });
+  const notes: string[] = [];
+  jobs.on("notify", (_l, title) => notes.push(title));
+  return { fake, driver, library, jobs, phases, notes };
+}
+
+const GCODE = new TextEncoder().encode(Array.from({ length: 200 }, (_, i) => `G1 X${-i * 0.1} F500`).join("\n"));
+
+describe("JobService vs fake-z1", () => {
+  it("uploads and runs a library file to completion", async () => {
+    const { driver, library, jobs, phases, notes, fake } = await setup();
+    await driver.home("ui");
+    await until(() => fake.homed && driver.lastStatus?.state === "Idle");
+    const f = library.add("my part.nc", GCODE);
+    expect(f.stats?.lines).toBe(200);
+    await jobs.runLibraryFile(f.id, "ui");
+    await until(() => jobs.state.phase === "done");
+    expect(phases).toEqual(["uploading", "starting", "running", "done"]);
+    expect(notes).toContain("Job finished");
+    expect(fake.readFile("/sd/gcodes/my part.nc")).toBeDefined();
+  });
+
+  it("fails clearly when play is ignored (not homed)", async () => {
+    const { library, jobs } = await setup();
+    const f = library.add("a.nc", GCODE);
+    await jobs.runLibraryFile(f.id, "ui");
+    await until(() => jobs.state.phase === "failed");
+    expect(jobs.state.message).toMatch(/homed/);
+  });
+
+  it("pause, resume, abort", async () => {
+    const { driver, library, jobs, fake } = await setup();
+    await driver.home("ui");
+    await until(() => fake.homed && driver.lastStatus?.state === "Idle");
+    const f = library.add("b.nc", GCODE);
+    await jobs.runLibraryFile(f.id, "ui");
+    await until(() => jobs.state.phase === "running");
+    await jobs.pause("ui");
+    await until(() => jobs.state.phase === "paused");
+    await jobs.resume("ui");
+    await until(() => jobs.state.phase === "running");
+    await jobs.abort("ui");
+    expect(jobs.state.phase).toBe("aborted");
+  });
+
+  it("refuses to start when a job is active or machine not idle", async () => {
+    const { fake, driver, library, jobs } = await setup();
+    fake.setState("Tool");
+    await until(() => driver.lastStatus?.state === "Tool");
+    const f = library.add("c.nc", GCODE);
+    await expect(jobs.runLibraryFile(f.id, "ui")).rejects.toThrow(/Idle/);
+  });
+
+  it("sanitizes names", () => {
+    expect(sanitizeName("../../etc/passwd")).toBe("passwd.nc");
+    expect(sanitizeName("part (v2).nc")).toBe("part _v2_.nc");
+  });
+});

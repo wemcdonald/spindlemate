@@ -1,0 +1,145 @@
+import { EventEmitter } from "node:events";
+import type { JobState, MachineStatus } from "@mc/protocol";
+import type { CommandSource, MachineDriver } from "./driver.js";
+import type { Library } from "./library.js";
+
+export const SD_GCODE_DIR = "/sd/gcodes";
+
+const IDLE: JobState = { phase: "idle", path: undefined, libraryId: undefined, upload: undefined, message: undefined, startedAt: undefined, endedAt: undefined };
+
+export interface JobEvents {
+  job: [JobState];
+  notify: ["info" | "success" | "warning" | "error", string, string | undefined];
+}
+
+/**
+ * Job lifecycle on top of the driver: upload (md5-skip) -> play -> watch status.
+ * Firmware silently ignores `play` when not homed, so we confirm the start by
+ * watching for Run/progress within startTimeoutMs.
+ */
+export class JobService extends EventEmitter<JobEvents> {
+  private s: JobState = IDLE;
+  private startTimer: NodeJS.Timeout | undefined;
+
+  constructor(
+    private driver: MachineDriver,
+    private library: Library,
+    private startTimeoutMs = 4000,
+  ) {
+    super();
+    driver.on("status", (st) => this.onStatus(st));
+  }
+
+  get state(): JobState {
+    return this.s;
+  }
+
+  private set(patch: Partial<JobState>): void {
+    this.s = { ...this.s, ...patch };
+    this.emit("job", this.s);
+  }
+
+  private busy(): boolean {
+    return ["uploading", "starting", "running", "paused", "toolchange"].includes(this.s.phase);
+  }
+
+  private assertCanStart(): void {
+    if (this.busy()) throw new Error("A job is already active");
+    const st = this.driver.lastStatus?.state;
+    if (st !== "Idle") throw new Error(`Machine must be Idle to start a job (is ${st ?? "unknown"})`);
+  }
+
+  async runLibraryFile(id: string, source: CommandSource): Promise<void> {
+    this.assertCanStart();
+    const file = this.library.get(id);
+    if (!file) throw new Error("File not found");
+    const path = `${SD_GCODE_DIR}/${file.name}`;
+    this.s = { ...IDLE, phase: "uploading", path, libraryId: id, upload: { sent: 0, total: file.size } };
+    this.emit("job", this.s);
+    try {
+      const { skipped } = await this.driver.upload(path, this.library.bytes(id), (sent, total) => this.set({ upload: { sent, total } }));
+      if (skipped) this.set({ message: "Machine already has this file (MD5 match)" });
+    } catch (e) {
+      this.fail(`Upload failed: ${(e as Error).message}`);
+      throw e;
+    }
+    await this.start(path, source);
+  }
+
+  async runSdFile(path: string, source: CommandSource): Promise<void> {
+    this.assertCanStart();
+    this.s = { ...IDLE, path };
+    await this.start(path, source);
+  }
+
+  private async start(path: string, source: CommandSource): Promise<void> {
+    this.set({ phase: "starting", upload: undefined });
+    await this.driver.play(path, source);
+    clearTimeout(this.startTimer);
+    this.startTimer = setTimeout(() => {
+      if (this.s.phase === "starting") this.fail("Machine did not start the job. Is it homed? (firmware ignores play when not homed)");
+    }, this.startTimeoutMs);
+  }
+
+  async pause(source: CommandSource): Promise<void> {
+    await this.driver.pauseJob(source);
+  }
+  async resume(source: CommandSource): Promise<void> {
+    await this.driver.resumeJob(source);
+  }
+  async abort(source: CommandSource): Promise<void> {
+    await this.driver.abortJob(source);
+    if (this.busy()) {
+      clearTimeout(this.startTimer);
+      this.set({ phase: "aborted", endedAt: Date.now(), message: "Aborted" });
+      this.emit("notify", "warning", "Job aborted", this.s.path);
+    }
+  }
+
+  private fail(message: string): void {
+    clearTimeout(this.startTimer);
+    this.set({ phase: "failed", message, endedAt: Date.now() });
+    this.emit("notify", "error", "Job failed", message);
+  }
+
+  private onStatus(st: MachineStatus): void {
+    const p = this.s.phase;
+    // Adopt a job started elsewhere (e.g. Makera Studio) so progress still shows.
+    if (p === "idle" || p === "done" || p === "failed" || p === "aborted") {
+      if (st.progress && (st.state === "Run" || st.state === "Hold" || st.state === "Pause" || st.state === "Tool")) {
+        this.s = { ...IDLE, phase: phaseFor(st.state), startedAt: Date.now() - st.progress.elapsedSec * 1000, message: "Job started outside this server" };
+        this.emit("job", this.s);
+      }
+      return;
+    }
+    if (p === "starting" && (st.state === "Run" || st.progress)) {
+      clearTimeout(this.startTimer);
+      this.set({ phase: "running", startedAt: Date.now(), message: undefined });
+      return;
+    }
+    if (p === "running" || p === "paused" || p === "toolchange") {
+      if (st.state === "Alarm") {
+        this.fail(`Alarm during job (code ${st.haltReason ?? "?"})`);
+        return;
+      }
+      if (st.state === "Idle" && !st.progress) {
+        this.set({ phase: "done", endedAt: Date.now() });
+        this.emit("notify", "success", "Job finished", this.s.path);
+        return;
+      }
+      const next = phaseFor(st.state);
+      if (next !== p) {
+        this.set({ phase: next });
+        if (next === "toolchange") this.emit("notify", "warning", "Tool change needed", `Tool ${st.tool?.extra[0] ?? st.tool?.number ?? "?"}`);
+      }
+    }
+  }
+}
+
+function phaseFor(state: MachineStatus["state"]): JobState["phase"] {
+  if (state === "Tool") return "toolchange";
+  if (state === "Hold" || state === "Pause") return "paused";
+  return "running";
+}
+
+export { IDLE as IDLE_JOB };

@@ -12,7 +12,7 @@ export interface EventRow {
 
 /** Append-only event log (groundwork for copilot context, audit, V2 routines). */
 export class Store {
-  private db: Database.Database;
+  readonly db: Database.Database;
   private insert: Database.Statement;
 
   constructor(path: string) {

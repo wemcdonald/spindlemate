@@ -5,6 +5,11 @@ import type { ServerMessage } from "@mc/protocol";
 import { buildApp } from "../src/app.js";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError } from "../src/driver.js";
 import { Store } from "../src/store.js";
+import { Library } from "../src/library.js";
+import { JobService } from "../src/jobs.js";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { tcpTransport } from "../src/transport.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -110,7 +115,9 @@ describe("WebSocket gateway", () => {
   it("hello, command round-trip, and jog heartbeat stop", async () => {
     const { driver } = await setup();
     const store = new Store(":memory:");
-    const app = await buildApp({ driver, store, webDist: undefined, jogHeartbeatTimeoutMs: 400, logger: false });
+    const library = new Library(store.db, mkdtempSync(join(tmpdir(), "mc-lib-")), () => undefined);
+    const jobs = new JobService(driver, library);
+    const app = await buildApp({ driver, store, library, jobs, webDist: undefined, jogHeartbeatTimeoutMs: 400, logger: false });
     await app.listen({ host: "127.0.0.1", port: 0 });
     cleanups.push(() => app.close());
     const addr = app.server.address();

@@ -23,6 +23,41 @@ export interface ConsoleLine {
 
 export type JogAxis = "x" | "y" | "z" | "a";
 
+/** Summary computed from the G-code interpreter (absent if analysis failed). */
+export interface FileStats {
+  lines: number;
+  /** work-coordinate bounds, mm */
+  bounds: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } } | undefined;
+  estimatedSec: number;
+  tools: number[];
+  wcs: string[];
+  spindleMax: number;
+  warnings: number;
+  errors: number;
+}
+
+export interface LibraryFile {
+  id: string;
+  name: string;
+  size: number;
+  md5: string;
+  addedAt: number;
+  stats: FileStats | undefined;
+}
+
+export type JobPhase = "idle" | "uploading" | "starting" | "running" | "paused" | "toolchange" | "done" | "failed" | "aborted";
+
+export interface JobState {
+  phase: JobPhase;
+  /** SD path of the job */
+  path: string | undefined;
+  libraryId: string | undefined;
+  upload: { sent: number; total: number } | undefined;
+  message: string | undefined;
+  startedAt: number | undefined;
+  endedAt: number | undefined;
+}
+
 /** server -> browser */
 export type ServerMessage =
   | {
@@ -33,12 +68,17 @@ export type ServerMessage =
       status: MachineStatus | undefined;
       diagnose: Diagnose | undefined;
       console: ConsoleLine[];
+      library: LibraryFile[];
+      job: JobState;
     }
   | { type: "status"; status: MachineStatus }
   | { type: "diagnose"; diagnose: Diagnose }
   | { type: "connection"; connection: ConnectionState; identity: MachineIdentity | undefined; discovered: DiscoveryInfo | undefined }
   | { type: "console"; line: ConsoleLine }
   | { type: "files"; dir: string; entries: FileEntry[] }
+  | { type: "library"; files: LibraryFile[] }
+  | { type: "job"; job: JobState }
+  | { type: "notify"; level: "info" | "success" | "warning" | "error"; title: string; body: string | undefined }
   | { type: "error"; message: string };
 
 /** browser -> server */
@@ -54,4 +94,12 @@ export type ClientMessage =
   | { type: "listFiles"; dir: string }
   | { type: "diagnose" }
   | { type: "release" }
-  | { type: "reconnect" };
+  | { type: "reconnect" }
+  | { type: "runLibraryFile"; id: string }
+  | { type: "runSdFile"; path: string }
+  | { type: "jobPause" }
+  | { type: "jobResume" }
+  | { type: "jobAbort" }
+  | { type: "deleteLibraryFile"; id: string }
+  | { type: "deleteSdFile"; path: string }
+  | { type: "override"; kind: "feed" | "spindle"; percent: number };
