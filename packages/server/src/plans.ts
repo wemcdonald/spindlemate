@@ -274,6 +274,25 @@ export class PlanService extends EventEmitter<PlanEvents> {
     }
   }
 
+  /**
+   * Will said no at a confirm prompt (machine is idle between steps): end the plan without
+   * touching the machine. Anything else falls through to stop().
+   */
+  async cancel(id: string, by: PlanSource = "ui"): Promise<void> {
+    const plan = this.must(id);
+    if (plan.status === "paused" && plan.pause?.kind === "confirm" && this.running === plan.id) {
+      this.deps.store.log(by, "plan.cancelled", { id, step: plan.pause.step });
+      this.finish(plan, "aborted", `Cancelled at step ${plan.pause.step + 1}`);
+      this.wake?.();
+      return;
+    }
+    if (plan.status === "proposed") {
+      this.decline(id, by);
+      return;
+    }
+    await this.stop(by);
+  }
+
   /** Resolves when the plan reaches a final status or pauses (for MCP await). */
   waitForChange(id: string, timeoutMs: number): Promise<Plan> {
     const plan = this.must(id);

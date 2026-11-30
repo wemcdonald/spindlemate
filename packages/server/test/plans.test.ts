@@ -251,3 +251,16 @@ describe("PlanService", () => {
     expect(svc2.list(5).length).toBe(1);
   });
 });
+
+describe("PlanService.cancel", () => {
+  it("cancelling at a confirm prompt ends the plan without hold/reset", async () => {
+    const { svc, driver } = setup();
+    const p = await svc.submit(zProbe, "copilot");
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    await svc.cancel(p.id);
+    expect(p.status).toBe("aborted");
+    expect(driver.realtimes).toEqual([]);
+    expect(svc.active).toBeUndefined();
+  });
+});

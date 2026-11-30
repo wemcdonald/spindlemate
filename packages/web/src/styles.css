@@ -98,3 +98,26 @@ button.small { min-height: 28px; padding: 2px 8px; font-size: 12px; }
 .preview .panel-head .seg { margin: 0; }
 .legend { padding-top: 8px; } .legend span { margin-right: 12px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+/* plan card */
+.plancard { border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--panel2); }
+.pc-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pc-head strong { flex: 1; }
+.plan-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.plan-step { border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+.plan-step.cur { border-color: var(--accent); }
+.ps-head { display: flex; gap: 8px; align-items: center; padding: 6px 8px; cursor: pointer; }
+.ps-desc { flex: 1; min-width: 0; }
+.ps-icon { width: 1.2em; text-align: center; }
+.st-done .ps-icon { color: var(--ok); } .st-failed .ps-icon { color: var(--bad); } .st-running .ps-icon { color: var(--accent); }
+.ps-body { padding: 0 8px 8px; }
+.gcode { margin: 0; padding: 6px 8px; background: var(--bg); border-radius: 4px; font: 12px ui-monospace, monospace; white-space: pre-wrap; overflow-x: auto; }
+.gcode.out { color: var(--dim); margin-top: 4px; }
+.reasons { margin: 4px 0; padding-left: 18px; }
+.v-auto { background: transparent; color: var(--dim); }
+.v-confirm { background: var(--warn); color: #2b1a00; border-color: var(--warn); }
+.v-blocked { background: var(--bad); border-color: var(--bad); }
+.confirmq { background: var(--warn); color: #2b1a00; font-weight: 700; font-size: 16px; padding: 10px; border-radius: 8px; }
+.confirmq button { color: var(--text); }
+.warnq { background: var(--bad); color: #fff; }
+button.danger { border-color: var(--bad); }
+.results { background: var(--bg); padding: 6px 8px; border-radius: 4px; }
