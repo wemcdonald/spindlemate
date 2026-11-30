@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
+    "passwd": "tsx src/passwd.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
@@ -14,12 +15,12 @@
     "@fastify/websocket": "^11.0.1",
     "@fastify/static": "^8.0.3",
     "better-sqlite3": "^11.7.0",
-    "@mc/gcode": "workspace:*"
+    "@mc/gcode": "workspace:*",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
     "@types/ws": "^8.5.13",
-    "ws": "^8.18.0",
     "fake-z1": "workspace:*"
   }
 }

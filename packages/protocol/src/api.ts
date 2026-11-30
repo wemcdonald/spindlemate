@@ -2,6 +2,7 @@
  * Browser <-> server WebSocket contract (`/ws`). JSON messages.
  */
 import type { Diagnose, DiscoveryInfo, FileEntry, MachineStatus } from "./status.js";
+import type { ApprovalMode, SafetyConfig } from "./plan.js";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "stale" | "busy" | "released";
 
@@ -79,7 +80,8 @@ export type ServerMessage =
   | { type: "library"; files: LibraryFile[] }
   | { type: "job"; job: JobState }
   | { type: "notify"; level: "info" | "success" | "warning" | "error"; title: string; body: string | undefined }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | { type: "settings"; settings: PublicSettings };
 
 /** browser -> server */
 export type ClientMessage =
@@ -103,3 +105,54 @@ export type ClientMessage =
   | { type: "deleteLibraryFile"; id: string }
   | { type: "deleteSdFile"; path: string }
   | { type: "override"; kind: "feed" | "spindle"; percent: number };
+
+// --- settings, auth, events (REST under /api) ---
+
+export type AiProvider = "anthropic" | "openai";
+
+export interface AiSettings {
+  provider: AiProvider;
+  model: string;
+  baseUrl: string | undefined;
+  apiKey: string | undefined;
+}
+
+export interface CameraSettings {
+  source: "z1";
+  resolution: string | undefined;
+}
+
+/** Settings as sent to the browser: secrets and hashes are replaced by booleans. */
+export interface PublicSettings {
+  safety: SafetyConfig;
+  approvalMode: ApprovalMode;
+  ai: { provider: AiProvider; model: string; baseUrl: string | undefined; hasApiKey: boolean };
+  auth: { hasPassword: boolean };
+  mcpTokens: { id: string; name: string; createdAt: number }[];
+  camera: CameraSettings;
+}
+
+/** Body for `PUT /api/settings/ai`. `apiKey`: omit to keep the stored key, "" to clear it. */
+export interface AiSettingsInput {
+  provider: AiProvider;
+  model: string;
+  baseUrl: string | undefined;
+  apiKey?: string | undefined;
+}
+
+/** `GET /api/session` */
+export interface SessionInfo {
+  /** A password is set, so the API requires a login. */
+  authRequired: boolean;
+  loggedIn: boolean;
+}
+
+/** `GET /api/events` */
+export interface EventsPage {
+  events: { id: number; ts: number; source: string; type: string; payload: unknown }[];
+  /** Pass as `before` to fetch the next (older) page; undefined when there are no more. */
+  nextBefore: number | undefined;
+  /** Distinct values, for the filter dropdowns. */
+  types: string[];
+  sources: string[];
+}

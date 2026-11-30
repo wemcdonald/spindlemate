@@ -26,6 +26,13 @@ importers:
       '@mc/protocol':
         specifier: workspace:*
         version: link:../protocol
+      ws:
+        specifier: ^8.18.0
+        version: 8.23.1
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.5.13
+        version: 8.18.2
 
   packages/gcode: {}
 
@@ -51,6 +58,9 @@ importers:
       fastify:
         specifier: ^5.2.0
         version: 5.12.8
+      ws:
+        specifier: ^8.18.0
+        version: 8.23.1
     devDependencies:
       '@types/better-sqlite3':
         specifier: ^7.6.12
@@ -61,9 +71,6 @@ importers:
       fake-z1:
         specifier: workspace:*
         version: link:../fake-z1
-      ws:
-        specifier: ^8.18.0
-        version: 8.23.1
 
   packages/web:
     dependencies:

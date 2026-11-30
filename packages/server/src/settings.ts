@@ -1,0 +1,212 @@
+import type Database from "better-sqlite3";
+import {
+  DEFAULT_SAFETY_CONFIG,
+  type AiProvider,
+  type AiSettings,
+  type ApprovalMode,
+  type CameraSettings,
+  type ConfirmCategory,
+  type PublicSettings,
+  type SafetyConfig,
+} from "@mc/protocol";
+
+export interface AuthSettings {
+  /** `scrypt$<salt hex>$<hash hex>`; undefined = no password, auth disabled. */
+  passwordHash: string | undefined;
+}
+
+export interface McpToken {
+  id: string;
+  name: string;
+  /** sha256 hex of the token */
+  hash: string;
+  createdAt: number;
+}
+
+export interface SettingsMap {
+  safety: SafetyConfig;
+  approvalMode: ApprovalMode;
+  ai: AiSettings;
+  auth: AuthSettings;
+  mcpTokens: McpToken[];
+  camera: CameraSettings;
+}
+export type SettingKey = keyof SettingsMap;
+
+/** Keys writable through `PUT /api/settings/:key`. `auth` and `mcpTokens` have their own endpoints. */
+export const WRITABLE_KEYS = ["safety", "approvalMode", "ai", "camera"] as const;
+export type WritableKey = (typeof WRITABLE_KEYS)[number];
+
+export const DEFAULT_AI: AiSettings = { provider: "anthropic", model: "claude-sonnet-5-5", baseUrl: undefined, apiKey: undefined };
+
+const DEFAULTS: { [K in SettingKey]: () => SettingsMap[K] } = {
+  safety: () => structuredClone(DEFAULT_SAFETY_CONFIG),
+  approvalMode: () => "plan_with_checkpoints",
+  ai: () => ({ ...DEFAULT_AI }),
+  auth: () => ({ passwordHash: undefined }),
+  mcpTokens: () => [],
+  camera: () => ({ source: "z1", resolution: undefined }),
+};
+
+export class ValidationError extends Error {}
+
+const CONFIRM_CATEGORIES: readonly ConfirmCategory[] = [
+  "z_down",
+  "xy_below_clearance",
+  "probe",
+  "spindle",
+  "laser",
+  "offset_write",
+  "job_start",
+  "homing",
+  "tool_change",
+  "raw",
+  "unknown",
+];
+const APPROVAL_MODES: readonly ApprovalMode[] = ["per_step", "plan_with_checkpoints", "plan_and_chain"];
+const PROVIDERS: readonly AiProvider[] = ["anthropic", "openai"];
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function num(v: unknown, name: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new ValidationError(`${name} must be a finite number`);
+  return v;
+}
+function vec(v: unknown, name: string): { x: number; y: number; z: number } {
+  if (!isObj(v)) throw new ValidationError(`${name} must be an object {x,y,z}`);
+  return { x: num(v["x"], `${name}.x`), y: num(v["y"], `${name}.y`), z: num(v["z"], `${name}.z`) };
+}
+function optStr(v: unknown, name: string): string | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (typeof v !== "string") throw new ValidationError(`${name} must be a string`);
+  return v.trim() || undefined;
+}
+
+export function validateSafety(v: unknown): SafetyConfig {
+  if (!isObj(v)) throw new ValidationError("safety must be an object");
+  const clearanceTolerance = num(v["clearanceTolerance"], "clearanceTolerance");
+  const positionTolerance = num(v["positionTolerance"], "positionTolerance");
+  if (clearanceTolerance < 0) throw new ValidationError("clearanceTolerance must be >= 0");
+  if (positionTolerance <= 0) throw new ValidationError("positionTolerance must be > 0");
+  const travel = v["travel"];
+  if (!isObj(travel)) throw new ValidationError("travel must be an object {min,max}");
+  const min = vec(travel["min"], "travel.min");
+  const max = vec(travel["max"], "travel.max");
+  for (const a of ["x", "y", "z"] as const) {
+    if (min[a] > max[a]) throw new ValidationError(`travel.min.${a} must be <= travel.max.${a}`);
+  }
+  const confirmIn = v["confirm"];
+  if (!isObj(confirmIn)) throw new ValidationError("confirm must be an object");
+  const confirm: Partial<Record<ConfirmCategory, boolean>> = {};
+  for (const [k, val] of Object.entries(confirmIn)) {
+    if (!(CONFIRM_CATEGORIES as readonly string[]).includes(k)) throw new ValidationError(`confirm.${k} is not a toggleable category`);
+    if (typeof val !== "boolean") throw new ValidationError(`confirm.${k} must be a boolean`);
+    confirm[k as ConfirmCategory] = val;
+  }
+  const dl = v["denylist"];
+  if (!Array.isArray(dl) || dl.some((x) => typeof x !== "string")) throw new ValidationError("denylist must be an array of strings");
+  const denylist = [...new Set((dl as string[]).map((x) => x.trim()).filter(Boolean))];
+  const clearanceZ = num(v["clearanceZ"], "clearanceZ");
+  if (clearanceZ < min.z || clearanceZ > max.z) throw new ValidationError("clearanceZ must be within the Z travel");
+  return { clearanceZ, clearanceTolerance, travel: { min, max }, confirm, denylist, positionTolerance };
+}
+
+export function validateApprovalMode(v: unknown): ApprovalMode {
+  if (typeof v !== "string" || !(APPROVAL_MODES as readonly string[]).includes(v)) {
+    throw new ValidationError(`approvalMode must be one of ${APPROVAL_MODES.join(", ")}`);
+  }
+  return v as ApprovalMode;
+}
+
+export function validateCamera(v: unknown): CameraSettings {
+  if (!isObj(v)) throw new ValidationError("camera must be an object");
+  if (v["source"] !== "z1") throw new ValidationError('camera.source must be "z1"');
+  const resolution = optStr(v["resolution"], "resolution");
+  if (resolution !== undefined && !/^\d{2,5}x\d{2,5}$/.test(resolution)) throw new ValidationError("resolution must look like 640x480");
+  return { source: "z1", resolution };
+}
+
+/** Validates an `ai` input; `current` supplies the stored key when the input omits `apiKey`. */
+export function validateAi(v: unknown, current: AiSettings): AiSettings {
+  if (!isObj(v)) throw new ValidationError("ai must be an object");
+  const provider = v["provider"];
+  if (typeof provider !== "string" || !(PROVIDERS as readonly string[]).includes(provider)) {
+    throw new ValidationError(`provider must be one of ${PROVIDERS.join(", ")}`);
+  }
+  const model = optStr(v["model"], "model");
+  if (model === undefined) throw new ValidationError("model is required");
+  const baseUrl = optStr(v["baseUrl"], "baseUrl");
+  if (baseUrl !== undefined) {
+    try {
+      const u = new URL(baseUrl);
+      if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("protocol");
+    } catch {
+      throw new ValidationError("baseUrl must be an http(s) URL");
+    }
+  }
+  let apiKey = current.apiKey;
+  if (v["apiKey"] !== undefined) {
+    if (typeof v["apiKey"] !== "string") throw new ValidationError("apiKey must be a string");
+    apiKey = v["apiKey"].trim() || undefined; // "" clears
+  }
+  return { provider: provider as AiProvider, model, baseUrl, apiKey };
+}
+
+/** Typed key/value settings (JSON values) on the Store's SQLite db. */
+export class Settings {
+  constructor(private readonly db: Database.Database) {
+    db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  }
+
+  get<K extends SettingKey>(key: K): SettingsMap[K] {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
+    const def = DEFAULTS[key]();
+    if (!row) return def;
+    try {
+      const parsed = JSON.parse(row.value) as unknown;
+      // Merge objects over defaults so fields added later get defaults. Arrays are taken as stored.
+      if (isObj(def) && isObj(parsed)) return { ...(def as object), ...parsed } as unknown as SettingsMap[K];
+      return parsed as SettingsMap[K];
+    } catch {
+      return def;
+    }
+  }
+
+  set<K extends SettingKey>(key: K, value: SettingsMap[K]): void {
+    this.db
+      .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(key, JSON.stringify(value));
+  }
+
+  /** Validate and store a browser-supplied value. Throws ValidationError. */
+  put(key: WritableKey, body: unknown): void {
+    switch (key) {
+      case "safety":
+        this.set("safety", validateSafety(body));
+        return;
+      case "approvalMode":
+        this.set("approvalMode", validateApprovalMode(isObj(body) ? body["value"] : body));
+        return;
+      case "ai":
+        this.set("ai", validateAi(body, this.get("ai")));
+        return;
+      case "camera":
+        this.set("camera", validateCamera(body));
+        return;
+    }
+  }
+
+  /** Browser-safe view: no API key, no hashes. */
+  publicView(): PublicSettings {
+    const ai = this.get("ai");
+    return {
+      safety: this.get("safety"),
+      approvalMode: this.get("approvalMode"),
+      ai: { provider: ai.provider, model: ai.model, baseUrl: ai.baseUrl, hasApiKey: ai.apiKey !== undefined },
+      auth: { hasPassword: this.get("auth").passwordHash !== undefined },
+      mcpTokens: this.get("mcpTokens").map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt })),
+      camera: this.get("camera"),
+    };
+  }
+}

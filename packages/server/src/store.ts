@@ -44,6 +44,31 @@ export class Store {
     return rows.map((r) => ({ ...r, payload: JSON.parse(r.payload) as unknown }));
   }
 
+  /** Newest-first page of events, optionally before an id and filtered by type/source. */
+  page(o: { before: number | undefined; limit: number; type: string | undefined; source: string | undefined }): EventRow[] {
+    const where: string[] = [];
+    const args: (string | number)[] = [];
+    if (o.before !== undefined) {
+      where.push("id < ?");
+      args.push(o.before);
+    }
+    if (o.type !== undefined) {
+      where.push("type = ?");
+      args.push(o.type);
+    }
+    if (o.source !== undefined) {
+      where.push("source = ?");
+      args.push(o.source);
+    }
+    const sql = `SELECT * FROM events ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`;
+    const rows = this.db.prepare(sql).all(...args, o.limit) as { id: number; ts: number; source: string; type: string; payload: string }[];
+    return rows.map((r) => ({ ...r, payload: JSON.parse(r.payload) as unknown }));
+  }
+
+  distinct(column: "type" | "source"): string[] {
+    return (this.db.prepare(`SELECT DISTINCT ${column} AS v FROM events ORDER BY v`).all() as { v: string }[]).map((r) => r.v);
+  }
+
   close(): void {
     this.db.close();
   }
