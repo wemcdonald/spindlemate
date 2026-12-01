@@ -264,3 +264,8 @@
 .app.is-phone .splitbody {
   grid-template-columns: 1fr;
 }
+
+/* Let scrolled content clear the floating STOP so it never permanently covers a control. */
+.app.is-phone .phone-main .body:not(.bed-body) {
+  padding-bottom: 96px;
+}
