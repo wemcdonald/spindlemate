@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup E · Run in progress</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+:root{--mono:"JetBrains Mono",ui-monospace,monospace;--sans:"IBM Plex Sans",system-ui,sans-serif}
+[data-theme=dark]{--bg:#0b0c0e;--s1:#121417;--s2:#181b1f;--s3:#20242a;--line:#262b32;--line2:#333944;--text:#ece9e2;--dim:#8d929b;--faint:#5c626c;--accent:#ff7a1a;--accent-ink:#1a0d00;--ok:#3ecf8e;--ok-soft:#3ecf8e1a;--run:#38bdf8;--run-soft:#38bdf81f;--warn:#f5a524;--warn-soft:#f5a52418;--warn-line:#5a4313;--bad:#ff4d4f}
+[data-theme=light]{--bg:#efede8;--s1:#f8f7f4;--s2:#fffffe;--s3:#eae7e1;--line:#dedad2;--line2:#cdc8bd;--text:#1c1b18;--dim:#5e5a53;--faint:#948f86;--accent:#d9560f;--accent-ink:#fff;--ok:#1f8f5a;--ok-soft:#1f8f5a18;--run:#0b7fb5;--run-soft:#0b7fb51a;--warn:#b26b00;--warn-soft:#f3a5241f;--warn-line:#e6c58a;--bad:#d1342f}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:var(--s2);border:1px solid var(--line2);border-radius:6px;padding:6px 11px;cursor:pointer}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.lbl{font:600 10.5px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+.mono{font-family:var(--mono)}.sp{flex:1}
+.top{height:52px;display:flex;align-items:center;gap:12px;padding-right:12px;background:var(--s1);border-bottom:1px solid var(--line)}
+.stateband{align-self:stretch;display:flex;flex-direction:column;justify-content:center;padding:0 16px;min-width:150px;background:var(--ok);color:#03200f}
+.stateband b{font:700 14px var(--mono);letter-spacing:.1em}.stateband small{font-size:11px;font-weight:600;opacity:.75}
+.pill{display:inline-flex;align-items:center;gap:6px;font:600 10.5px var(--sans);letter-spacing:.08em;text-transform:uppercase;padding:4px 9px;border-radius:999px;border:1px solid var(--line2);color:var(--dim)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.stop{background:var(--bad);border:0;color:#fff;font:800 13px var(--sans);letter-spacing:.2em;padding:0 20px;height:38px;border-radius:8px}
+.dro{display:flex;gap:16px;font:500 15px var(--mono)}.dro em{font-style:normal;color:var(--faint);font-size:11px;margin-right:4px}
+
+/* process bar */
+.pbar{display:grid;grid-template-columns:auto 1fr auto;gap:18px;align-items:center;padding:10px 16px;background:var(--s1);border-bottom:1px solid var(--line)}
+.runname b{display:block;font-size:14px}.runname span{font-size:12px;color:var(--dim)}
+.piece{font:700 22px var(--mono);letter-spacing:-.02em}.piece small{font-size:13px;color:var(--faint);font-weight:500}
+.ops{display:flex;gap:4px;align-items:stretch}
+.op{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--s2)}
+.op .n{font:600 10.5px var(--mono);color:var(--faint)}.op .t{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.op.done{border-color:transparent;background:var(--ok-soft)}.op.done .n{color:var(--ok)}
+.op.cur{border-color:var(--run);background:var(--run-soft);box-shadow:0 0 0 1px var(--run) inset}.op.cur .n{color:var(--run)}
+.op .kind{font:600 9.5px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-left:6px}
+.overall{display:flex;flex-direction:column;gap:5px;min-width:250px}
+.segs{display:grid;grid-template-columns:repeat(9,1fr);gap:3px}
+.segs i{height:7px;border-radius:2px;background:var(--line)}
+.segs i.d{background:var(--ok)}.segs i.c{background:linear-gradient(90deg,var(--run) 60%,var(--line) 60%)}
+.overall .meta{display:flex;justify-content:space-between;font:11.5px var(--mono);color:var(--dim)}
+.ask{display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--run-soft);border-bottom:1px solid var(--line)}
+.ask b{color:var(--run)}
+
+/* body */
+.main{display:grid;grid-template-columns:1fr 420px;height:calc(100vh - 52px - 66px - 45px)}
+.board{overflow:auto;padding:16px 18px;border-right:1px solid var(--line)}
+.h2{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}.h2 h3{margin:0;font-size:15px}
+table.grid{width:100%;border-collapse:separate;border-spacing:3px;font-size:12.5px}
+.grid th{font:600 10.5px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);text-align:left;padding:4px 6px;font-weight:600}
+.grid td{background:var(--s2);border-radius:6px;padding:7px 8px;vertical-align:top;border:1px solid transparent}
+.grid td.pn{background:transparent;font:700 13px var(--mono);color:var(--dim);width:46px}
+.grid td.d{background:var(--ok-soft)}.grid td.c{border-color:var(--run);background:var(--run-soft)}.grid td.w{background:var(--warn-soft);border-color:var(--warn-line)}
+.grid td .v{font:12px var(--mono)}.grid td .s{color:var(--faint);font:11px var(--mono)}
+.grid tr.sel td{outline:1px solid var(--line2)}
+.trend{margin-top:18px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--s1)}
+.trend svg{width:100%;height:150px;display:block}
+.note{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--warn-soft);border:1px solid var(--warn-line);font-size:13px}
+.note b{color:var(--warn)}
+.side{overflow:auto;background:var(--s1)}
+.sec{padding:14px 16px;border-bottom:1px solid var(--line)}
+.kv{display:grid;grid-template-columns:1fr auto auto;gap:6px 12px;font-size:13px;align-items:baseline}
+.kv .k{color:var(--dim)}.kv .e{font:11.5px var(--mono);color:var(--faint);text-align:right}.kv .a{font:12.5px var(--mono);text-align:right}
+.ok{color:var(--ok)}.warn{color:var(--warn)}
+.brief{font-size:13px;color:var(--dim)}.brief b{color:var(--text)}
+.chat{display:flex;flex-direction:column;gap:8px;font-size:13px}
+.chat .u{align-self:flex-end;background:var(--s3);padding:7px 11px;border-radius:10px 10px 2px 10px}
+.chat .a{color:var(--text)}
+.input{display:flex;gap:8px;margin-top:8px}.input div{flex:1;border:1px solid var(--line2);border-radius:8px;padding:7px 10px;color:var(--faint);background:var(--s2)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="stateband"><b>RUN</b><small>probing</small></div>
+  <div><b style="font-size:13.5px">Makera_Z1_012189</b></div>
+  <span class="pill"><span class="dot"></span>Live · 0.2 s</span>
+  <div class="dro"><span><em>X</em>-12.402</span><span><em>Y</em>0.000</span><span><em>Z</em>16.271</span><span><em>A</em>90.000</span></div>
+  <div class="sp"></div>
+  <button style="background:transparent">☾</button>
+  <button class="stop">STOP</button>
+</header>
+
+<div class="pbar">
+  <div class="runname"><b>Menorah insert × 9</b><span>Part menorah-insert · Process v3 · started 09:12</span></div>
+  <div style="display:flex;gap:16px;align-items:center;min-width:0">
+    <div class="piece">#4<small>/9</small></div>
+    <div class="ops" style="flex:1;min-width:0">
+      <div class="op done"><div class="n">OP 10 ✓<span class="kind">cut</span></div><div class="t">Setup 1 · dish + hole</div></div>
+      <div class="op done"><div class="n">OP 20 ✓<span class="kind">manual</span></div><div class="t">Move bar to rotary</div></div>
+      <div class="op cur"><div class="n">OP 30 ●<span class="kind">probe</span></div><div class="t">Probe axis + X0 (setup 2)</div></div>
+      <div class="op"><div class="n">OP 40<span class="kind">cut</span></div><div class="t">Setup 2 · rough</div></div>
+      <div class="op"><div class="n">OP 50<span class="kind">measure</span></div><div class="t">Stem Ø, adjust</div></div>
+      <div class="op"><div class="n">OP 60<span class="kind">cut</span></div><div class="t">Setup 2 · finish</div></div>
+    </div>
+  </div>
+  <div class="overall">
+    <div class="segs"><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="meta"><span>3 done · 41%</span><span>~5 h 50 m left · 1:02/piece</span></div>
+  </div>
+</div>
+<div class="ask">
+  <b>Op 30 running:</b> touch 3 of 8 · runout so far 0.04 mm (gate ≤ 0.05)
+  <div class="sp"></div>
+  <span class="lbl" style="color:var(--dim)">next: Op 40 rough · needs T2 · G55</span>
+  <button>Pause run</button>
+</div>
+
+<div class="main">
+  <section class="board">
+    <div class="h2"><h3>Run board</h3><span class="lbl">pieces × ops</span><div class="sp"></div><span class="lbl">piece-major</span></div>
+    <table class="grid">
+      <tr><th></th><th>Op 10 · dish+hole</th><th>Op 20 · move</th><th>Op 30 · probe</th><th>Op 40 · rough</th><th>Op 50 · measure</th><th>Op 60 · finish</th></tr>
+      <tr><td class="pn">#1</td><td class="d"><div class="v">14:02</div><div class="s">T1 TLO 10.569</div></td><td class="d"><div class="s">0:48</div></td><td class="d"><div class="v">e 0.18</div><div class="s">3 taps</div></td><td class="d"><div class="v">21:40</div></td><td class="d"><div class="v">Ø20.67</div><div class="s">+0.07</div></td><td class="w"><div class="v">Ø19.87</div><div class="s">−0.13 ⚠</div></td></tr>
+      <tr><td class="pn">#2</td><td class="d"><div class="v">13:58</div></td><td class="d"><div class="s">0:41</div></td><td class="d"><div class="v">e 0.04</div><div class="s">1 tap</div></td><td class="d"><div class="v">21:35</div></td><td class="d"><div class="v">Ø20.63</div><div class="s">+0.03</div></td><td class="d"><div class="v">Ø20.01</div><div class="s">bias −0.065 applied</div></td></tr>
+      <tr><td class="pn">#3</td><td class="d"><div class="v">14:05</div></td><td class="d"><div class="s">0:52</div></td><td class="d"><div class="v">e 0.03</div><div class="s">0 taps</div></td><td class="d"><div class="v">21:38</div></td><td class="d"><div class="v">Ø20.61</div><div class="s">+0.01</div></td><td class="d"><div class="v">Ø19.99</div></td></tr>
+      <tr class="sel"><td class="pn">#4</td><td class="d"><div class="v">14:01</div></td><td class="d"><div class="s">0:39</div></td><td class="c"><div class="v">probing…</div><div class="s">e 0.04 · 3/8</div></td><td></td><td></td><td></td></tr>
+      <tr><td class="pn" style="color:var(--faint)">#5–9</td><td colspan="6" style="background:transparent;color:var(--faint);font-size:12px">5 pieces queued · bars staged</td></tr>
+    </table>
+    <div class="trend">
+      <div class="h2"><h3 style="font-size:13.5px">Stem Ø after finish</h3><span class="lbl">expect 20.00 ± 0.02</span></div>
+      <svg viewBox="0 0 400 150" preserveAspectRatio="none">
+        <rect x="0" y="62" width="400" height="26" fill="var(--ok-soft)"/>
+        <line x1="0" y1="75" x2="400" y2="75" stroke="var(--ok)" stroke-dasharray="3 3" stroke-width="1"/>
+        <polyline points="40,127 120,73 200,77" fill="none" stroke="var(--text)" stroke-width="1.6"/>
+        <circle cx="40" cy="127" r="4" fill="var(--warn)"/><circle cx="120" cy="73" r="4" fill="var(--ok)"/><circle cx="200" cy="77" r="4" fill="var(--ok)"/>
+        <circle cx="280" cy="75" r="4" fill="none" stroke="var(--faint)" stroke-dasharray="2 2"/>
+        <g font-family="JetBrains Mono" font-size="10" fill="var(--faint)"><text x="34" y="146">#1</text><text x="114" y="146">#2</text><text x="194" y="146">#3</text><text x="274" y="146">#4</text><text x="300" y="70">20.02</text><text x="300" y="98">19.98</text></g>
+      </svg>
+      <div class="note"><b>T2 bias:</b>&nbsp;piece 1 finished 0.13 under after a rough 0.07 over. A −0.065/side finish bias has been applied since #2 and held within tolerance. Keep it for #4–9?<div class="sp"></div><button>Keep</button></div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="sec">
+      <div class="h2"><h3 style="font-size:14px">Traveler · piece #4</h3><div class="sp"></div><span class="lbl">bar 4 · Ø32.51</span></div>
+      <div class="kv">
+        <span class="lbl">feature</span><span class="lbl" style="text-align:right">expect</span><span class="lbl" style="text-align:right">actual</span>
+        <span class="k">Bar Ø (caliper)</span><span class="e">31.75 CAM</span><span class="a warn">32.51</span>
+        <span class="k">Dish depth (Op 10)</span><span class="e">4.00 ± .05</span><span class="a ok">3.98</span>
+        <span class="k">Runout, dish end</span><span class="e">≤ 0.05</span><span class="a ok">0.04</span>
+        <span class="k">Axis Z (G55)</span><span class="e">—</span><span class="a">−58.214</span>
+        <span class="k">Stem Ø rough</span><span class="e">20.60</span><span class="a" style="color:var(--faint)">pending</span>
+      </div>
+      <div class="note" style="margin-top:12px"><b>Oversize bar:</b>&nbsp;Ø32.51 vs CAM 31.75. Op 40's first layer would cut 0.38 deep. Preflight added one entry layer (diff).</div>
+    </section>
+    <section class="sec">
+      <div class="lbl" style="margin-bottom:8px">Part brief · menorah-insert</div>
+      <div class="brief">Brass-look aluminium insert for the menorah base. <b>Stem Ø20.00 is a press fit; never over.</b> The dish face is the datum for setup 2. Bars are 6061 Ø32 nominal, measured per piece.</div>
+    </section>
+    <section class="sec">
+      <div class="lbl" style="margin-bottom:8px">Copilot · this run</div>
+      <div class="chat">
+        <div class="u">Why did #1 finish undersize?</div>
+        <div class="a">The rough was +0.07 (Op 50), so the finish took 0.335/side, not the planned 0.30. T2 also cut 0.065/side deeper than commanded on a heavier pass. That's the same direction as part 2 in the 11-29 session. I've been applying a −0.065 bias since #2, and pieces 2–3 are within ±0.01.</div>
+      </div>
+      <div class="input"><div>Ask about this run…</div><button class="primary">Send</button></div>
+    </section>
+  </aside>
+</div>
+</body>
+</html>
