@@ -4,8 +4,15 @@
  * Coordinate convention: machine coordinates (MPos) are negative away from the home
  * position, which is 0,0,0 (Smoothie/Carvera style). Travel limits:
  *   X [-206, -1]  Y [-206, -1]  Z [-102, -1] (Z1 soft limits from firmware; home at -1,-1,-1)   (A/B axes are reported but fixed)
- * WPos = MPos - wco, where wco is the G54 offset (set via `G10 L20 P0`).
+ * WPos = MPos - wco - TLO (Z), where wco is the active WCS offset (set via `G10 L20 P0`).
  * Motion always runs at `speedMmPerSec`; F words are recorded and reported only.
+ *
+ * Tool state follows MakeraZ1Firmware (research/tool-state.md): active tool, TLO, TOOLMZ (setter
+ * reading of the measured tool) and REFMZ (reference tool's setter reading). `M491` measures the
+ * active tool (TOOLMZ := its setter Z, TLO := TOOLMZ - REFMZ when REFMZ < 0). Any `G10 L2/L20` with
+ * a Z word re-bases REFMZ := TOOLMZ and clears TLO first (Robot.cpp:576-579), so `G10 L2 Z` makes the
+ * readout jump by the old TLO. `G10 L20 Pn` for a non-active n is computed from the active WCS (adds
+ * to slot n). `M6 Tn` with Tn already active is a no-op (ATCHandler.cpp:2042).
  */
 import net from "node:net";
 import dgram from "node:dgram";
@@ -40,6 +47,12 @@ export interface FakeZ1Options {
   log?: ((msg: string) => void) | undefined;
   /** contact geometry for G38.x; default: nothing to touch (probing always misses) */
   probeSurfaces?: ProbeSurfaces | undefined;
+  /** Active tool at power-up. Default 1 (a cutter); 9999 = 3D probe, 0 = wired probe. */
+  tool?: number;
+  /** Machine Z where each tool touches the tool setter (TOOLMZ after M491). Default -60 - tool * 0.5. */
+  toolLengths?: Record<number, number> | undefined;
+  /** Result of the probe signal check (M492.3, and the check at the end of M491 / M6 for probe tools). Default true. */
+  probeAlive?: boolean;
 }
 
 export const LIMITS = {
@@ -121,7 +134,7 @@ interface Client {
 }
 
 export class FakeZ1 {
-  readonly opts: Required<Omit<FakeZ1Options, "discovery" | "log" | "probeSurfaces">> & Pick<FakeZ1Options, "discovery" | "log">;
+  readonly opts: Required<Omit<FakeZ1Options, "discovery" | "log" | "probeSurfaces" | "tool" | "toolLengths" | "probeAlive">> & Pick<FakeZ1Options, "discovery" | "log">;
   state: SimState = "Idle";
   homed = false;
   mpos: Vec = { x: -10, y: -10, z: -10 };
@@ -138,8 +151,16 @@ export class FakeZ1 {
   private m400Waiters: Array<() => void> = [];
   feed = 2000;
   spindleRpm = 0;
-  tool = 0;
+  tool: number;
+  /** tool the machine is waiting for (state Tool), as the status T field's third value */
+  targetTool = -1;
   tlo = 0;
+  /** setter Z of the last measured tool (firmware cur_tool_mz / EEPROM TOOLMZ) */
+  toolMz = 0;
+  /** setter Z of the reference tool (firmware ref_tool_mz / EEPROM REFMZ); 0 = never set */
+  refMz = 0;
+  toolLengths: Record<number, number>;
+  probeAlive: boolean;
   haltReason = 0;
   light = false;
   busy = false;
@@ -159,9 +180,16 @@ export class FakeZ1 {
   private corruptNext = false;
   /** number of B6 resend requests sent so far (fault injection / tests) */
   uploadRetries = 0;
+  /** every realtime byte received, in order (tests: Stop/Hold reached the machine) */
+  realtimeSeen: number[] = [];
+  /** delay before requesting each upload block (tests: keep an upload in progress) */
+  uploadBlockDelayMs = 0;
 
   constructor(options: FakeZ1Options = {}) {
     this.probeSurfaces = { ...(options.probeSurfaces ?? {}) };
+    this.tool = options.tool ?? 1;
+    this.toolLengths = { ...(options.toolLengths ?? {}) };
+    this.probeAlive = options.probeAlive ?? true;
     this.opts = {
       tcpPort: options.tcpPort ?? 2222,
       host: options.host ?? "127.0.0.1",
@@ -296,6 +324,7 @@ export class FakeZ1 {
 
   // ---- realtime ----
   private onRealtime(b: number): void {
+    if (b !== 0x3f && b !== 0x1a) this.realtimeSeen.push(b);
     switch (b) {
       case 0x3f: // ?
         this.broadcast(FrameType.Status, this.statusLine());
@@ -323,7 +352,7 @@ export class FakeZ1 {
 
   statusLine(): string {
     const m = this.mpos;
-    const w = { x: m.x - this.wco.x, y: m.y - this.wco.y, z: m.z - this.wco.z };
+    const w = { x: m.x - this.wco.x, y: m.y - this.wco.y, z: m.z - this.wco.z - this.tlo };
     const moving = this.motion !== undefined && this.state !== "Hold";
     const h = this.state === "Alarm" ? `|H:${this.haltReason}` : "";
     const j = this.job;
@@ -333,7 +362,7 @@ export class FakeZ1 {
       `|WPos:${f4(w.x)},${f4(w.y)},${f4(w.z)},0.0000,0.0000` +
       `|F:${moving ? this.feed.toFixed(1) : "0.0"},${this.feed.toFixed(1)},100.0` +
       `|S:${this.spindleRpm.toFixed(1)},12000.0,100.0,0,40.3,29.0,1,1,0,0` +
-      `|T:${this.tool},${this.tlo.toFixed(3)},2|L:0, 0, 0, 0.0,100.0${h}${p}|C:3,1,0,${this.absolute ? 1 : 0}|E:0,0,0,0,0>\n`
+      `|T:${this.tool},${this.tlo.toFixed(3)},${this.targetTool}|L:0, 0, 0, 0.0,100.0${h}${p}|C:3,1,0,${this.absolute ? 1 : 0}|E:0,0,0,0,0>\n`
     );
   }
 
@@ -409,6 +438,8 @@ export class FakeZ1 {
       this.m400Waiters.push(() => this.text("ok\n"));
       return;
     }
+    if (cmd === "$G") return this.text(`[G0 ${WCS_NAMES[this.curWcs]} G17 G21 ${this.absolute ? "G90" : "G91"} G94 M0 M5 M9 T${this.tool} F${this.feed} S${this.spindleRpm}]\nok\n`);
+    if (/^(T-?\d+\s*)?M\d/i.test(line) || /^T-?\d+$/i.test(line)) return this.cmdMLine(line);
     if (/^G/i.test(cmd) || parts.some((p) => /^G0?[01]$/i.test(p))) return this.cmdGLine(line);
     this.text(`error:Unsupported command - ${line}\n`);
   }
@@ -435,7 +466,10 @@ export class FakeZ1 {
     this.text(lines.join("\n") + "\nok\n");
   }
 
-  /** G10 L2/L20 Pn (Robot.cpp:568). P0 = current WCS. Without L2/L20 and P it is ignored. */
+  /**
+   * G10 L2/L20 Pn (Robot.cpp:568). P0 = current WCS. Without L2/L20 and P it is ignored.
+   * A Z word first re-bases REFMZ to the current TOOLMZ and clears TLO (Robot.cpp:576-579).
+   */
   private cmdG10(w: Record<string, number>): void {
     const l = w["L"];
     const pRaw = w["P"];
@@ -443,11 +477,15 @@ export class FakeZ1 {
       const n = pRaw === 0 ? this.curWcs : pRaw - 1;
       const o = this.wcs[n];
       if (o) {
+        if (w["Z"] !== undefined) {
+          this.refMz = this.toolMz;
+          this.tlo = 0;
+        }
         if (l === 20) {
           // offset -= value - current WPos (computed in the *current* WCS, like the firmware)
           for (const k of ["x", "y", "z"] as const) {
             const v = w[k.toUpperCase()];
-            if (v !== undefined) o[k] -= v - (this.mpos[k] - this.wco[k]);
+            if (v !== undefined) o[k] -= v - (this.mpos[k] - this.wco[k] - (k === "z" ? this.tlo : 0));
           }
           for (const k of ["a", "b"] as const) {
             const v = w[k.toUpperCase()];
@@ -464,6 +502,89 @@ export class FakeZ1 {
     this.text("ok\n");
   }
 
+  /** Setter Z (TOOLMZ) for a tool: configured, else a made-up per-tool length. */
+  private setterZ(tool: number): number {
+    return this.toolLengths[tool] ?? -60 - tool * 0.5;
+  }
+
+  /** M491 / end of M6: measure the active tool on the setter (ATCHandler.cpp:229-309, set_tool_offset :1929). */
+  private calibrate(): boolean {
+    this.toolMz = this.setterZ(this.tool);
+    if (this.refMz < 0) this.tlo = this.toolMz - this.refMz;
+    if ((this.tool === 0 || this.tool === 9999) && !this.probeAlive) {
+      this.probeDead();
+      return false;
+    }
+    return true;
+  }
+
+  private probeDead(): void {
+    this.text("ERROR: Probe dead or not set, please charge or set first!\n");
+    this.raiseAlarm(12);
+  }
+
+  /** M-code lines the tool-state model cares about (M6, M490.x, M491, M492.3, M493.2, M498, T words). */
+  private cmdMLine(line: string): void {
+    const toks = line.toUpperCase().replace(/\([^)]*\)/g, "").replace(/;.*$/, "").match(/[A-Z]-?\d*\.?\d*/g) ?? [];
+    const ms: string[] = [];
+    let t: number | undefined;
+    for (const k of toks) {
+      if (k[0] === "M") ms.push(k.slice(1).replace(/^0+(?=\d)/, ""));
+      else if (k[0] === "T" && k.length > 1) t = Number(k.slice(1));
+    }
+    if (ms.length === 0) return this.text("ok\n"); // T word alone: selects the next tool only
+    const m = ms[0]!;
+    if (this.state === "Alarm" && m !== "498") return this.text("error:Alarm lock\n");
+    switch (m) {
+      case "6": {
+        if (t === undefined) return this.text("ok\n"); // firmware acts on M6 only with T on the line
+        if (t === this.tool) return this.text("ok\n"); // already in: nothing happens (ATCHandler.cpp:2042)
+        this.text(`Please change the tool to: T${t}\r\n`);
+        this.targetTool = t;
+        this.tool = -1; // fill_change_scripts: M493.2 T-1 until calibrated
+        this.state = "Tool";
+        return this.text("ok\n");
+      }
+      case "490.1":
+        return this.text("ok\n");
+      case "490.2": {
+        if (this.state === "Tool") {
+          this.state = "Idle";
+          this.tool = this.targetTool;
+          this.targetTool = -1;
+          this.calibrate();
+        }
+        return this.text("ok\n");
+      }
+      case "491":
+        if (this.homed) this.calibrate();
+        return this.text("ok\n");
+      case "492.3":
+        if (!this.probeAlive) this.probeDead();
+        return this.text("ok\n");
+      case "493.2":
+        if (t === undefined) {
+          this.text("ERROR: No tool was set!\n");
+          this.raiseAlarm(7);
+          return this.text("ok\n");
+        }
+        this.tool = t;
+        return this.text("ok\n");
+      case "498":
+        return this.text(
+          [
+            `EEPRROM Data: TOOL:${this.tool}`,
+            `EEPRROM Data: TLO:${this.tlo.toFixed(3)}`,
+            `EEPRROM Data: TOOLMZ:${this.toolMz.toFixed(3)}`,
+            `EEPRROM Data: REFMZ:${this.refMz.toFixed(3)}`,
+            `EEPRROM Data: G54: ${this.wcs[0]!.x.toFixed(3)}, ${this.wcs[0]!.y.toFixed(3)}, ${this.wcs[0]!.z.toFixed(3)}`,
+          ].join("\n") + "\nok\n",
+        );
+      default:
+        return this.text(`error:Unsupported command - ${line}\n`);
+    }
+  }
+
   /** Compute target from words; relative / machine-coords flags. */
   private target(w: Record<string, number>, relative: boolean, machine: boolean): Vec {
     const t = { ...this.mpos };
@@ -472,7 +593,7 @@ export class FakeZ1 {
       if (v === undefined) continue;
       if (relative) t[k] = this.mpos[k] + v;
       else if (machine) t[k] = v;
-      else t[k] = v + this.wco[k];
+      else t[k] = v + this.wco[k] + (k === "z" ? this.tlo : 0);
     }
     return t;
   }
@@ -741,7 +862,8 @@ export class FakeZ1 {
   private requestBlock(c: Client, u: UploadState): void {
     const p = new Uint8Array(4);
     new DataView(p.buffer).setUint32(0, u.next, false);
-    this.send(c, FrameType.FileData, p);
+    if (this.uploadBlockDelayMs > 0) setTimeout(() => this.send(c, FrameType.FileData, p), this.uploadBlockDelayMs);
+    else this.send(c, FrameType.FileData, p);
   }
 
   // ---- motion simulation ----

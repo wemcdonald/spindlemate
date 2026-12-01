@@ -3,7 +3,20 @@
  * `propose_plan` (copilot) and `submit_plan` (MCP). One registry, two front ends.
  */
 import { z } from "zod";
-import { alarmInfo, RECOVERY_TEXT, type ConnectionState, type Diagnose, type FileEntry, type JobState, type MachineStatus, type Plan } from "@mc/protocol";
+import {
+  alarmInfo,
+  RECOVERY_TEXT,
+  type ConnectionState,
+  type Diagnose,
+  type FileEntry,
+  type JobState,
+  type MachineStatus,
+  type OffsetChange,
+  type Plan,
+  type ProbeState,
+  type ReadoutExplanation,
+  type ToolState,
+} from "@mc/protocol";
 import type { Library } from "../library.js";
 import type { Store } from "../store.js";
 
@@ -23,6 +36,16 @@ export interface ToolDeps {
   readOffsets?: () => Promise<object | undefined>;
   /** Current job state (which file is loaded/running). */
   job?: () => JobState;
+  /** Tool/probe state, offset change journal and readout explanations (MachineStateService). */
+  machineState?: MachineStateView;
+}
+
+/** What the read tools use from MachineStateService. */
+export interface MachineStateView {
+  readonly tool: ToolState;
+  readonly probe: ProbeState;
+  explainReadout(axis: "x" | "y" | "z" | "a"): Promise<ReadoutExplanation>;
+  changes(f: { limit?: number; targets?: string[]; sinceMs?: number }): OffsetChange[];
 }
 
 export interface JsonSchema {
@@ -247,6 +270,46 @@ export const readTools: AnyTool[] = [
     run: async (deps) => {
       if (!deps.readOffsets) return { unavailable: "Offset reading is not available on this server yet" };
       return (await deps.readOffsets()) ?? { unavailable: "Could not read offsets (machine not connected?)" };
+    },
+  }),
+  defineTool({
+    name: "get_tool_state",
+    description:
+      "Active tool as the machine sees it (T9999 = 3D probe, T0 = wired probe), its length offset (TLO), TOOLMZ (setter reading of the last measured tool), REFMZ (reference tool's setter reading, which G10 with a Z word re-bases to the current tool) and which tool REFMZ is based on; plus probe registration and the last probe signal check (M492.3). Probing is blocked unless the probe is registered and its check has not failed.",
+    schema: z.object({}),
+    run: async (deps) => {
+      if (!deps.machineState) return { unavailable: "Tool state is not wired on this server" };
+      return { tool: deps.machineState.tool, probe: deps.machineState.probe };
+    },
+  }),
+  defineTool({
+    name: "explain_readout",
+    description:
+      "Explain a work-coordinate readout: work = machine − WCS offset − TLO (Z only), with the numbers filled in and the last recorded changes to each term (what changed, when, from what to what, and the command or plan step that caused it, or 'unexplained').",
+    schema: z.object({ axis: z.enum(["x", "y", "z", "a"]).describe("Axis to explain") }),
+    run: async (deps, input) => {
+      if (!deps.machineState) return { unavailable: "Readout explanation is not wired on this server" };
+      return deps.machineState.explainReadout(input.axis);
+    },
+  }),
+  defineTool({
+    name: "get_offset_changes",
+    description:
+      "Journal of changes to WCS offsets (e.g. G54.Z), G92, TLO, TOOLMZ and REFMZ, newest first, each with before/after values and its cause (command line, plan step, or 'unexplained'). Unexplained changes are the ones to worry about.",
+    schema: z.object({
+      limit: z.number().int().min(1).max(100).default(20),
+      target: z.string().optional().describe("Only changes touching this value, e.g. 'G54.Z', 'TLO', 'REFMZ'"),
+      sinceMinutes: z.number().positive().optional().describe("Only changes from the last N minutes"),
+    }),
+    run: async (deps, input) => {
+      if (!deps.machineState) return { unavailable: "Offset change tracking is not wired on this server" };
+      return {
+        changes: deps.machineState.changes({
+          limit: input.limit,
+          ...(input.target !== undefined ? { targets: [input.target] } : {}),
+          ...(input.sinceMinutes !== undefined ? { sinceMs: Date.now() - input.sinceMinutes * 60_000 } : {}),
+        }),
+      };
     },
   }),
   defineTool({

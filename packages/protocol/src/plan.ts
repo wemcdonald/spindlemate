@@ -29,6 +29,8 @@ export type RiskCategory =
   | "out_of_travel" // predicted position outside machine travel (blocked)
   | "unhomed_motion" // motion while not homed (blocked, except homing itself)
   | "denylisted" // command on the denylist: config-set, dfu, config-default... (blocked)
+  | "unsafe_offset" // G10 L2, or G10 L20 into a WCS that is not active: Z1 firmware quirks (blocked)
+  | "probe_not_ready" // probing while the machine has not registered the probe, or its signal check failed (blocked)
   | "uncertain_position"; // the start position is unknown, so the move cannot be checked
 
 /** Categories whose confirm can be turned off in settings. Blocked categories are never toggleable. */
@@ -176,6 +178,13 @@ export interface SafetySnapshot {
   toolOffsetZ: number;
   /** State string from the machine (Idle, Run, Alarm...). */
   state: string;
+  /** Active tool number per the machine (status `T:` field). T9999 = 3D probe, T0 = wired probe. */
+  tool: number | undefined;
+  /**
+   * Probe registration: `registered` = the active tool is a probe tool; `alive` = last M492.3 signal
+   * check (undefined = not checked). Undefined = unknown, and probing is blocked (fail closed).
+   */
+  probe: { registered: boolean; alive: boolean | undefined } | undefined;
 }
 
 export interface ClassifiedPlan {

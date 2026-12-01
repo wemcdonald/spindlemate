@@ -6,7 +6,8 @@ const G54 = { x: -200, y: -150, z: -80 };
 const OFFSETS = { G54, G55: { x: -100, y: -100, z: -50 }, G56: { x: 0, y: 0, z: 0 }, G57: { x: 0, y: 0, z: 0 }, G58: { x: 0, y: 0, z: 0 }, G59: { x: 0, y: 0, z: 0 } };
 
 function snap(over: Partial<SafetySnapshot> = {}): SafetySnapshot {
-  return { mpos: { x: -1, y: -1, z: -1 }, homed: true, activeWcs: "G54", wcsOffsets: OFFSETS, toolOffsetZ: 0, state: "Idle", ...over };
+  // Default: the 3D probe is the registered active tool and its last signal check passed.
+  return { mpos: { x: -1, y: -1, z: -1 }, homed: true, activeWcs: "G54", wcsOffsets: OFFSETS, toolOffsetZ: 0, state: "Idle", tool: 9999, probe: { registered: true, alive: true }, ...over };
 }
 const step = (gcode: string[], description = "test step"): StepInput => ({ description, gcode });
 /** Explicit travel envelope so these tests do not depend on DEFAULT_SAFETY_CONFIG.travel. */
@@ -150,7 +151,7 @@ const cases: Case[] = [
 
   // ---- offsets
   { name: "G10 L20 P1 Z0", lines: ["G10 L20 P1 Z0"], verdict: "confirm", cats: ["offset_write"], reason: /G54/ },
-  { name: "G10 L2", lines: ["G10 L2 P2 X0 Y0"], verdict: "confirm", cats: ["offset_write"] },
+  { name: "G10 L2 blocked", lines: ["G10 L2 P2 X0 Y0"], verdict: "blocked", cats: ["unsafe_offset"], reason: /G10 L20 P0 X-1 Y-1.*select G55 first/ },
   { name: "G92", lines: ["G92 X0 Y0"], verdict: "confirm", cats: ["offset_write"] },
   { name: "G92.1", lines: ["G92.1"], verdict: "confirm", cats: ["offset_write"] },
   { name: "G10 bad L", lines: ["G10 L9 P1 Z0"], verdict: "confirm", cats: ["offset_write", "unknown"] },
@@ -204,7 +205,7 @@ const cases: Case[] = [
   { name: "missing active WCS: G53 move fine", lines: ["G53 G0 X-50"], snap: { wcsOffsets: {} }, verdict: "auto", cats: ["xy_at_clearance"] },
   { name: "missing active WCS: relative fine", lines: ["G91 G0 X-5"], snap: { wcsOffsets: {} }, verdict: "auto", cats: ["xy_at_clearance"] },
   { name: "missing other WCS used", lines: ["G57 G0 X1"], snap: { wcsOffsets: { G54 } }, verdict: "confirm", cats: ["uncertain_position"] },
-  { name: "missing WCS set by G10 L2 then used", lines: ["G10 L2 P1 X-200 Y-150 Z-80", "G0 X10 Y10"], snap: { wcsOffsets: {} }, verdict: "confirm", cats: ["offset_write", "xy_at_clearance"], not: ["uncertain_position"] },
+  { name: "missing WCS set by G10 L20 P0 then used", lines: ["G10 L20 P0 X0 Y0 Z0", "G0 X-10 Y-10"], snap: { wcsOffsets: {} }, verdict: "confirm", cats: ["offset_write", "xy_at_clearance"], not: ["uncertain_position"], end: { x: -11, y: -11, z: -1 } },
   { name: "invalid active WCS name", lines: ["G0 X10"], snap: { activeWcs: "G54.1" }, verdict: "confirm", cats: ["uncertain_position"] },
   { name: "tool offset applied", lines: ["G0 Z70"], snap: { toolOffsetZ: -5, mpos: { x: -1, y: -1, z: -60 } }, verdict: "auto", cats: ["z_up"], end: { z: -15 } },
   { name: "NaN tool offset makes work Z uncertain", lines: ["G0 Z70"], snap: { toolOffsetZ: NaN, mpos: { x: -1, y: -1, z: -60 } }, verdict: "confirm", cats: ["uncertain_position"] },
@@ -230,6 +231,94 @@ const cases: Case[] = [
   { name: "G91 persists across lines", lines: ["G91", "G0 Z-1"], verdict: "confirm", cats: ["z_down"], end: { z: -2 } },
   { name: "N line numbers and checksum-free", lines: ["N10 G53 G0 Z-1"], snap: LOW, verdict: "auto", cats: ["z_up"] },
 ];
+
+// Z1 firmware quirks and probe registration (brief sections 4, 8 and 12; research/tool-state.md).
+const quirkCases: Case[] = [
+  // ---- G10 L2: never sent (re-bases REFMZ, readout jumps by the old TLO)
+  { name: "L2 P0 Z blocked, predicts the jump", lines: ["G10 L2 P0 Z-46.975"], snap: { toolOffsetZ: 10.569 }, verdict: "blocked", cats: ["unsafe_offset"], reason: /jump by 10\.569 mm.*G10 L20 P0 Z45\.975/ },
+  { name: "L2 P1 XY blocked, L20 suggested", lines: ["G10 L2 P1 X-100 Y-50"], verdict: "blocked", cats: ["unsafe_offset"], reason: /G10 L20 P0 X99 Y49/ },
+  { name: "L2 without P blocked", lines: ["G10 L2 Z0"], verdict: "blocked", cats: ["unsafe_offset"] },
+  { name: "L2 lowercase run-together blocked", lines: ["g10l2p1z0"], verdict: "blocked", cats: ["unsafe_offset"] },
+  { name: "L2 inside a multi-line step blocks the step", lines: ["G53 G0 Z-1", "G10 L2 P1 Z-40"], verdict: "blocked", cats: ["unsafe_offset", "offset_write"] },
+  { name: "L2 unknown position: generic L20 advice", lines: ["G10 L2 P0 Z-40"], snap: { mpos: undefined }, verdict: "blocked", cats: ["unsafe_offset"], reason: /with the work value you want/ },
+  { name: "L2 in an unparseable line still blocked", lines: ["G10 L2 P1 Z#5"], verdict: "blocked", cats: ["unsafe_offset"] },
+  { name: "L20 P0 still confirm", lines: ["G10 L20 P0 Z0"], verdict: "confirm", cats: ["offset_write"], not: ["unsafe_offset"] },
+  { name: "L20 without P (= P0) confirm", lines: ["G10 L20 Z0"], verdict: "confirm", cats: ["offset_write"], not: ["unsafe_offset"] },
+
+  // ---- G10 L20 Pn: cumulative into a WCS that is not active
+  { name: "L20 P1 with G54 active: confirm", lines: ["G10 L20 P1 Z0"], verdict: "confirm", cats: ["offset_write"], not: ["unsafe_offset"] },
+  { name: "L20 P2 with G54 active: blocked", lines: ["G10 L20 P2 Z0"], verdict: "blocked", cats: ["unsafe_offset"], reason: /cumulative store into a non-active WCS.*G54 work position.*G55.*Select G55 first/ },
+  { name: "L20 P2 with G55 active: confirm", lines: ["G10 L20 P2 X0 Y0"], snap: { activeWcs: "G55" }, verdict: "confirm", cats: ["offset_write"], not: ["unsafe_offset"] },
+  { name: "L20 P1 with G55 active: blocked", lines: ["G10 L20 P1 Z0"], snap: { activeWcs: "G55" }, verdict: "blocked", cats: ["unsafe_offset"], reason: /G55 work position/ },
+  { name: "L20 P7 (G59.1) blocked", lines: ["G10 L20 P7 Z0"], verdict: "blocked", cats: ["unsafe_offset"], reason: /G59\.1/ },
+  { name: "L20 P1 with unknown active WCS: blocked", lines: ["G10 L20 P1 Z0"], snap: { activeWcs: "G54.1" }, verdict: "blocked", cats: ["unsafe_offset"], reason: /active \(unknown\)/ },
+  { name: "select then L20 P2 in the same step: active is G55", lines: ["G55", "G10 L20 P2 Z0"], verdict: "confirm", cats: ["offset_write"], not: ["unsafe_offset"] },
+  { name: "WCS select and G10 on one line blocked", lines: ["G55 G10 L20 P2 Z0"], verdict: "blocked", cats: ["unsafe_offset"], reason: /same line/ },
+
+  // ---- M6 Tn when Tn is already in
+  { name: "M6 T1 with T1 active: confirm with reason", lines: ["M6 T1"], snap: { tool: 1, probe: { registered: false, alive: undefined } }, verdict: "confirm", cats: ["tool_change"], reason: /firmware will skip the change.*M493\.2/ },
+  { name: "T1 M6 with T1 active: confirm with reason", lines: ["T1 M6"], snap: { tool: 1, probe: { registered: false, alive: undefined } }, verdict: "confirm", reason: /already the active tool/ },
+  { name: "M6 T2 with T1 active: plain tool change", lines: ["M6 T2"], snap: { tool: 1, probe: { registered: false, alive: undefined } }, verdict: "confirm", cats: ["tool_change"], not: [] },
+  { name: "M6 with unknown tool: plain tool change", lines: ["M6 T1"], snap: { tool: undefined }, verdict: "confirm", cats: ["tool_change"] },
+  { name: "M6 without T on the line flagged", lines: ["T2", "M6"], verdict: "confirm", cats: ["tool_change"], reason: /no T word on the same line/ },
+  { name: "M493.2 relabel then M6 is a real change", lines: ["M493.2 T-1", "M6 T1"], snap: { tool: 1, probe: { registered: false, alive: undefined } }, verdict: "confirm", cats: ["tool_change"] },
+  { name: "M491 measures (confirm, moves)", lines: ["M491"], verdict: "confirm", cats: ["tool_change"], not: ["unknown"], end: null },
+  { name: "M491 unhomed blocked", lines: ["M491"], snap: { homed: false }, verdict: "blocked", cats: ["unhomed_motion"] },
+  { name: "M498 is a read", lines: ["M498"], verdict: "auto", cats: ["read"], end: { x: -1, y: -1, z: -1 } },
+  { name: "M498.2 (erase EEPROM) is not a read", lines: ["M498.2"], verdict: "confirm", cats: ["unknown"] },
+  { name: "M492.3 asks (it halts on failure)", lines: ["M492.3"], verdict: "confirm", cats: ["raw"], not: ["unknown"] },
+
+  // ---- probing needs a registered, alive probe (fail closed)
+  { name: "probe with unknown probe state blocked", lines: ["G38.2 Z-5 F100"], snap: { probe: undefined }, verdict: "blocked", cats: ["probe_not_ready"], reason: /Probe state unknown.*run a probe check/ },
+  { name: "probe with T2 active blocked, names the tool", lines: ["G38.2 Z-5 F100"], snap: { tool: 2, probe: { registered: false, alive: undefined } }, verdict: "blocked", cats: ["probe_not_ready"], reason: /active tool is T2.*Even with the probe in the spindle.*M493\.2 T9999/ },
+  { name: "probe with dead signal blocked", lines: ["G38.2 Z-5 F100"], snap: { probe: { registered: true, alive: false } }, verdict: "blocked", cats: ["probe_not_ready"], reason: /signal check failed.*reseat, retry, or test.*diagnostics/ },
+  { name: "probe registered, signal unchecked: confirm", lines: ["G38.2 Z-5 F100"], snap: { probe: { registered: true, alive: undefined } }, verdict: "confirm", cats: ["probe"], not: ["probe_not_ready"] },
+  { name: "wired probe T0 registered: confirm", lines: ["G38.2 Z-5 F100"], snap: { tool: 0, probe: { registered: true, alive: true } }, verdict: "confirm", cats: ["probe"] },
+  { name: "Z1 probe macro with unregistered probe blocked", lines: ["M495.3"], snap: { tool: 3, probe: { registered: false, alive: undefined } }, verdict: "blocked", cats: ["probe_not_ready"] },
+  { name: "M480.2 with unknown probe blocked", lines: ["M480.2"], snap: { probe: undefined }, verdict: "blocked", cats: ["probe_not_ready"] },
+  { name: "probe toggle off does not unblock", lines: ["G38.2 Z-5 F100"], snap: { probe: undefined }, cfg: { confirm: { probe: false } }, verdict: "blocked", cats: ["probe_not_ready"] },
+  { name: "M6 T9999 in the plan registers the probe for later lines", lines: ["M6 T9999", "G53 G0 Z-1", "G38.2 Z-5 F100"], snap: { tool: 2, probe: { registered: false, alive: undefined } }, verdict: "confirm", cats: ["tool_change", "probe"], not: ["probe_not_ready"] },
+  { name: "M493.2 T9999 registers (signal unchecked)", lines: ["M493.2 T9999", "G38.2 Z-5 F100"], snap: { tool: 2, probe: { registered: false, alive: undefined } }, verdict: "confirm", not: ["probe_not_ready"] },
+  { name: "M6 T2 unregisters the probe for later lines", lines: ["M6 T2", "G53 G0 Z-1", "G38.2 Z-5 F100"], verdict: "blocked", cats: ["probe_not_ready"], reason: /active tool is T2/ },
+];
+
+describe("firmware quirks and probe registration", () => {
+  for (const c of quirkCases) {
+    it(c.name, () => {
+      const v = classifyStep(snap(c.snap), step(c.lines), cfg(c.cfg));
+      const info = JSON.stringify(v);
+      expect(v.verdict, info).toBe(c.verdict);
+      for (const cat of c.cats ?? []) expect(v.categories, info).toContain(cat);
+      for (const cat of c.not ?? []) expect(v.categories, info).not.toContain(cat);
+      if (c.reason) expect(v.reasons.join(" | "), info).toMatch(c.reason);
+      if (c.end === null) expect(v.predictedEnd, info).toBeUndefined();
+      else if (c.end) for (const k of Object.keys(c.end) as (keyof Vec3)[]) expect(v.predictedEnd?.[k], `${k} ${info}`).toBeCloseTo(c.end[k]!, 6);
+    });
+  }
+
+  it("register-then-probe plan: probe step allowed after the relabel step", () => {
+    const plan = classifyPlan(
+      snap({ tool: 2, probe: { registered: false, alive: undefined } }),
+      [step(["M493.2 T9999"]), step(["M491"]), step(["G53 G0 Z-1"]), step(["G38.2 Z-5 F100"])],
+      CFG,
+    );
+    // After M491 (unmodelled macro motion) positions are uncertain, so the retract asks too.
+    expect(plan.steps.map((s) => s.verdict)).toEqual(["confirm", "confirm", "confirm", "confirm"]);
+    expect(plan.steps[3]!.categories).toContain("probe");
+    expect(plan.steps[3]!.categories).not.toContain("probe_not_ready");
+  });
+
+  it("probe plan from an unregistered state is rejected at the probe step", () => {
+    const plan = classifyPlan(snap({ tool: 2, probe: { registered: false, alive: undefined } }), [step(["G53 G0 Z-1"]), step(["G38.2 Z-5 F100"])], CFG);
+    expect(plan.steps.map((s) => s.verdict)).toEqual(["auto", "blocked"]);
+    expect(plan.verdict).toBe("blocked");
+  });
+
+  it("a WCS select step changes which P number is allowed in later steps", () => {
+    const plan = classifyPlan(snap(), [step(["G56"]), step(["G10 L20 P3 Z0"]), step(["G10 L20 P1 Z0"])], CFG);
+    expect(plan.steps.map((s) => s.verdict)).toEqual(["auto", "confirm", "blocked"]);
+  });
+});
 
 describe("classifyStep table", () => {
   for (const c of cases) {

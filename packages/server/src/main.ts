@@ -19,6 +19,8 @@ import { registerCopilot } from "./copilot/register.js";
 import type { ToolDeps } from "./copilot/tools.js";
 import { registerMcp } from "./mcp/server.js";
 import { createMcpToken } from "./mcp/tokens.js";
+import { MachineStateService } from "./machineState.js";
+import { registerMachineState } from "./machineStatePlugin.js";
 
 const env = process.env;
 const readOnly = env["READ_ONLY"] !== "0";
@@ -47,13 +49,13 @@ const camera = new CameraBroker(
 );
 
 // --- plans (deterministic safety classifier), copilot, MCP ---
-const plans = new PlanService({
+const plans: PlanService = new PlanService({
   driver,
   store,
   classifier: safetyClassifier,
   safety: () => settings.get("safety"),
   approvalMode: () => settings.get("approvalMode"),
-  snapshot: () => liveSnapshot(driver),
+  snapshot: () => liveSnapshot(driver, machineState),
   parseProbe: parseProbeLine,
   readOnly: () => readOnly,
   readWcs: async (wcs) => {
@@ -62,6 +64,9 @@ const plans = new PlanService({
     return v ? { x: v.x, y: v.y, z: v.z } : undefined;
   },
 });
+// --- machine state: tool/probe registration, offset change journal, explain, undo ---
+const machineState: MachineStateService = new MachineStateService({ driver, store, plans });
+
 const toolDeps: ToolDeps = {
   machine: driver,
   store,
@@ -70,6 +75,7 @@ const toolDeps: ToolDeps = {
   listSdFiles: async (dir) => parseFileList((await driver.command(`ls -s ${escapePath(dir)}`, "server")).join("\n")),
   readOffsets: () => driver.readOffsets("server"),
   job: () => jobs.state,
+  machineState,
 };
 // AI settings: the settings store wins; env (AI_*) fills fields left unset (e.g. effort, fallbacks).
 const aiSettings = () => {
@@ -91,6 +97,7 @@ const app = await buildApp({
   logger: true,
   manualLock: () => (plans.active?.status === "running" ? `Plan "${plans.active.title}" is running` : undefined),
   plugins: [
+    async (a, { broadcast }) => registerMachineState(a, { broadcast, state: machineState, plans, log: (src, type, p) => store.log(src, type, p) }),
     async (a, { broadcast }) => {
       registerMcp(a, { tools: toolDeps, plans, tokens: () => settings.get("mcpTokens"), log: (src, type, p) => store.log(src, type, p) });
       // MCP token management (session-authenticated like the rest of /api). Plaintext is shown once.
@@ -116,11 +123,13 @@ const app = await buildApp({
 driver.on("log", (m) => app.log.info({ driver: true }, m));
 driver.on("connection", (c) => app.log.info({ connection: c, identity: driver.identity }, "machine connection"));
 driver.start();
+machineState.start();
 await app.listen({ host: bind, port });
 if (!auth.passwordSet) app.log.warn("No password set: auth is disabled. Run `pnpm --filter server passwd` to set one.");
 app.log.info({ readOnly, transport, host: host ?? "(discovery)", bind, port }, "z1 controller up");
 
 const shutdown = async () => {
+  machineState.stop();
   await driver.stop();
   await app.close();
   store.close();

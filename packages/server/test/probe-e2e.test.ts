@@ -22,8 +22,9 @@ async function until(fn: () => boolean, ms = 15000): Promise<void> {
   }
 }
 
-async function setup(surfaces: ConstructorParameters<typeof FakeZ1>[0] extends infer O ? O extends { probeSurfaces?: infer S } ? S : never : never) {
-  const fake = new FakeZ1({ tcpPort: 0, speedMmPerSec: 400, probeSurfaces: surfaces });
+async function setup(surfaces: ConstructorParameters<typeof FakeZ1>[0] extends infer O ? O extends { probeSurfaces?: infer S } ? S : never : never, tool = 9999) {
+  // Default: the 3D probe is registered as the active tool (T9999).
+  const fake = new FakeZ1({ tcpPort: 0, speedMmPerSec: 400, probeSurfaces: surfaces, tool });
   const { tcpPort } = await fake.start();
   cleanups.push(() => fake.stop());
   const driver = new MachineDriver({ ...DEFAULT_DRIVER_OPTIONS, host: "127.0.0.1", port: tcpPort, transport: tcpTransport, readOnly: false, discoveryPort: undefined });
@@ -75,10 +76,13 @@ describe("probing routines end-to-end (fake-z1 + real classifier + executor)", (
     const p = await plans.submit(probeZ({ x: -100, y: -100, rapidDown: 20, maxDepth: 40, feed: 300, zeroWcs: "G54" }), "ui");
     expect(p.status, p.message).toBe("proposed");
     const verdicts = p.steps.map((s) => `${s.description.split(" ")[0]}:${s.verdict.verdict}`);
-    expect(verdicts[0]).toBe("Retract:auto");
-    expect(verdicts[1]).toBe("Move:auto");
-    expect(verdicts[2]).toBe("Rapid:confirm");
-    expect(verdicts[3]).toBe("Probe:confirm");
+    expect(verdicts[0]).toBe("Requirement::auto");
+    expect(verdicts[1]).toBe("Retract:auto");
+    expect(verdicts[2]).toBe("Move:auto");
+    expect(verdicts[3]).toBe("Rapid:confirm");
+    expect(verdicts[4]).toBe("Probe:confirm");
+    expect(p.steps.map((s) => s.gcode.join(";"))).toContain("G10 L20 P0 Z0");
+    expect(p.steps.some((s) => s.gcode.some((g) => /G10 L20 P[1-9]/.test(g)))).toBe(false);
     const prompts = await runConfirmingAll(plans, p);
     expect(p.status, p.message).toBe("done");
     expect(prompts.some((q) => /20 mm/.test(q))).toBe(true);
@@ -86,6 +90,29 @@ describe("probing routines end-to-end (fake-z1 + real classifier + executor)", (
     expect(driver.lastStatus?.mpos.z).toBeCloseTo(-1, 1);
     const o = await driver.readOffsets("ui");
     expect(o.wcs.G54?.z).toBeCloseTo(-40, 1);
+    expect(p.results["G54_z_readout"]?.value).toMatchObject({ z: expect.closeTo(0, 2) });
+  });
+
+  it("zeroing a setup WCS selects it first, then writes P0 (never a cumulative Pn store)", async () => {
+    const { plans, driver, fake } = await setup({ z: -40 });
+    await driver.home("ui");
+    await until(() => driver.homed === true && driver.lastStatus?.state === "Idle");
+    fake.wcs[0] = { x: 0, y: 0, z: -10, a: 0, b: 0 }; // G54 active and non-zero: a P2 store would be cumulative
+    const p = await plans.submit(probeZ({ x: -100, y: -100, maxDepth: 60, feed: 600, zeroWcs: "G55" }), "ui");
+    expect(p.status, p.message).toBe("proposed");
+    await runConfirmingAll(plans, p);
+    expect(p.status, p.message).toBe("done");
+    expect(fake.wcs[1]!.z).toBeCloseTo(-40, 1); // G55 Z0 at the stock top, in machine terms
+    expect(fake.wcs[0]!.z).toBe(-10); // G54 untouched
+  });
+
+  it("rejects a probe routine when the machine has not registered the probe (T1 active)", async () => {
+    const { plans, driver } = await setup({ z: -40 }, 1);
+    await driver.home("ui");
+    await until(() => driver.homed === true && driver.lastStatus?.state === "Idle");
+    const p = await plans.submit(probeZ({ maxDepth: 60 }), "ui");
+    expect(p.status).toBe("rejected");
+    expect(p.message).toMatch(/has not registered the probe: the active tool is T1/);
   });
 
   it("probe miss pauses with probe_failed", async () => {

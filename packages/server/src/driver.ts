@@ -152,6 +152,14 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
   get host(): string | undefined {
     return this.opts.host ?? this.discoveredInfo?.ip;
   }
+  /** When the last status report arrived (ms epoch); undefined before the first one. */
+  get statusAt(): number | undefined {
+    return this.lastStatusAt > 0 ? this.lastStatusAt : undefined;
+  }
+  /** A file upload holds the wire (status polling and the command queue are paused). */
+  get uploading(): boolean {
+    return this.uploadCtl !== undefined || this.uploadStarting;
+  }
 
   start(): void {
     this.stopped = false;

@@ -63,6 +63,14 @@ interface World {
   noPosException: boolean;
   /** An internal error happened in an earlier step: nothing after it can be trusted. */
   broken: string | undefined;
+  /** The snapshot named a valid active WCS (else G10 L20 Pn≠0 cannot be shown to target it). */
+  activeKnown: boolean;
+  /** Active tool number as the machine sees it (tracked through M6 / M493.2 in the plan). */
+  tool: number | undefined;
+  /** Probe registration (undefined = unknown: probing blocked). */
+  probe: { registered: boolean; alive: boolean | undefined } | undefined;
+  /** Tool length offset from the snapshot, if known (to predict the G10 L2 readout jump). */
+  tlo: number | undefined;
 }
 
 // Arbitrary perturbations for the shadow world.
@@ -140,7 +148,22 @@ function makeWorld(snapshot: SafetySnapshot): World {
     toolOffset: { z: tloOk ? snap.toolOffsetZ! : PT_Z },
     uncertainPosition: mposOk ? 0 : XYZ,
   });
-  return { p, s, noPosException: !mposOk, broken: undefined };
+  const probeIn: unknown = snap.probe;
+  let probe: World["probe"];
+  if (typeof probeIn === "object" && probeIn !== null && typeof (probeIn as { registered?: unknown }).registered === "boolean") {
+    const pr = probeIn as { registered: boolean; alive?: unknown };
+    probe = { registered: pr.registered, alive: typeof pr.alive === "boolean" ? pr.alive : undefined };
+  }
+  return {
+    p,
+    s,
+    noPosException: !mposOk,
+    broken: undefined,
+    activeKnown: activeOk,
+    tool: finite(snap.tool) ? snap.tool : undefined,
+    probe,
+    tlo: tloOk ? snap.toolOffsetZ : undefined,
+  };
 }
 
 /**
@@ -239,6 +262,14 @@ function runLine(ctx: LineCtx, line: string): void {
     out.push({ verdict: "blocked", category: "denylisted", reason: `${code(t)} is on the denylist (${deny}) and is never sent` });
   }
 
+  if (parsed.kind === "gcode" && isReadOnlyCommand(t)) {
+    out.push({ verdict: "auto", category: "read", reason: `Read-only command ${code(t)}` });
+    return;
+  }
+
+  // Z1 firmware quirks around offsets and tool changes (checked before interpreting the line).
+  firmwareQuirks(ctx, t, parsed);
+
   if (parsed.kind === "shell") {
     if (parsed.command === "play") {
       out.push({
@@ -321,7 +352,21 @@ function runLine(ctx: LineCtx, line: string): void {
     const verb = codes.has("G281") || codes.has("G301") ? "Store a reference position" : "Write work offsets";
     out.push({ verdict: "confirm", category: "offset_write", reason: `${verb}: ${code(t)}${target}` });
   }
-  for (const z of z1) out.push({ verdict: z.kind === "accessory" ? "auto" : "confirm", category: z.kind === "accessory" ? undefined : z.kind, reason: z.text });
+  for (const z of z1) {
+    if (z.kind === "accessory") {
+      out.push({ verdict: "auto", category: undefined, reason: z.text });
+      continue;
+    }
+    if (z.motion === true && !before.homed) {
+      out.push({
+        verdict: "blocked",
+        category: "unhomed_motion",
+        reason: `The machine is not homed, so ${code(t)} would move it without known limits. Home first ($H)`,
+      });
+    }
+    if (z.kind === "probe") probeGate(ctx);
+    out.push({ verdict: "confirm", category: z.kind, reason: z.text });
+  }
   const handled = new Set(z1.map((z) => `unsupported M-code ${z.name}`));
 
   // ----- warnings: anything the interpreter cannot model fails closed
@@ -344,12 +389,166 @@ function runLine(ctx: LineCtx, line: string): void {
     (parsed.kind === "dollar" && r.warnings.some((wn) => wn.unsupported === true)) ||
     (!before.tainted && r.state.tainted);
   if (lost) loseTrack(w);
+
+  // Track the active tool / probe registration through the plan (M6 Tn, M493.2 Tn).
+  const newTool = toolAfter(parsed, r);
+  if (newTool !== undefined) {
+    const changed = newTool !== w.tool;
+    w.tool = newTool;
+    if (changed || w.probe === undefined) w.probe = { registered: newTool === 0 || newTool === 9999, alive: undefined };
+  }
+}
+
+/** Tool number the machine will report after this line (M6 Tn on the line, or M493.2 Tn). */
+function toolAfter(parsed: ParsedLine, r: StepResult): number | undefined {
+  if (parsed.kind !== "gcode") return undefined;
+  const t = parsed.words.find((wd) => wd.letter === "T");
+  if (t === undefined || !Number.isInteger(t.value)) return undefined;
+  const ms = parsed.words.filter((wd) => wd.letter === "M").map((wd) => Math.round(wd.value * 10));
+  if (ms.includes(4932)) return t.value;
+  if (ms.includes(60) && r.events.some((e) => e.type === "toolChange")) return t.value;
+  return undefined;
+}
+
+/** Firmware WCS order: P1..P9 = G54..G59, G59.1..G59.3 (Robot.cpp:568-640, MAX_WCS = 9). */
+const FW_WCS = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"] as const;
+
+function wordVal(parsed: ParsedLine, letter: string): number | undefined {
+  return parsed.kind === "gcode" ? parsed.words.find((wd) => wd.letter === letter)?.value : undefined;
+}
+
+/**
+ * Z1 firmware behaviour we refuse or flag (research/tool-state.md):
+ *  - `G10 L2` stores the offset as typed, but any G10 with a Z word also clears the tool length
+ *    offset and re-bases REFMZ to the current tool (Robot.cpp:576-579), so the readout jumps by the
+ *    old TLO. Blocked; the L20 equivalent is suggested.
+ *  - `G10 L20 Pn` computes the new offset from the *active* WCS's work position (Robot.cpp:583-590),
+ *    so for a WCS that is not active it adds to the stored value instead of replacing it. Blocked
+ *    unless n is 0 or the active WCS's number.
+ *  - `M6 Tn` with Tn already the active tool does nothing (ATCHandler.cpp:2042): no swap, no
+ *    length measurement. Confirm, with the reason.
+ */
+function firmwareQuirks(ctx: LineCtx, t: string, parsed: ParsedLine): void {
+  const { w, out } = ctx;
+  let isG10 = false;
+  let l: number | undefined;
+  if (parsed.kind === "gcode") {
+    isG10 = parsed.words.some((wd) => wd.letter === "G" && Math.round(wd.value * 10) === 100);
+    l = wordVal(parsed, "L");
+  } else if (parsed.kind === "error") {
+    const u = t.toUpperCase();
+    isG10 = /G\s*0*10(?![\d.])/.test(u);
+    const lm = /L\s*(\d+)/.exec(u);
+    l = lm ? Number(lm[1]) : undefined;
+  }
+  if (isG10 && l === 2) {
+    out.push({ verdict: "blocked", category: "unsafe_offset", reason: g10L2Reason(w, t, parsed) });
+  } else if (isG10 && l === 20) {
+    const p = wordVal(parsed, "P") ?? 0;
+    const st = w.p.state;
+    const selects = parsed.kind === "gcode" && parsed.words.some((wd) => wd.letter === "G" && wd.value >= 54 && wd.value < 60);
+    if (selects) {
+      out.push({
+        verdict: "blocked",
+        category: "unsafe_offset",
+        reason: `${code(t)} selects a WCS and stores an offset on the same line; put the WCS select (e.g. G55) on its own step first, then use G10 L20 P0`,
+      });
+    } else if (p !== 0) {
+      const target = Number.isInteger(p) && p >= 1 && p <= FW_WCS.length ? FW_WCS[p - 1] : undefined;
+      const active = w.activeKnown ? st.activeWcs : undefined;
+      if (target === undefined || target !== active) {
+        out.push({
+          verdict: "blocked",
+          category: "unsafe_offset",
+          reason:
+            `${code(t)} is a cumulative store into a non-active WCS: the Z1 computes G10 L20 P${fmtNum(p)} from the ` +
+            `${active ?? "active (unknown)"} work position, so ${target ?? `P${fmtNum(p)}`} would be added to, not replaced. ` +
+            `Select ${target ?? "the WCS"} first (its own step), then use G10 L20 P0`,
+        });
+      }
+    }
+  }
+
+  // M6 Tn when Tn is already the active tool
+  if (parsed.kind === "gcode" && parsed.words.some((wd) => wd.letter === "M" && Math.round(wd.value * 10) === 60)) {
+    const tn = wordVal(parsed, "T");
+    if (tn === undefined) {
+      out.push({
+        verdict: "confirm",
+        category: "tool_change",
+        reason: `${code(t)} has no T word on the same line; the Z1 firmware only acts on M6 with T (M6 Tn), so this may do nothing`,
+      });
+    } else if (w.tool !== undefined && tn === w.tool) {
+      out.push({
+        verdict: "confirm",
+        category: "tool_change",
+        reason: `T${fmtNum(tn)} is already the active tool, so the firmware will skip the change (no swap, no length measurement); use a forced change (M493.2 relabel first, e.g. M493.2 T-1, then M6 T${fmtNum(tn)})`,
+      });
+    }
+  }
+}
+
+function g10L2Reason(w: World, t: string, parsed: ParsedLine): string {
+  const base =
+    `${code(t)} uses G10 L2, which is never sent: the Z1 stores the typed offset but also clears the tool length offset ` +
+    `and re-bases REFMZ to the current tool, so the readout jumps by the old TLO (2026-11-29: Z jumped 10.569)`;
+  const jump = wordVal(parsed, "Z") !== undefined && w.tlo !== undefined && Math.abs(w.tlo) > EPS ? ` Here Z would jump by ${fmtDist(w.tlo)} mm.` : "";
+  // Suggest the L20 equivalent: the work value that gives the same stored offset at the current position.
+  const st = w.p.state;
+  const known = (st.uncertain.position & XYZ) === 0 && !w.noPosException;
+  const parts: string[] = [];
+  if (known && parsed.kind === "gcode") {
+    for (const ax of ["x", "y", "z"] as const) {
+      const v = wordVal(parsed, ax.toUpperCase());
+      if (v === undefined) continue;
+      parts.push(`${ax.toUpperCase()}${fmtNum(st.mpos[ax] - st.g92Offset[ax] - v)}`);
+    }
+  }
+  const p = wordVal(parsed, "P") ?? 0;
+  const sel = p !== 0 && Number.isInteger(p) && p >= 1 && p <= FW_WCS.length ? ` (select ${FW_WCS[p - 1]} first if it is not active)` : "";
+  const alt = parts.length > 0 ? `\`G10 L20 P0 ${parts.join(" ")}\`${sel}` : `\`G10 L20 P0\` with the work value you want at the current position${sel}`;
+  return `${base}.${jump} Use the L20 equivalent instead: ${alt}, then re-read $# to check the readout`;
+}
+
+function fmtNum(v: number): string {
+  const r = Math.round(v * 1000) / 1000;
+  return String(Object.is(r, -0) ? 0 : r);
+}
+
+function probeGate(ctx: LineCtx): void {
+  const { w, out } = ctx;
+  const pr = w.probe;
+  const tool = w.tool !== undefined ? `T${fmtNum(w.tool)}` : "unknown";
+  if (pr === undefined) {
+    out.push({
+      verdict: "blocked",
+      category: "probe_not_ready",
+      reason: "Probe state unknown (the controller has not read the active tool), so probing is blocked; run a probe check first",
+    });
+  } else if (!pr.registered) {
+    out.push({
+      verdict: "blocked",
+      category: "probe_not_ready",
+      reason:
+        `The machine has not registered the probe: the active tool is ${tool}, not T9999 (3D probe) or T0 (wired probe). ` +
+        `Even with the probe in the spindle, the Z1 would use ${tool === "unknown" ? "the wrong tool" : tool}'s length (the 2026-11-28 crashes). ` +
+        `Register it first (Register probe: M493.2 T9999, then M491 to measure it), then re-check`,
+    });
+  } else if (pr.alive === false) {
+    out.push({
+      verdict: "blocked",
+      category: "probe_not_ready",
+      reason: "Probe signal check failed (M492.3: probe dead or not set): reseat, retry, or test the probe input in diagnostics",
+    });
+  }
 }
 
 interface Z1Code {
-  kind: "probe" | "tool_change" | "laser" | "accessory";
+  kind: "probe" | "tool_change" | "laser" | "accessory" | "raw";
   name: string;
   text: string;
+  /** The macro moves the machine (homed-gated in firmware). */
+  motion?: boolean;
 }
 
 const ACCESSORY_M = new Set([8210, 8220, 8010, 8020, 8110, 8120, 8310, 8320, 8410, 8420, 8510, 8520, 8610, 8620, 3310, 3320]);
@@ -359,7 +558,14 @@ function z1MCode(c: number): Z1Code | undefined {
   const name = `M${c % 10 === 0 ? c / 10 : (c / 10).toFixed(1)}`;
   if (ACCESSORY_M.has(c)) return { kind: "accessory", name, text: `Switches an accessory (${name})` };
   if (c === 4950 || c === 4953 || (c >= 4800 && c <= 4809)) {
-    return { kind: "probe", name, text: `Run the Z1 probing routine ${name} (it moves the machine and probes)` };
+    return { kind: "probe", name, text: `Run the Z1 probing routine ${name} (it moves the machine and probes)`, motion: true };
+  }
+  if (c === 4910) {
+    return { kind: "tool_change", name, text: "Measure the active tool on the tool setter (M491): moves to the setter, probes, and sets TLO/TOOLMZ", motion: true };
+  }
+  if (c === 4932) return { kind: "tool_change", name, text: "Set the active tool number without measuring it (M493.2)" };
+  if (c === 4923) {
+    return { kind: "raw", name, text: "Check the probe signal (M492.3); the firmware halts (alarm 12) unless the probe triggered in the last 10 s" };
   }
   if (c === 4901 || c === 4902) {
     return { kind: "tool_change", name, text: c === 4901 ? `Wait for a manual tool change (${name})` : `Continue after the manual tool change (${name})` };
@@ -465,6 +671,7 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
     }
 
     if (m.kind === "probe") {
+      probeGate(ctx);
       out.push({ verdict: "confirm", category: "probe", reason: probeText(m) });
       if (fromMask !== 0) {
         out.push({
@@ -695,7 +902,7 @@ export function defaultConfirmPrompt(step: StepInput, verdict: StepVerdict, star
     let frags = promptFragments.get(verdict);
     if (frags === undefined && isVec3(start)) {
       const v = classifyStep(
-        { mpos: start, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: "Idle" },
+        { mpos: start, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: "Idle", tool: undefined, probe: { registered: true, alive: undefined } },
         step,
         { clearanceZ: -1, clearanceTolerance: 0.05, travel: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, confirm: {}, denylist: [], positionTolerance: 0.1 },
       );

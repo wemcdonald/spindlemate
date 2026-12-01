@@ -10,6 +10,7 @@ import { Store } from "../src/store.js";
 class ScriptedDriver extends EventEmitter implements PlanDriver {
   connection: ConnectionState = "connected";
   lastStatus: MachineStatus | undefined;
+  statusAt: number | undefined = Date.now();
   sent: string[] = [];
   realtimes: string[] = [];
   pos: Vec3 = { x: -1, y: -1, z: -1 };
@@ -37,6 +38,7 @@ class ScriptedDriver extends EventEmitter implements PlanDriver {
       wpos: { ...this.pos, a: 0 },
       haltReason: this.haltReason,
     } as unknown as MachineStatus;
+    if (this.connection !== "stale") this.statusAt = Date.now();
     this.emit("status", this.lastStatus);
   }
   async command(line: string, _source: CommandSource): Promise<string[]> {
@@ -106,7 +108,7 @@ function setup(mode: Plan["mode"] = "plan_with_checkpoints") {
     classifier,
     safety: () => DEFAULT_SAFETY_CONFIG,
     approvalMode: () => mode,
-    snapshot: async () => ({ mpos: { ...driver.pos }, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: driver.state }),
+    snapshot: async () => ({ mpos: { ...driver.pos }, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: driver.state, tool: 9999, probe: { registered: true, alive: true } }),
     parseProbe: (l) => {
       const m = /^\[PRB:(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(?:,[^:]*)?:(\d)\]$/.exec(l);
       return m ? { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]), success: m[4] === "1" } : undefined;
@@ -205,6 +207,29 @@ describe("PlanService", () => {
     driver.connection = "connected";
     svc.continue(p.id);
     await until(() => p.status === "done");
+  });
+
+  it("stale link: motion steps pause with link_lost 'stale: last status Ns ago'; reads still run", async () => {
+    const { svc, driver } = setup();
+    driver.connection = "stale";
+    driver.statusAt = Date.now() - 4200;
+    const p = await svc.submit(
+      { title: "t", summary: "", steps: [{ description: "read", gcode: ["$#"] }, { description: "up", gcode: ["G53 G0 Z-1"] }] },
+      "ui",
+    );
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    expect(p.steps[0]!.status).toBe("done"); // read-only step ran while stale
+    expect(p.pause).toMatchObject({ kind: "link_lost", step: 1 });
+    expect(p.pause?.kind === "link_lost" && p.pause.message).toMatch(/^stale: last status 4\.\d+s ago/);
+    expect(driver.sent).not.toContain("G53 G0 Z-1");
+    svc.continue(p.id); // still stale: pauses again, nothing sent
+    await until(() => p.status === "paused");
+    expect(driver.sent).not.toContain("G53 G0 Z-1");
+    driver.connection = "connected";
+    svc.continue(p.id);
+    await until(() => p.status === "done");
+    expect(driver.sent).toContain("G53 G0 Z-1");
   });
 
   it("stop sends hold + reset and aborts the plan", async () => {

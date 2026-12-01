@@ -7,7 +7,17 @@ import type { PlanInput, StepInput } from "@mc/protocol";
  * Z1 firmware facts (research/probing-wcs.md): G38.x axis words are relative deltas; results come
  * back as `[PRB:x,y,z:1]` in machine coordinates; a G38.2 miss raises alarm 3. All moves here are
  * machine coordinates (G53) or short relative moves, so they don't depend on the active WCS.
- * The 3D probe must already be installed and connected; every descent asks first.
+ * Every descent asks first.
+ *
+ * Probe registration (brief incident 1, ui-design section 6 item 3): the machine must have the probe
+ * registered as the active tool (T9999 3D / T0 wired) and its signal check must not have failed.
+ * Each probe routine starts with a requirement step that re-reads the tool table (M498, a pure read);
+ * the executor re-classifies every step against the live snapshot, so a probe step is blocked if the
+ * probe is not registered or its check failed.
+ *
+ * Zeroing (ui-design section 6 item 2): only ever `G10 L20 P0` (the active WCS). `G10 L20 Pn` into a
+ * WCS that is not active adds to it on the Z1, so a routine that targets a setup's WCS selects it on
+ * its own step first, then zeroes with P0, then re-reads `$#` and captures the readout to verify.
  */
 
 const f3 = (n: number) => Number(n.toFixed(3)).toString();
@@ -43,12 +53,41 @@ export interface ProbeZOpts extends ClearanceOpts {
   zeroWcs?: string;
 }
 
-const WCS_P: Record<string, number> = { G54: 1, G55: 2, G56: 3, G57: 4, G58: 5, G59: 6 };
+const WCS_NAMES = new Set(["G54", "G55", "G56", "G57", "G58", "G59"]);
+
+/** First step of every probe routine: the probe must be registered and its signal check not failed. */
+export const probeRequirement = (): StepInput => ({
+  description:
+    "Requirement: the probe is registered as the active tool (T9999 3D probe or T0 wired probe) and its signal check has not failed. Re-reads the tool table (M498).",
+  gcode: ["M498"],
+  risk: "low",
+});
+
+/**
+ * Zero one or more axes of a WCS at the current position: select it (own step), `G10 L20 P0`, then
+ * re-read `$#` and capture the work readout on the first axis (should read the given value).
+ */
+export function zeroSteps(wcs: string, axes: Partial<Record<"X" | "Y" | "Z", number>>, why: string): StepInput[] {
+  if (!WCS_NAMES.has(wcs)) throw new Error(`Unknown WCS ${wcs}`);
+  const words = (Object.entries(axes) as ["X" | "Y" | "Z", number][]).map(([a, v]) => `${a}${f3(v)}`);
+  if (words.length === 0) throw new Error("zeroSteps: no axes");
+  const first = Object.keys(axes)[0]!.toLowerCase() as "x" | "y" | "z";
+  return [
+    { description: `Select ${wcs} so the zero goes into it (G10 L20 P0 only writes the active WCS)`, gcode: [wcs], risk: "low" },
+    { description: `Set ${wcs} ${words.join(" ")} ${why}`, gcode: [`G10 L20 P0 ${words.join(" ")}`], risk: "medium" },
+    {
+      description: `Verify: re-read the offsets ($#); work ${first.toUpperCase()} should now read ${f3(axes[first.toUpperCase() as "X"]!)}`,
+      gcode: ["$#"],
+      capture: { kind: "position", name: `${wcs}_${first}_readout`, frame: "work" },
+      risk: "low",
+    },
+  ];
+}
 
 export function probeZ(o: ProbeZOpts): PlanInput {
   const cz = o.clearanceZ ?? -1;
   const feed = o.feed ?? 100;
-  const steps: StepInput[] = [retract(cz)];
+  const steps: StepInput[] = [probeRequirement(), retract(cz)];
   if (o.x !== undefined && o.y !== undefined) steps.push(travelXY(o.x, o.y));
   if (o.rapidDown && o.rapidDown > 0) {
     steps.push({
@@ -65,20 +104,12 @@ export function probeZ(o: ProbeZOpts): PlanInput {
     capture: { kind: "probe", name: "topZ", axis: "z" },
     risk: "high",
   });
-  if (o.zeroWcs) {
-    const p = WCS_P[o.zeroWcs];
-    if (p === undefined) throw new Error(`Unknown WCS ${o.zeroWcs}`);
-    steps.push({
-      description: `Set ${o.zeroWcs} Z zero at the contact point`,
-      gcode: [`G10 L20 P${p} Z0`],
-      risk: "medium",
-    });
-  }
+  if (o.zeroWcs) steps.push(...zeroSteps(o.zeroWcs, { Z: 0 }, "at the contact point"));
   steps.push({ description: "Back off 2 mm", gcode: ["G91 G0 Z2", "G90"], risk: "low" });
   steps.push(retract(cz));
   return {
     title: `Probe Z${o.zeroWcs ? ` and zero ${o.zeroWcs}` : ""}`,
-    summary: `Retract, ${o.x !== undefined ? "move to the probe point at clearance, " : ""}probe down up to ${f3(o.maxDepth)} mm${o.zeroWcs ? `, set ${o.zeroWcs} Z0 at the top` : ""}, retract. Needs the 3D probe installed.`,
+    summary: `Check the probe is registered, retract, ${o.x !== undefined ? "move to the probe point at clearance, " : ""}probe down up to ${f3(o.maxDepth)} mm${o.zeroWcs ? `, select ${o.zeroWcs} and set Z0 at the top (G10 L20 P0), verify the readout` : ""}, retract. Needs the probe registered as the active tool.`,
     steps,
   };
 }
@@ -127,6 +158,7 @@ export function cornerXY(o: CornerOpts): PlanInput {
   const yMid = o.cornerY + so; // a bit in from the corner along the left face
   const xMid = o.cornerX + so;
   const steps: StepInput[] = [
+    probeRequirement(),
     retract(cz),
     travelXY(o.cornerX - so, yMid),
     { description: `Lower beside the left face to Z${f3(zProbe)} (machine)`, gcode: [`G90 G53 G0 Z${f3(zProbe)}`], risk: "high", expect: "Probe is left of the stock, below its top" },
@@ -141,7 +173,7 @@ export function cornerXY(o: CornerOpts): PlanInput {
   ];
   return {
     title: `Probe front-left corner${o.zeroWcs ? ` and zero ${o.zeroWcs} XY` : ""}`,
-    summary: `Probe the left and front faces ${f3(depth)} mm below the top. Corner = (leftX + r, frontY + r) with tip radius r = ${f3(o.tipRadius ?? 1)} mm. Needs the 3D probe installed.${o.zeroWcs ? " Zeroing XY is a follow-up step once the corner is known." : ""}`,
+    summary: `Probe the left and front faces ${f3(depth)} mm below the top. Corner = (leftX + r, frontY + r) with tip radius r = ${f3(o.tipRadius ?? 1)} mm. Needs the probe registered as the active tool.${o.zeroWcs ? " Zeroing XY is a follow-up step once the corner is known." : ""}`,
     steps,
   };
 }

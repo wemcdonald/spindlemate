@@ -25,6 +25,8 @@ import type { Store } from "./store.js";
 export interface PlanDriver {
   readonly connection: ConnectionState;
   lastStatus: MachineStatus | undefined;
+  /** When the last status report arrived (ms epoch), for the "stale: last status Ns ago" message. */
+  readonly statusAt: number | undefined;
   command(line: string, source: CommandSource, opts?: { expectReply?: boolean }): Promise<string[]>;
   realtime(action: "hold" | "resume" | "reset", source: CommandSource): void;
   abortJob(source?: CommandSource): Promise<void>;
@@ -87,6 +89,15 @@ class Interrupt extends Error {
 }
 
 const sourceOf = (s: PlanSource): CommandSource => (s === "ui" ? "ui" : s);
+
+/**
+ * A step that only reads (every finding is "read", or nothing but auto no-ops such as modal words or
+ * accessory switches) may run while the link is stale; anything else moves or writes and must not
+ * (brief section 8: no motion on stale state).
+ */
+export function isReadOnlyStep(v: StepVerdict): boolean {
+  return v.categories.length > 0 ? v.categories.every((c) => c === "read") : v.verdict === "auto";
+}
 const dist = (a: Vec3, b: Vec3) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
 
 /**
@@ -340,12 +351,14 @@ export class PlanService extends EventEmitter<PlanEvents> {
     for (;;) {
       this.checkStop(plan);
       try {
-        await this.waitIdle(plan, step);
+        this.checkStale(step, step.verdict);
+        await this.waitIdle(plan, step, true);
         // Re-classify against the live machine right before running.
         const snap = await this.deps.snapshot();
         const live = this.deps.classifier.step(snap, step, this.deps.safety());
         step.verdict = live;
         if (live.verdict === "blocked") throw new Error(`Step ${step.index + 1} blocked: ${live.reasons.join("; ")}`);
+        this.checkStale(step, live);
         const needsConfirm = live.verdict === "confirm" || plan.mode === "per_step";
         if (needsConfirm && !this.confirmed.get(plan.id)?.has(step.index)) {
           step.status = "awaiting_confirm";
@@ -446,8 +459,8 @@ export class PlanService extends EventEmitter<PlanEvents> {
     return { name: spec.name, value: w, at };
   }
 
-  /** Wait until the machine is Idle; turn alarms, holds and link loss into pauses. */
-  private async waitIdle(plan: Plan, step: PlanStep): Promise<void> {
+  /** Wait until the machine is Idle; turn alarms, holds and link loss into pauses. `beforeStep`: also refuse a stale link for motion steps. */
+  private async waitIdle(plan: Plan, step: PlanStep, beforeStep = false): Promise<void> {
     const timeout = this.deps.idleTimeoutMs ?? 180_000;
     const need = this.deps.settlePolls ?? 2;
     const end = Date.now() + timeout;
@@ -456,6 +469,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
     for (;;) {
       this.checkStop(plan);
       this.checkLink(step);
+      if (beforeStep) this.checkStale(step, step.verdict);
       const st = this.deps.driver.lastStatus;
       if (st && st !== lastSeen) {
         lastSeen = st;
@@ -495,6 +509,14 @@ export class PlanService extends EventEmitter<PlanEvents> {
   private checkLink(step: PlanStep): void {
     const c = this.deps.driver.connection;
     if (c !== "connected" && c !== "stale") throw new Interrupt({ kind: "link_lost", step: step.index, message: `Machine connection ${c}` }, undefined);
+  }
+
+  /** Before a step starts: a stale link pauses motion steps (link_lost); read-only steps may still run. */
+  private checkStale(step: PlanStep, verdict: StepVerdict): void {
+    if (this.deps.driver.connection !== "stale" || isReadOnlyStep(verdict)) return;
+    const at = this.deps.driver.statusAt;
+    const age = at === undefined ? "no status received" : `last status ${((Date.now() - at) / 1000).toFixed(1)}s ago`;
+    throw new Interrupt({ kind: "link_lost", step: step.index, message: `stale: ${age}; motion is refused until the machine reports again` }, undefined);
   }
 
   private pauseFor(plan: Plan, pause: PauseReason): Promise<void> {

@@ -16,6 +16,7 @@ import type { NativeMessage, Provider, ToolCall, ToolResult, TurnRequest, TurnRe
 export class ScriptedDriver extends EventEmitter implements PlanDriver {
   connection: ConnectionState = "connected";
   lastStatus: MachineStatus | undefined;
+  statusAt: number | undefined = Date.now();
   lastDiagnose: Diagnose | undefined;
   sent: string[] = [];
   pos: Vec3 = { x: -1, y: -1, z: -1 };
@@ -34,6 +35,7 @@ export class ScriptedDriver extends EventEmitter implements PlanDriver {
   }
   publish() {
     this.lastStatus = { state: this.state, mpos: { ...this.pos, a: undefined }, wpos: { ...this.pos, a: undefined }, haltReason: this.haltReason, tool: { number: 1, tlo: -12.5, extra: [] } } as unknown as MachineStatus;
+    if (this.connection !== "stale") this.statusAt = Date.now();
     this.emit("status", this.lastStatus);
   }
   async command(line: string, _source: CommandSource): Promise<string[]> {
@@ -105,7 +107,7 @@ export function rig(opts: { mode?: Plan["mode"]; store?: Store; readOffsets?: ()
     classifier: testClassifier,
     safety: () => DEFAULT_SAFETY_CONFIG,
     approvalMode: () => mode,
-    snapshot: async () => ({ mpos: { ...driver.pos }, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: driver.state }),
+    snapshot: async () => ({ mpos: { ...driver.pos }, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: driver.state, tool: 9999, probe: { registered: true, alive: true } }),
     parseProbe,
     idleTimeoutMs: 2000,
   });

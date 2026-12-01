@@ -1,0 +1,574 @@
+/**
+ * Machine-state service: owns ToolState, ProbeState and the WCS table, detects every change to a
+ * WCS entry, G92, TLO, TOOLMZ or REFMZ, attributes it to a cause, persists it, and can explain a
+ * readout or build an undo plan.
+ *
+ * Sources (research/tool-state.md):
+ *  - status `T:tool,tlo[,target]` (Kernel.cpp:448-458), every poll: active tool + live TLO.
+ *  - `$#` (SimpleShell.cpp:1414-1481): WCS table, G92, `[TL0:z]`.
+ *  - `M498` (ATCHandler.cpp:2744-2750): TOOL, TLO, TOOLMZ, REFMZ (EEPROM copies, kept in RAM).
+ *  - `$G`: active WCS.
+ *  - text `ERROR: ... Probe dead or not set ...` (M492.3, also the check at the end of M491/M6 for a
+ *    probe tool) and alarm 12: probe signal check failed.
+ *
+ * Reads `$#` + `M498` + `$G` on connect, every `idlePollMs` while Idle (never during a job or an
+ * upload), and once the machine is Idle after any command that can change offsets or tools.
+ */
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
+import {
+  PROBE_DEAD_RE,
+  parseActiveWcs,
+  parseM498,
+  parseOffsets,
+  parseProbeCheck,
+  probeKindOf,
+  type ConnectionState,
+  type MachineStatus,
+  type OffsetChange,
+  type OffsetDiff,
+  type Plan,
+  type PlanInput,
+  type ProbeState,
+  type ReadoutExplanation,
+  type SafetySnapshot,
+  type StepInput,
+  type ToolState,
+  type WcsOffset,
+} from "@mc/protocol";
+import type { CommandSource } from "./driver.js";
+import type { ProbeStateSource } from "./snapshot.js";
+import type { Store } from "./store.js";
+
+/** The slice of MachineDriver this service needs. */
+export interface MachineStateDriver {
+  readonly connection: ConnectionState;
+  readonly lastStatus: MachineStatus | undefined;
+  readonly uploading: boolean;
+  command(line: string, source: CommandSource, opts?: { expectReply?: boolean }): Promise<string[]>;
+  on(event: "status", fn: (s: MachineStatus) => void): unknown;
+  on(event: "connection", fn: (c: ConnectionState) => void): unknown;
+  on(event: "sent", fn: (line: string, source: CommandSource) => void): unknown;
+  on(event: "text", fn: (line: string) => void): unknown;
+}
+
+/** The slice of PlanService this service needs. */
+export interface MachineStatePlans {
+  readonly active: Plan | undefined;
+  submit(input: PlanInput, source: "ui"): Promise<Plan>;
+}
+
+export interface MachineStateOptions {
+  /** Re-read the tables this often while Idle. */
+  idlePollMs: number;
+  /** A command sent up to this long before the old value was last seen can still explain a change (reply latency). */
+  causeSlackMs: number;
+  /** Wait this long after a relevant command before re-reading (if the machine is already Idle). */
+  settleMs: number;
+}
+
+export const DEFAULT_MACHINE_STATE_OPTIONS: MachineStateOptions = { idlePollMs: 10_000, causeSlackMs: 2_000, settleMs: 300 };
+
+export interface MachineStateDeps {
+  driver: MachineStateDriver;
+  store: Store;
+  plans: MachineStatePlans;
+  options?: Partial<MachineStateOptions>;
+}
+
+export interface MachineStateEvents {
+  toolState: [ToolState, ProbeState];
+  offsetChange: [OffsetChange];
+  notify: ["info" | "success" | "warning" | "error", string, string | undefined];
+}
+
+type Axis = "x" | "y" | "z" | "a";
+
+/** Commands that can change offsets, TLO/REFMZ/TOOLMZ, the active tool or the active WCS. */
+const RELEVANT = /G\s*0*10(?![\d.])|G\s*0*92|M\s*0*6(?![\d.])|M\s*49[0-3]|T\s*-?\d|^play\b|G\s*0*38|M\s*495|M\s*480|^\$H|G\s*0*28|G\s*0*5[4-9]/i;
+/** Values from different sources differ in the last digit (status 3 dp, `$#` 4 dp). */
+const TOL = 6e-4;
+const WCS_TARGET = /^(G5[4-9](?:\.[1-3])?)\.([XYZA])$/;
+const UNDO_WCS = new Set(["G54", "G55", "G56", "G57", "G58", "G59"]);
+
+export const PROBE_FAIL_TEXT =
+  "Probe signal check failed: reseat, retry, or test the probe input in diagnostics. (The firmware's M492.3 only passes within 10 s of a probe trigger, and halts with alarm 12 otherwise; clear it with $X.)";
+
+interface SentCommand {
+  line: string;
+  source: CommandSource;
+  ts: number;
+  plan: { planId: string; step: number } | undefined;
+}
+
+const f3 = (n: number) => {
+  const r = Math.round(n * 1000) / 1000;
+  return (Object.is(r, -0) ? 0 : r).toFixed(3);
+};
+const fv = (n: number) => String(Number(f3(n)));
+
+export class MachineStateService extends EventEmitter<MachineStateEvents> implements ProbeStateSource {
+  private readonly opts: MachineStateOptions;
+  private readonly values = new Map<string, { v: number; at: number }>();
+  private toolState: ToolState = { tool: undefined, tlo: undefined, toolMz: undefined, refMz: undefined, refMzTool: undefined, readAt: undefined };
+  private probeState: ProbeState = { registered: false, which: undefined, alive: undefined, checkedAt: undefined, message: undefined };
+  private wcsTable: Partial<Record<string, WcsOffset>> = {};
+  private g92: WcsOffset | undefined;
+  private active: string | undefined;
+  private tablesAt: number | undefined;
+  /** Tool that was active when TOOLMZ was last measured (resolved once the machine settles). */
+  private toolMzTool: number | undefined;
+  private toolMzPending = false;
+  private commands: SentCommand[] = [];
+  private lastPlay: SentCommand | undefined;
+  private jobActive = false;
+  private jobEndedAt: number | undefined;
+  private refreshPending = false;
+  private refreshing: Promise<void> | undefined;
+  private settleTimer: NodeJS.Timeout | undefined;
+  private pollTimer: NodeJS.Timeout | undefined;
+  private lastAlarm: number | undefined;
+  private readonly insert: Database.Statement;
+
+  constructor(private readonly deps: MachineStateDeps) {
+    super();
+    this.opts = { ...DEFAULT_MACHINE_STATE_OPTIONS, ...(deps.options ?? {}) };
+    const db = deps.store.db;
+    db.exec(`CREATE TABLE IF NOT EXISTS offset_changes (
+      id TEXT PRIMARY KEY, ts INTEGER NOT NULL, unexplained INTEGER NOT NULL, json TEXT NOT NULL
+    ); CREATE INDEX IF NOT EXISTS offset_changes_ts ON offset_changes(ts);`);
+    this.insert = db.prepare("INSERT INTO offset_changes (id, ts, unexplained, json) VALUES (?, ?, ?, ?)");
+    const d = deps.driver;
+    d.on("status", (s) => this.onStatus(s));
+    d.on("connection", (c) => this.onConnection(c));
+    d.on("sent", (l, src) => this.onSent(l, src));
+    d.on("text", (l) => this.onText(l));
+  }
+
+  start(): void {
+    this.stop();
+    this.pollTimer = setInterval(() => {
+      if (this.canRead()) void this.refresh().catch(() => undefined);
+    }, this.opts.idlePollMs);
+    this.pollTimer.unref();
+    if (this.deps.driver.connection === "connected") this.scheduleRefresh(0);
+  }
+
+  stop(): void {
+    clearInterval(this.pollTimer);
+    clearTimeout(this.settleTimer);
+    this.pollTimer = undefined;
+    this.settleTimer = undefined;
+  }
+
+  get tool(): ToolState {
+    return { ...this.toolState };
+  }
+  get probe(): ProbeState {
+    return { ...this.probeState };
+  }
+  /** Active WCS name from the last `$G` read. */
+  get activeWcs(): string | undefined {
+    return this.active;
+  }
+  /** Last WCS table read (`$#`). */
+  get wcs(): Partial<Record<string, WcsOffset>> {
+    return { ...this.wcsTable };
+  }
+
+  /** For the classifier snapshot: undefined until the active tool is known (probing then blocked). */
+  probeSnapshot(): SafetySnapshot["probe"] {
+    if (this.toolState.tool === undefined) return undefined;
+    return { registered: this.probeState.registered, alive: this.probeState.alive };
+  }
+
+  // ---------------------------------------------------------------- reads
+
+  private canRead(): boolean {
+    const d = this.deps.driver;
+    return d.connection === "connected" && !d.uploading && !this.jobActive && d.lastStatus?.state === "Idle";
+  }
+
+  /** Re-read `$#`, `M498` and `$G` (pure reads, allowed read-only) and diff them against what we had. */
+  refresh(): Promise<void> {
+    if (this.refreshing) {
+      this.refreshPending = true;
+      return this.refreshing;
+    }
+    const d = this.deps.driver;
+    if ((d.connection !== "connected" && d.connection !== "stale") || d.uploading || this.jobActive) {
+      this.refreshPending = true;
+      return Promise.resolve();
+    }
+    this.refreshPending = false;
+    this.refreshing = (async () => {
+      try {
+        const off = parseOffsets(await d.command("$#", "server"));
+        const at = Date.now();
+        const vals: Record<string, number | undefined> = {};
+        for (const [name, o] of Object.entries(off.wcs)) {
+          if (!o) continue;
+          this.wcsTable[name] = o;
+          vals[`${name}.X`] = o.x;
+          vals[`${name}.Y`] = o.y;
+          vals[`${name}.Z`] = o.z;
+          vals[`${name}.A`] = o.a;
+        }
+        if (off.g92) {
+          this.g92 = off.g92;
+          vals["G92.X"] = off.g92.x;
+          vals["G92.Y"] = off.g92.y;
+          vals["G92.Z"] = off.g92.z;
+        }
+        if (off.tlo !== undefined) {
+          vals["TLO"] = off.tlo;
+          if (this.deps.driver.lastStatus?.tool === undefined) this.toolState.tlo = off.tlo;
+        }
+        let table: ReturnType<typeof parseM498> | undefined;
+        try {
+          table = parseM498(await d.command("M498", "server"));
+        } catch {
+          table = undefined;
+        }
+        if (table) {
+          vals["TOOLMZ"] = table.toolMz;
+          vals["REFMZ"] = table.refMz;
+          if (table.toolMz !== undefined) this.toolState.toolMz = table.toolMz;
+          if (table.refMz !== undefined) this.toolState.refMz = table.refMz;
+          if (this.deps.driver.lastStatus?.tool === undefined) {
+            if (table.tool !== undefined) this.setTool(table.tool);
+            if (table.tlo !== undefined && off.tlo === undefined) this.toolState.tlo = table.tlo;
+          }
+        }
+        try {
+          this.active = parseActiveWcs(await d.command("$G", "server")) ?? this.active;
+        } catch {
+          /* keep the last known */
+        }
+        this.tablesAt = at;
+        this.toolState.readAt = at;
+        this.ingest(vals, at);
+        this.emitTool();
+      } finally {
+        this.refreshing = undefined;
+      }
+      if (this.refreshPending && this.canRead()) this.scheduleRefresh(this.opts.settleMs);
+    })();
+    return this.refreshing;
+  }
+
+  private scheduleRefresh(ms: number): void {
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = undefined;
+      if (this.canRead()) void this.refresh().catch(() => undefined);
+      else this.refreshPending = true;
+    }, ms);
+    this.settleTimer.unref();
+  }
+
+  // ---------------------------------------------------------------- driver events
+
+  private prevConnection: ConnectionState | undefined;
+  private onConnection(c: ConnectionState): void {
+    const prev = this.prevConnection;
+    this.prevConnection = c;
+    // (Re)connected: read everything, so changes made while we were away (Studio, pendant) show up.
+    if (c === "connected" && prev !== "connected" && prev !== "stale") this.scheduleRefresh(this.opts.settleMs);
+    if (c === "disconnected" || c === "released" || c === "busy") this.refreshPending = true;
+  }
+
+  private onSent(line: string, source: CommandSource): void {
+    if (source === "server" && !/^play\b/i.test(line)) return; // our own reads
+    if (!RELEVANT.test(line)) return;
+    const a = this.deps.plans.active;
+    const step = a && (a.status === "running" || a.status === "paused") && a.current !== undefined ? { planId: a.id, step: a.current } : undefined;
+    const cmd: SentCommand = { line, source, ts: Date.now(), plan: step };
+    this.commands.push(cmd);
+    if (this.commands.length > 200) this.commands.splice(0, this.commands.length - 200);
+    if (/^play\b/i.test(line)) this.lastPlay = cmd;
+    this.refreshPending = true;
+    this.scheduleRefresh(this.opts.settleMs);
+  }
+
+  private onText(line: string): void {
+    if (PROBE_DEAD_RE.test(line)) this.markProbeDead(line.trim());
+  }
+
+  private onStatus(s: MachineStatus): void {
+    const now = Date.now();
+    const inJob = s.progress !== undefined && (s.state === "Run" || s.state === "Pause" || s.state === "Tool" || s.state === "Hold");
+    if (inJob) this.jobActive = true;
+    else if (this.jobActive) {
+      this.jobActive = false;
+      this.jobEndedAt = now;
+      this.refreshPending = true; // job end: offsets may have changed inside the file
+    }
+    if (s.tool) {
+      this.setTool(s.tool.number);
+      if (this.toolState.tlo === undefined || Math.abs(this.toolState.tlo - s.tool.tlo) > TOL) this.toolState.tlo = s.tool.tlo;
+      // While a re-read is due (a relevant command was just sent), let it pick up TLO together with
+      // the WCS / REFMZ values so one command gives one change record.
+      if (!this.refreshPending && !this.refreshing) this.ingest({ TLO: s.tool.tlo }, now);
+    }
+    if (this.toolMzPending && s.state === "Idle" && this.toolState.tool !== undefined && this.toolState.tool >= 0) {
+      this.toolMzPending = false;
+      this.toolMzTool = this.toolState.tool;
+    }
+    if (s.state === "Alarm" && s.haltReason === 12 && this.lastAlarm !== 12) this.markProbeDead("Alarm 12: probe dead or not set");
+    this.lastAlarm = s.state === "Alarm" ? s.haltReason : undefined;
+    if (this.refreshPending && !this.refreshing && !this.settleTimer && this.canRead()) this.scheduleRefresh(this.opts.settleMs);
+  }
+
+  private setTool(t: number): void {
+    if (t === this.toolState.tool) return;
+    const known = this.toolState.tool !== undefined;
+    this.toolState.tool = t;
+    const which = probeKindOf(t);
+    this.probeState = {
+      registered: which !== undefined,
+      which,
+      // A different tool means a different (or re-seated) probe: the last signal check no longer applies.
+      alive: known ? undefined : this.probeState.alive,
+      checkedAt: known ? undefined : this.probeState.checkedAt,
+      message: undefined,
+    };
+    this.emitTool();
+  }
+
+  private markProbeDead(text: string): void {
+    this.probeState = { ...this.probeState, alive: false, checkedAt: Date.now(), message: PROBE_FAIL_TEXT };
+    this.deps.store.log("machine", "probe.check", { alive: false, text });
+    this.emitTool();
+    this.emit("notify", "warning", "Probe signal check failed", `${text}. Reseat, retry, or test the probe input in diagnostics.`);
+  }
+
+  private emitTool(): void {
+    this.emit("toolState", this.tool, this.probe);
+  }
+
+  // ---------------------------------------------------------------- change detection
+
+  private ingest(vals: Record<string, number | undefined>, at: number): void {
+    const diffs: OffsetDiff[] = [];
+    let since = Infinity;
+    for (const [k, v] of Object.entries(vals)) {
+      if (v === undefined || !Number.isFinite(v)) continue;
+      const old = this.values.get(k);
+      if (!old) {
+        this.values.set(k, { v, at });
+        continue;
+      }
+      if (Math.abs(old.v - v) > TOL) {
+        diffs.push({ target: k, before: old.v, after: v });
+        since = Math.min(since, old.at);
+        this.values.set(k, { v, at });
+      } else old.at = at;
+    }
+    if (diffs.length > 0) this.record(diffs, since, at);
+  }
+
+  private causeFor(since: number, at: number): OffsetChange["cause"] {
+    const from = since - this.opts.causeSlackMs;
+    const cmd = [...this.commands].reverse().find((c) => c.ts >= from && c.ts <= at);
+    if (cmd) return cmd.plan ? { kind: "plan", planId: cmd.plan.planId, step: cmd.plan.step } : { kind: "command", line: cmd.line, source: cmd.source };
+    // A job ran (or ended) since the old value was seen: the file's own G10/M6 lines.
+    if (this.lastPlay && (this.jobActive || (this.jobEndedAt !== undefined && this.jobEndedAt >= from))) {
+      return { kind: "command", line: this.lastPlay.line, source: this.lastPlay.source };
+    }
+    return { kind: "unexplained" };
+  }
+
+  private record(diffs: OffsetDiff[], since: number, at: number): void {
+    for (const d of diffs) {
+      if (d.target === "TOOLMZ") {
+        this.toolMzPending = true;
+        this.toolMzTool = undefined;
+      }
+      if (d.target === "REFMZ") this.toolState.refMzTool = this.toolMzPending ? this.toolState.tool : this.toolMzTool;
+    }
+    const cause = this.causeFor(since, at);
+    const change: OffsetChange = {
+      id: randomUUID(),
+      ts: at,
+      diffs,
+      cause,
+      undoable: diffs.some((d) => isUndoableTarget(d.target) && d.before !== undefined),
+    };
+    this.insert.run(change.id, change.ts, cause.kind === "unexplained" ? 1 : 0, JSON.stringify(change));
+    this.deps.store.log("server", "offset.change", change);
+    this.emit("offsetChange", change);
+    if (cause.kind === "unexplained") {
+      this.emit("notify", "warning", "Unexplained offset change", `${diffs.map(diffText).join("; ")}. Nothing this controller sent explains it (Studio, the pendant, or the firmware?).`);
+    }
+  }
+
+  /** Persisted changes, newest first. `targets`: only changes touching one of these (e.g. "G54.Z", "TLO"). */
+  changes(f: { limit?: number; targets?: string[]; sinceMs?: number } = {}): OffsetChange[] {
+    const limit = Math.min(500, Math.max(1, f.limit ?? 50));
+    const rows = this.deps.store.db
+      .prepare(`SELECT json FROM offset_changes ${f.sinceMs !== undefined ? "WHERE ts >= ?" : ""} ORDER BY ts DESC, rowid DESC LIMIT ?`)
+      .all(...(f.sinceMs !== undefined ? [f.sinceMs] : []), f.targets ? 1000 : limit) as { json: string }[];
+    let out = rows.map((r) => JSON.parse(r.json) as OffsetChange);
+    if (f.targets) {
+      const t = new Set(f.targets);
+      out = out.filter((c) => c.diffs.some((d) => t.has(d.target)));
+    }
+    return out.slice(0, limit);
+  }
+
+  getChange(id: string): OffsetChange | undefined {
+    const r = this.deps.store.db.prepare("SELECT json FROM offset_changes WHERE id = ?").get(id) as { json: string } | undefined;
+    return r ? (JSON.parse(r.json) as OffsetChange) : undefined;
+  }
+
+  // ---------------------------------------------------------------- explain
+
+  /** work = machine − WCS (+ G92) − TLO (Z only), with the last changes to each term (Robot.cpp:487). */
+  async explainReadout(axis: Axis): Promise<ReadoutExplanation> {
+    if ((this.tablesAt === undefined || Date.now() - this.tablesAt > 2000) && this.canRead()) await this.refresh().catch(() => undefined);
+    const st = this.deps.driver.lastStatus;
+    if (!st) throw new Error("No machine status yet");
+    const machine = st.mpos[axis];
+    if (machine === undefined) throw new Error(`The machine does not report ${axis.toUpperCase()}`);
+    const name = this.active;
+    if (name === undefined) throw new Error("Active WCS not read yet ($G)");
+    const off = this.wcsTable[name];
+    if (!off) throw new Error(`${name} offsets not read yet ($#)`);
+    const wcs = off[axis];
+    const tlo = axis === "z" ? (this.toolState.tlo ?? 0) : 0;
+    const g92 = axis === "a" ? 0 : (this.g92?.[axis] ?? 0);
+    const computed = machine - wcs + g92 - tlo;
+    const reported = st.wpos[axis];
+    const work = reported ?? computed;
+    const A = axis.toUpperCase();
+    let equation = `work ${A} ${f3(computed)} = machine ${f3(machine)} − ${name} ${f3(wcs)}`;
+    if (axis === "z") equation += ` − TLO ${f3(tlo)}`;
+    if (Math.abs(g92) > TOL) equation += ` + G92 ${f3(g92)}`;
+    if (reported !== undefined && Math.abs(reported - computed) > 0.005) equation += ` (the machine reports ${f3(reported)}; the tables may have changed since the last read)`;
+    const targets = [`${name}.${A}`, ...(axis === "z" ? ["TLO", "REFMZ", "TOOLMZ"] : []), ...(axis === "a" ? [] : [`G92.${A}`])];
+    return { axis, work, machine, wcs: { name, value: wcs }, tlo, equation, lastChanges: this.changes({ targets, limit: 5 }) };
+  }
+
+  // ---------------------------------------------------------------- probe actions
+
+  /**
+   * Send `M492.3` and record the result. Refused read-only (the driver's allowlist: it halts the
+   * machine on failure). Only meaningful with a probe tool, within 10 s of a probe trigger.
+   */
+  async probeCheck(source: CommandSource = "ui"): Promise<ProbeState> {
+    const t = this.toolState.tool;
+    if (t === undefined) throw new Error("Active tool unknown; wait for a status report");
+    if (probeKindOf(t) === undefined) throw new Error(`The active tool is T${t}, not a probe (T9999 3D / T0 wired): register the probe first`);
+    const r = parseProbeCheck(await this.deps.driver.command("M492.3", source));
+    if (r.alive === false) {
+      this.markProbeDead(r.message ?? "Probe dead or not set");
+    } else {
+      this.probeState = {
+        ...this.probeState,
+        alive: r.alive,
+        checkedAt: Date.now(),
+        message: r.alive === true ? "Probe signal OK (M492.3)" : `No verdict from M492.3${r.message !== undefined ? `: ${r.message}` : ""}`,
+      };
+      this.deps.store.log(source, "probe.check", { alive: r.alive, message: r.message });
+      this.emitTool();
+    }
+    return this.probe;
+  }
+
+  /**
+   * Register the probe as the active tool. `M493.2 Tn` only relabels (ATCHandler.cpp:2210-2240): TLO
+   * and TOOLMZ stay the previous tool's. So the plan also measures it (`M491`, which for a probe tool
+   * ends with the firmware's own M492.3 signal check) and re-reads the tables. Goes through the
+   * classifier and needs approval like any plan.
+   */
+  async probeRegister(kind: "3d" | "wired"): Promise<Plan> {
+    const t = kind === "3d" ? 9999 : 0;
+    const name = kind === "3d" ? "3D probe" : "wired probe";
+    const prev = this.toolState.tool;
+    const steps: StepInput[] = [
+      {
+        description: `Register the ${name} as the active tool (M493.2 T${t}). This only relabels the tool; it does not measure it.`,
+        gcode: [`M493.2 T${t}`],
+        risk: "medium",
+      },
+      {
+        description: `Measure the ${name} on the tool setter (M491), so TLO and TOOLMZ are the probe's${prev !== undefined && prev !== t ? `, not T${prev}'s` : ""}. The firmware checks the probe signal (M492.3) at the end.`,
+        gcode: ["M491"],
+        risk: "high",
+        expect: "Probe touches the tool setter; no 'Probe dead or not set' error",
+      },
+      { description: "Verify: re-read the tool table and offsets", gcode: ["M498", "$#"], risk: "low" },
+    ];
+    return this.deps.plans.submit(
+      { title: `Register ${name} (T${t})`, summary: `Relabel the active tool as T${t}, measure it on the setter, and re-read the tool table, so probing uses the probe's length.`, steps },
+      "ui",
+    );
+  }
+
+  // ---------------------------------------------------------------- undo
+
+  /**
+   * Build and submit a plan that restores the WCS values of a change with `G10 L20 P0`, computed so
+   * the stored offset returns to its before-value (work = machine − offset + G92 at the current
+   * position; a Z write also clears TLO on the Z1, so TLO is taken as 0). TLO/REFMZ/TOOLMZ cannot be
+   * restored with G10.
+   */
+  async offsetUndo(changeId: string): Promise<Plan> {
+    const ch = this.getChange(changeId);
+    if (!ch) throw new Error(`No offset change ${changeId}`);
+    if (!ch.undoable) throw new Error(`This change cannot be undone with G10: ${ch.diffs.map((d) => d.target).join(", ")} ${undoBlurb}`);
+    const byWcs = new Map<string, { axis: "X" | "Y" | "Z" | "A"; before: number; after: number | undefined }[]>();
+    for (const d of ch.diffs) {
+      const m = WCS_TARGET.exec(d.target);
+      if (!m || d.before === undefined) continue;
+      const list = byWcs.get(m[1]!) ?? [];
+      list.push({ axis: m[2] as "X", before: d.before, after: d.after });
+      byWcs.set(m[1]!, list);
+    }
+    if (byWcs.size !== 1) throw new Error("Undo restores one WCS at a time; this change touched several");
+    const [wcs, axes] = [...byWcs.entries()][0]!;
+    if (!UNDO_WCS.has(wcs)) throw new Error(`Undo supports G54-G59; ${wcs} is not supported`);
+    const st = this.deps.driver.lastStatus;
+    if (!st) throw new Error("No machine status: cannot compute the undo at the current position");
+    if (this.active === undefined) await this.refresh();
+    const active = this.active;
+    if (active === undefined) throw new Error("Active WCS unknown; cannot build the undo");
+    const g92 = this.g92;
+    const words: string[] = [];
+    for (const a of axes) {
+      if (a.axis === "A") continue; // rotation is not modelled; restore A by hand
+      const ax = a.axis.toLowerCase() as "x" | "y" | "z";
+      const value = st.mpos[ax] + (g92?.[ax] ?? 0) - a.before;
+      words.push(`${a.axis}${fv(value)}`);
+    }
+    if (words.length === 0) throw new Error("Only an A offset changed; restore it by hand");
+    const hasZ = axes.some((a) => a.axis === "Z");
+    const what = axes.map((a) => `${wcs}.${a.axis} ${a.after !== undefined ? fv(a.after) : "?"} → ${fv(a.before)}`).join(", ");
+    const pos = `machine X${fv(st.mpos.x)} Y${fv(st.mpos.y)} Z${fv(st.mpos.z)}`;
+    const steps: StepInput[] = [];
+    if (active !== wcs) steps.push({ description: `Select ${wcs} (the WCS being restored; G10 L20 P0 only writes the active WCS)`, gcode: [wcs], risk: "low" });
+    steps.push({
+      description: `Restore ${what}. Computed for the current position (${pos}); if the machine moves before this runs, create the undo again.${hasZ ? " On the Z1 any Z offset write also clears TLO and re-bases REFMZ to the current tool." : ""}`,
+      gcode: [`G10 L20 P0 ${words.join(" ")}`],
+      risk: "medium",
+    });
+    steps.push({ description: `Verify: re-read the offsets; ${wcs} should be back to ${axes.map((a) => `${a.axis} ${fv(a.before)}`).join(" ")}`, gcode: ["$#"], capture: { kind: "wcs", name: `${wcs}_restored`, wcs }, risk: "low" });
+    if (active !== wcs) steps.push({ description: `Re-select ${active} (active before the undo)`, gcode: [active], risk: "low" });
+    const plan = await this.deps.plans.submit({ title: `Undo offset change: ${what}`, summary: `Restores ${wcs} to its value before the change at ${new Date(ch.ts).toISOString()} with G10 L20 P0, then re-reads $#.`, steps }, "ui");
+    this.deps.store.log("ui", "offset.undo", { changeId, planId: plan.id, status: plan.status });
+    return plan;
+  }
+}
+
+const undoBlurb = "(TLO, TOOLMZ and REFMZ are set by measuring the tool: M491 or a tool change; G92 with G92.1)";
+
+function isUndoableTarget(t: string): boolean {
+  const m = WCS_TARGET.exec(t);
+  return m !== null && UNDO_WCS.has(m[1]!) && m[2] !== "A";
+}
+
+function diffText(d: OffsetDiff): string {
+  return `${d.target} ${d.before !== undefined ? fv(d.before) : "?"} → ${d.after !== undefined ? fv(d.after) : "?"}`;
+}
