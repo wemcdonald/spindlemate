@@ -1,21 +1,33 @@
 import { create } from "zustand";
+import { parseOffsets, parseProbeLine } from "@mc/protocol";
 import type {
+  AiLock,
   ConnectionState,
   CopilotConversationSummary,
   CopilotDisplayMessage,
   ConsoleLine,
   Diagnose,
   FileEntry,
+  HumanRequest,
   JobState,
   LibraryFile,
   MachineIdentity,
   MachineStatus,
+  OffsetChange,
   Plan,
+  ProbeResult,
+  ProbeState,
   PublicSettings,
+  ReadoutExplanation,
+  RunStatus,
   SessionInfo,
+  ToolState,
+  WcsName,
+  WcsOffset,
 } from "@mc/protocol";
 
 export type LinkState = "open" | "connecting" | "closed";
+export type ReadoutAxis = ReadoutExplanation["axis"];
 
 export interface UiState {
   /** browser <-> server socket */
@@ -24,6 +36,8 @@ export interface UiState {
   connection: ConnectionState;
   identity: MachineIdentity | undefined;
   status: MachineStatus | undefined;
+  /** Date.now() when the last status report arrived (drives the live pill and staleness). */
+  statusAt: number | undefined;
   diagnose: Diagnose | undefined;
   console: ConsoleLine[];
   filesDir: string;
@@ -50,6 +64,26 @@ export interface UiState {
   turnRunning: boolean;
   /** tool calls of the running turn that have no result yet */
   liveTools: { id: string; name: string }[];
+
+  // --- machine-state extensions (server may not send these yet; all tolerate absence) ---
+  /** active tool / TLO / REFMZ from M498, when the server reports it */
+  toolState: ToolState | undefined;
+  probeState: ProbeState | undefined;
+  /** offset/TLO changes with their cause, oldest first */
+  offsetChanges: OffsetChange[];
+  /** latest server answer to `explainReadout`, per axis */
+  explanations: Partial<Record<ReadoutAxis, ReadoutExplanation>>;
+  aiLock: AiLock | undefined;
+  /** what the process/run engine wants from the human right now */
+  humanRequests: HumanRequest[];
+  /** run statuses by id (just enough to know whether a run is active; the project slice owns runs) */
+  runStatus: Record<string, RunStatus>;
+  /** WCS offsets seen in `$#` replies on the console (machine = work + offset) */
+  wcsOffsets: Partial<Record<WcsName, WcsOffset>>;
+  /** active WCS seen in a `$G` reply; undefined = not seen (assume G54) */
+  activeWcs: WcsName | undefined;
+  /** probe contacts seen on the console, newest last */
+  probeHits: (ProbeResult & { at: number })[];
 }
 
 export interface Toast {
@@ -75,6 +109,7 @@ export const useStore = create<UiState>(() => ({
   connection: "disconnected",
   identity: undefined,
   status: undefined,
+  statusAt: undefined,
   diagnose: undefined,
   console: [],
   filesDir: "/sd/gcodes",
@@ -93,6 +128,16 @@ export const useStore = create<UiState>(() => ({
   streaming: "",
   turnRunning: false,
   liveTools: [],
+  toolState: undefined,
+  probeState: undefined,
+  offsetChanges: [],
+  explanations: {},
+  aiLock: undefined,
+  humanRequests: [],
+  runStatus: {},
+  wcsOffsets: {},
+  activeWcs: undefined,
+  probeHits: [],
 }));
 
 let toastSeq = 0;
@@ -104,6 +149,47 @@ export function dismissToast(id: number): void {
 }
 
 const MAX_CONSOLE = 1000;
-export function appendConsole(lines: ConsoleLine[]): void {
-  useStore.setState((s) => ({ console: [...s.console, ...lines].slice(-MAX_CONSOLE) }));
+const MAX_HITS = 50;
+const MAX_CHANGES = 200;
+
+/** Machine replies we learn state from: `$#` offset lines, `$G` modal state, probe contacts. */
+function learnFromConsole(lines: ConsoleLine[]): Partial<UiState> {
+  const s = useStore.getState();
+  let wcs = s.wcsOffsets;
+  let active = s.activeWcs;
+  let hits = s.probeHits;
+  for (const l of lines) {
+    if (l.dir !== "in") continue;
+    const t = l.text.trim();
+    if (!t.startsWith("[")) continue;
+    const prb = parseProbeLine(t);
+    if (prb) {
+      if (prb.success) hits = [...hits, { ...prb, at: l.ts }].slice(-MAX_HITS);
+      continue;
+    }
+    if (t.startsWith("[GC:")) {
+      const m = /\bG5[4-9](?:\.[123])?\b/.exec(t);
+      if (m) active = m[0] as WcsName;
+      continue;
+    }
+    const o = parseOffsets([t]);
+    if (Object.keys(o.wcs).length > 0) wcs = { ...wcs, ...o.wcs };
+  }
+  const patch: Partial<UiState> = {};
+  if (wcs !== s.wcsOffsets) patch.wcsOffsets = wcs;
+  if (active !== s.activeWcs) patch.activeWcs = active;
+  if (hits !== s.probeHits) patch.probeHits = hits;
+  return patch;
 }
+
+export function appendConsole(lines: ConsoleLine[]): void {
+  const learned = learnFromConsole(lines);
+  useStore.setState((s) => ({ ...learned, console: [...s.console, ...lines].slice(-MAX_CONSOLE) }));
+}
+
+export function addOffsetChange(c: OffsetChange): void {
+  useStore.setState((s) => ({ offsetChanges: [...s.offsetChanges.filter((x) => x.id !== c.id), c].slice(-MAX_CHANGES) }));
+}
+
+const ACTIVE_RUN: readonly RunStatus[] = ["active", "paused"];
+export const isRunActive = (s: UiState): boolean => Object.values(s.runStatus).some((r) => ACTIVE_RUN.includes(r));

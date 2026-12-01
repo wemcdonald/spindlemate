@@ -1,56 +1,63 @@
-import { AlarmBanner } from "./components/AlarmBanner.tsx";
-import { ConnectionBar } from "./components/ConnectionBar.tsx";
-import { Console } from "./components/Console.tsx";
-import { DiagnosePanel } from "./components/DiagnosePanel.tsx";
-import { Dro } from "./components/Dro.tsx";
-import { FilesPanel } from "./components/FilesPanel.tsx";
-import { JogPad } from "./components/JogPad.tsx";
-import { MachineButtons } from "./components/MachineButtons.tsx";
-import { JobPanel } from "./components/JobPanel.tsx";
-import { Overrides } from "./components/Overrides.tsx";
-import { PreviewHost } from "./components/PreviewHost.tsx";
-import { Toasts } from "./components/Toasts.tsx";
-import { CameraPanel } from "./components/CameraPanel.tsx";
-import { EventLogPanel } from "./components/EventLogPanel.tsx";
+import { useEffect } from "react";
 import { LoginScreen } from "./components/Login.tsx";
 import { PasswordBanner } from "./components/PasswordBanner.tsx";
-import { CopilotPanel } from "./components/CopilotPanel.tsx";
-import { PlansPanel } from "./components/PlansPanel.tsx";
-import { ProbingPanel } from "./components/ProbingPanel.tsx";
-import { SettingsPanel } from "./components/SettingsPanel.tsx";
+import { AttentionArea } from "./components/shell/Attention.tsx";
+import { Palette } from "./components/shell/Palette.tsx";
+import { PhoneMain } from "./components/shell/Phone.tsx";
+import { TopBar } from "./components/shell/TopBar.tsx";
+import { useViewport } from "./components/shell/useViewport.ts";
+import { Workspace } from "./components/shell/Workspace.tsx";
+import { Toasts } from "./components/Toasts.tsx";
+import { feedHold } from "./machine.ts";
 import { useStore } from "./store.ts";
+import { useApplyTheme } from "./theme.ts";
+import { useUi } from "./ui.ts";
+
+function isTyping(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  const tag = t.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    const type = (t as HTMLInputElement).type;
+    return !["button", "checkbox", "radio", "range", "submit", "reset"].includes(type);
+  }
+  return t.isContentEditable;
+}
+
+/** Esc = feed hold (not while typing; never a Stop binding). ⌘K / Ctrl+K = palette. */
+function useGlobalKeys(): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        useUi.setState((s) => ({ paletteOpen: !s.paletteOpen }));
+        return;
+      }
+      if (e.key === "Escape" && !e.defaultPrevented && !isTyping(e.target) && !useUi.getState().paletteOpen) {
+        feedHold();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
 
 export function App() {
+  useApplyTheme();
+  useGlobalKeys();
   const session = useStore((s) => s.session);
-  if (!session) return <div className="login dim">Connecting...</div>;
+  const { mode } = useViewport();
+  if (!session) return <div className="login dim">Connecting…</div>;
   if (session.authRequired && !session.loggedIn) return <LoginScreen />;
+  const phone = mode === "phone";
   return (
-    <div className="app">
-      <ConnectionBar />
+    <div className={`app ${phone ? "is-phone" : ""}`}>
+      <TopBar phone={phone} />
       <PasswordBanner />
-      <AlarmBanner />
+      <AttentionArea phone={phone} />
+      {phone ? <PhoneMain /> : <Workspace mode={mode} />}
       <Toasts />
-      <main className="cols">
-        <div className="col">
-          <Dro />
-          <MachineButtons />
-          <JobPanel />
-          <Overrides />
-          <JogPad />
-        </div>
-        <div className="col wide">
-          <PlansPanel />
-          <CopilotPanel />
-          <PreviewHost />
-          <CameraPanel />
-          <ProbingPanel />
-          <FilesPanel />
-          <Console />
-          <DiagnosePanel />
-          <EventLogPanel />
-          <SettingsPanel />
-        </div>
-      </main>
+      <Palette />
     </div>
   );
 }

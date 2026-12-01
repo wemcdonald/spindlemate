@@ -1,5 +1,6 @@
 import type { ClientMessage, CopilotEvent, ServerMessage, SessionInfo } from "@mc/protocol";
-import { addToast, appendConsole, IDLE_JOB, useStore } from "./store.ts";
+import { handleProjectMessage } from "./projectStore.ts";
+import { addOffsetChange, addToast, appendConsole, IDLE_JOB, useStore } from "./store.ts";
 
 function desktopNotify(title: string, body: string | undefined): void {
   try {
@@ -64,6 +65,18 @@ function handleCopilot(ev: CopilotEvent): void {
 }
 
 function handle(msg: ServerMessage): void {
+  // The project slice (parts/runs/processes) sees every message first. Its return value is
+  // informational: the core machine-state types below are always applied here too, so the shell
+  // (attention strip, instrument, bed) works whatever the project slice does.
+  try {
+    handleProjectMessage(msg);
+  } catch {
+    /* a project-slice bug must not take down the machine link */
+  }
+  handleCore(msg);
+}
+
+function handleCore(msg: ServerMessage): void {
   const set = useStore.setState;
   switch (msg.type) {
     case "hello":
@@ -73,10 +86,12 @@ function handle(msg: ServerMessage): void {
         identity: msg.identity,
         status: msg.status,
         diagnose: msg.diagnose,
-        console: msg.console,
+        console: [],
         library: msg.library,
         job: msg.job,
       });
+      if (msg.status) set({ statusAt: Date.now() });
+      appendConsole(msg.console);
       if (msg.job.libraryId) set({ previewId: msg.job.libraryId });
       break;
     case "library":
@@ -95,7 +110,7 @@ function handle(msg: ServerMessage): void {
       desktopNotify(msg.title, msg.body);
       break;
     case "status":
-      set({ status: msg.status });
+      set({ status: msg.status, statusAt: Date.now() });
       break;
     case "diagnose":
       set({ diagnose: msg.diagnose });
@@ -126,6 +141,27 @@ function handle(msg: ServerMessage): void {
       break;
     case "plans":
       set((s) => ({ plans: { ...s.plans, ...Object.fromEntries(msg.plans.map((p) => [p.id, p])) } }));
+      break;
+    case "toolState":
+      set({ toolState: msg.tool, probeState: msg.probe });
+      break;
+    case "offsetChange":
+      addOffsetChange(msg.change);
+      break;
+    case "readoutExplanation":
+      set((s) => ({ explanations: { ...s.explanations, [msg.explanation.axis]: msg.explanation } }));
+      break;
+    case "aiLock":
+      set({ aiLock: msg.lock });
+      break;
+    case "humanRequests":
+      set({ humanRequests: msg.requests });
+      break;
+    case "run":
+      set((s) => ({ runStatus: { ...s.runStatus, [msg.run.id]: msg.run.status } }));
+      break;
+    case "runs":
+      set({ runStatus: Object.fromEntries(msg.runs.map((r) => [r.id, r.status])) });
       break;
     case "error":
       set({ lastError: msg.message, turnRunning: false });

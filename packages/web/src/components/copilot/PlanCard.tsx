@@ -1,0 +1,352 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CapturedValue, Plan, PlanStep, Verdict } from "@mc/protocol";
+import { useLive } from "../../live.ts";
+import { useStore } from "../../store.ts";
+import { sameStep, setHover, useUi } from "../../ui.ts";
+import { fmt3 } from "../../util.ts";
+
+export interface PlanActions {
+  approve: (id: string) => void;
+  decline: (id: string) => void;
+  continue: (id: string) => void;
+  stop: () => void;
+  /** End the plan at a confirm prompt without touching the machine. */
+  cancel: (id: string) => void;
+}
+
+const VERDICT_LABEL: Record<Verdict, string> = { auto: "auto", confirm: "asks", blocked: "blocked" };
+const VERDICT_CLS: Record<Verdict, string> = { auto: "", confirm: "ask", blocked: "bad" };
+const STEP_ICON: Record<PlanStep["status"], string> = { pending: "", awaiting_confirm: "?", running: "▶", done: "✓", failed: "✗", skipped: "–" };
+
+export function fmtValue(v: CapturedValue["value"]): string {
+  if (typeof v === "number") return v.toFixed(3);
+  return Object.entries(v)
+    .map(([k, n]) => `${k.toUpperCase()}${n.toFixed(3)}`)
+    .join(" ");
+}
+
+// --- requirements (P8): live ✓/✗ checks shown first; Approve stays disabled with the reason ---
+
+interface Req {
+  label: string;
+  /** undefined = can't tell (server doesn't report it) */
+  ok: boolean | undefined;
+  why: string | undefined;
+}
+
+function useRequirements(plan: Plan): Req[] {
+  const status = useStore((s) => s.status);
+  const probe = useStore((s) => s.probeState);
+  const toolState = useStore((s) => s.toolState);
+  const live = useLive();
+  const cats = new Set(plan.steps.flatMap((s) => s.verdict.categories));
+  const reqs: Req[] = [];
+  const state = status?.state;
+  reqs.push({ label: "idle", ok: state === undefined ? undefined : state === "Idle", why: state && state !== "Idle" ? `machine is ${state}` : undefined });
+  reqs.push({ label: "live link", ok: live.level === "live", why: live.level === "live" ? undefined : live.seen });
+  if (cats.has("unhomed_motion")) reqs.push({ label: "homed", ok: false, why: "machine not homed" });
+  if (cats.has("probe")) {
+    const tool = toolState?.tool ?? status?.tool?.number;
+    if (probe) {
+      const ok = probe.registered && probe.alive !== false;
+      reqs.push({ label: "probe registered", ok, why: ok ? undefined : probe.registered ? "probe signal check failed" : `T${tool ?? "?"} in spindle, probe T9999 needed` });
+    } else {
+      reqs.push({ label: "probe registered", ok: undefined, why: `server doesn't report probe state; active tool T${tool ?? "?"}` });
+    }
+  }
+  const blocked = plan.steps.filter((s) => s.verdict.verdict === "blocked");
+  reqs.push({ label: "checks", ok: blocked.length === 0, why: blocked.length ? `${blocked.length} blocked step${blocked.length > 1 ? "s" : ""}` : undefined });
+  return reqs;
+}
+
+// --- offset diffs (P7): steps that write offsets show before → after (predicted) ---
+
+interface DiffLine {
+  target: string;
+  before: number | undefined;
+  after: number | undefined;
+  predicted: boolean;
+  /** "contact Z − TLO": the new value depends on where a probe touches */
+  contact: string | undefined;
+}
+
+const WCS_P = ["G54", "G54", "G55", "G56", "G57", "G58", "G59"]; // P0 = active; P1..P6
+
+function useOffsetDiffs(plan: Plan): Map<number, DiffLine[]> {
+  const status = useStore((s) => s.status);
+  const wcsOffsets = useStore((s) => s.wcsOffsets);
+  const activeWcs = useStore((s) => s.activeWcs) ?? "G54";
+  const tloLive = useStore((s) => s.toolState?.tlo ?? s.status?.tool?.tlo ?? 0);
+  return useMemo(() => {
+    const out = new Map<number, DiffLine[]>();
+    if (!status) return out;
+    let pos = { x: status.mpos.x, y: status.mpos.y, z: status.mpos.z };
+    // after a probe the position is the contact point, which nobody knows until it runs
+    const atContact = { x: false, y: false, z: false };
+    for (const step of plan.steps) {
+      if (step.verdict.categories.includes("offset_write")) {
+        const lines: DiffLine[] = [];
+        for (const g of step.gcode) {
+          const m = /G10\s*L(2|20)\s*P(\d)/i.exec(g);
+          if (!m) continue;
+          const p = Number(m[2]);
+          const wcs = p === 0 ? activeWcs : (WCS_P[p] ?? `P${p}`);
+          for (const ax of ["x", "y", "z"] as const) {
+            const w = new RegExp(`${ax}\\s*(-?\\d*\\.?\\d+)`, "i").exec(g.replace(/G10\s*L\d+\s*P\d/i, ""));
+            if (!w) continue;
+            const v = Number(w[1]);
+            const known = wcsOffsets[wcs as keyof typeof wcsOffsets]?.[ax];
+            const before = known ?? (wcs === activeWcs ? status.mpos[ax] - status.wpos[ax] - (ax === "z" ? tloLive : 0) : undefined);
+            const captured = step.captured?.value;
+            const actual = captured && typeof captured === "object" && ax in captured ? (captured as Record<string, number>)[ax] : undefined;
+            const contact = m[1] === "20" && atContact[ax] && actual === undefined;
+            const after = actual ?? (m[1] === "2" ? v : pos[ax] - v - (ax === "z" ? tloLive : 0));
+            lines.push({ target: `${wcs} ${ax.toUpperCase()}`, before, after, predicted: actual === undefined, contact: contact ? `contact ${ax.toUpperCase()}${v ? ` − ${v}` : ""}${ax === "z" ? " − TLO" : ""}` : undefined });
+          }
+        }
+        if (lines.length) out.set(step.index, lines);
+      }
+      const end = step.verdict.predictedEnd;
+      if (step.verdict.categories.includes("probe")) {
+        for (const g of step.gcode) for (const ax of ["x", "y", "z"] as const) if (/G38/i.test(g) && new RegExp(ax, "i").test(g.replace(/G38\.\d/i, ""))) atContact[ax] = true;
+      } else if (end && !step.verdict.categories.includes("offset_write")) {
+        atContact.x = atContact.y = atContact.z = false;
+      }
+      if (end) pos = end;
+    }
+    return out;
+  }, [plan, status?.mpos.x, status?.mpos.y, status?.mpos.z, wcsOffsets, activeWcs, tloLive]); // eslint-disable-line
+}
+
+function Diff({ lines }: { lines: DiffLine[] }) {
+  return (
+    <div className="diff">
+      {lines.map((d) => (
+        <div key={d.target}>
+          <div className="m">− {d.target} {d.before !== undefined ? fmt3(d.before) : "?"}</div>
+          <div className="p">
+            + {d.target}{" "}
+            {d.contact !== undefined ? (
+              <>
+                = {d.contact} <span className="faint">(from the probe)</span>
+              </>
+            ) : (
+              <>
+                {d.predicted ? "≈ " : ""}
+                {d.after !== undefined ? fmt3(d.after) : "?"}
+                {d.predicted ? " (predicted)" : ""}
+              </>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; current: boolean; diff: DiffLine[] | undefined }) {
+  const [open, setOpen] = useState(current);
+  const hovered = useUi((s) => sameStep(s.hover, plan.id, step.index));
+  const selected = useUi((s) => sameStep(s.selected, plan.id, step.index));
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (current) setOpen(true);
+  }, [current]);
+  useEffect(() => {
+    if (selected) {
+      ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      setOpen(true);
+    }
+  }, [selected]);
+  const v = step.verdict.verdict;
+  return (
+    <li
+      ref={ref}
+      className={`step st-${step.status} ${current ? "cur" : ""} ${hovered ? "hl" : ""} ${selected ? "sel" : ""}`}
+      onMouseEnter={() => setHover({ planId: plan.id, step: step.index })}
+      onMouseLeave={() => setHover(undefined)}
+    >
+      <button className="step-h" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="i">{STEP_ICON[step.status] || step.index + 1}</span>
+        <span className="d">
+          {step.description}
+          {!open && <code>{step.gcode.join(" · ")}</code>}
+        </span>
+        <span className={`v ${VERDICT_CLS[v]}`} title={step.verdict.reasons.join("\n")}>
+          {VERDICT_LABEL[v]}
+        </span>
+      </button>
+      {diff && <Diff lines={diff} />}
+      {open && (
+        <div className="step-b">
+          <pre className="gcode">{step.gcode.join("\n")}</pre>
+          {step.verdict.reasons.length > 0 && (
+            <ul className="reasons">
+              {step.verdict.reasons.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
+          )}
+          {step.expect && <div className="small">Expect: {step.expect}</div>}
+          {step.captured && (
+            <div className="small">
+              Captured <b>{step.captured.name}</b>: <span className="mono">{fmtValue(step.captured.value)}</span>
+            </div>
+          )}
+          {step.error && <div className="small bad">{step.error}</div>}
+          {step.output.length > 0 && <pre className="gcode out">{step.output.slice(-8).join("\n")}</pre>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Consecutive auto steps folded into one row in long plans ("3 auto steps"). */
+function Folded({ plan, steps, onOpen }: { plan: Plan; steps: PlanStep[]; onOpen: () => void }) {
+  const hovered = useUi((s) => s.hover?.planId === plan.id && steps.some((x) => x.index === s.hover?.step));
+  const first = steps[0];
+  const last = steps[steps.length - 1];
+  if (!first || !last) return null;
+  return (
+    <li className={`step folded ${hovered ? "hl" : ""}`}>
+      <button className="step-h" onClick={onOpen} aria-label={`Show ${steps.length} auto steps`}>
+        <span className="i">⋯</span>
+        <span className="d">
+          {steps.length} auto steps <span className="faint">({first.index + 1}–{last.index + 1}: {steps.map((s) => s.description).join(", ").slice(0, 80)})</span>
+        </span>
+        <span className="v">auto</span>
+      </button>
+    </li>
+  );
+}
+
+const LONG = 6;
+
+/**
+ * One plan: requirements, steps (English + G-code + verdict), offset diffs, and the approval
+ * controls. The confirm question is the obvious thing when the plan waits on Will.
+ */
+export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanActions; busy: boolean }) {
+  const [asked, setAsked] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const pause = plan.pause;
+  const live = plan.status === "running" || plan.status === "paused";
+  const reqs = useRequirements(plan);
+  const diffs = useOffsetDiffs(plan);
+  const failing = reqs.filter((r) => r.ok === false);
+  const counts = { auto: 0, confirm: 0, blocked: 0 };
+  for (const s of plan.steps) counts[s.verdict.verdict]++;
+  const blockedReason = plan.status === "proposed" && failing.length ? `Blocked now: ${failing.map((r) => r.why ?? r.label).join("; ")}` : undefined;
+  const approveOff = busy ? "Another plan or job is active" : blockedReason;
+
+  // fold long plans: keep asks/blocked/current/diff steps, fold runs of ≥2 plain auto steps
+  const fold = plan.steps.length > LONG && !expanded;
+  const rows: ({ kind: "step"; step: PlanStep } | { kind: "fold"; steps: PlanStep[] })[] = [];
+  let run: PlanStep[] = [];
+  const flush = () => {
+    if (run.length >= 2) rows.push({ kind: "fold", steps: run });
+    else run.forEach((s) => rows.push({ kind: "step", step: s }));
+    run = [];
+  };
+  for (const s of plan.steps) {
+    const plain = s.verdict.verdict === "auto" && !diffs.has(s.index) && !(live && plan.current === s.index) && s.status !== "failed";
+    if (fold && plain) run.push(s);
+    else {
+      flush();
+      rows.push({ kind: "step", step: s });
+    }
+  }
+  flush();
+
+  return (
+    <div className={`plan pc-${plan.status}`}>
+      <div className="plan-h">
+        <b>{plan.title}</b>
+        {counts.confirm > 0 && <span className="v ask">{counts.confirm} ask</span>}
+        {counts.blocked > 0 && <span className="v bad">{counts.blocked} blocked</span>}
+        <span className={`v ${plan.status === "done" ? "ok" : plan.status === "running" ? "run" : plan.status === "paused" ? "ask" : plan.status === "failed" || plan.status === "rejected" ? "bad" : ""}`}>{plan.status}</span>
+        <span className="v" title="Proposed by">{plan.source}</span>
+      </div>
+      {plan.summary && <div className="plan-sum">{plan.summary}</div>}
+      {(plan.status === "proposed" || live) && (
+        <div className="reqs" aria-label="Requirements">
+          <span className="lbl">Requires</span>
+          {reqs.map((r) => (
+            <span key={r.label} className={`req ${r.ok === true ? "ok" : r.ok === false ? "no" : "unk"}`} title={r.why}>
+              {r.ok === true ? "✓" : r.ok === false ? "✗" : "?"} {r.label}
+            </span>
+          ))}
+        </div>
+      )}
+      {pause?.kind === "confirm" && (
+        <div className="confirmq" role="alert">
+          <div>{pause.prompt}</div>
+          <div className="btnrow">
+            <button className="primary" onClick={() => actions.continue(plan.id)}>Yes, continue</button>
+            <button className="danger" onClick={() => actions.cancel(plan.id)}>No, cancel plan</button>
+          </div>
+        </div>
+      )}
+      {pause && pause.kind !== "confirm" && (
+        <div className="confirmq warnq" role="alert">
+          <div>
+            Paused ({pause.kind.replace("_", " ")}): {pause.message}
+          </div>
+          <div className="btnrow">
+            <button onClick={() => actions.continue(plan.id)}>Continue</button>
+            <button className="danger" onClick={actions.stop}>Stop plan</button>
+          </div>
+        </div>
+      )}
+      <ol className="steps">
+        {rows.map((r) =>
+          r.kind === "step" ? (
+            <StepRow key={r.step.index} plan={plan} step={r.step} current={plan.current === r.step.index && live} diff={diffs.get(r.step.index)} />
+          ) : (
+            <Folded key={`f${r.steps[0]?.index ?? 0}`} plan={plan} steps={r.steps} onOpen={() => setExpanded(true)} />
+          ),
+        )}
+      </ol>
+      {plan.steps.length > LONG && expanded && (
+        <button className="link small fold-toggle" onClick={() => setExpanded(false)}>
+          Collapse auto steps
+        </button>
+      )}
+      {Object.keys(plan.results).length > 0 && (
+        <div className="results">
+          {Object.values(plan.results).map((r) => (
+            <div key={r.name}>
+              <span className="lbl">{r.name}</span> <span className="mono">{fmtValue(r.value)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {plan.message && <div className={`plan-msg ${plan.status === "done" ? "" : "bad"}`}>{plan.message}</div>}
+      {plan.status === "proposed" && (
+        <div className="plan-f">
+          {asked ? (
+            <span className="confirm">
+              <span className="dim small">Run this plan ({plan.mode.replaceAll("_", " ")})?</span>
+              <button className="primary" disabled={approveOff !== undefined} onClick={() => { setAsked(false); actions.approve(plan.id); }}>Run</button>
+              <button onClick={() => setAsked(false)}>Cancel</button>
+            </span>
+          ) : (
+            <>
+              <button className="primary" disabled={approveOff !== undefined} title={approveOff} onClick={() => setAsked(true)}>Approve</button>
+              <button onClick={() => actions.decline(plan.id)}>Decline</button>
+            </>
+          )}
+          <span className="sp" />
+          {approveOff ? <span className="small bad blocked-why">{approveOff}</span> : <span className="lbl">checked ✓</span>}
+        </div>
+      )}
+      {live && pause === undefined && (
+        <div className="plan-f">
+          <button className="danger solid" onClick={actions.stop}>Stop plan</button>
+          <span className="sp" />
+          <span className="lbl">step {(plan.current ?? 0) + 1} / {plan.steps.length}</span>
+        </div>
+      )}
+    </div>
+  );
+}

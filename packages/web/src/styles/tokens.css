@@ -1,0 +1,103 @@
+/* Design tokens. Dark is the default; `data-theme` on <html> is set by theme.ts (system or toggle). */
+
+:root {
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r: 8px;
+  --r-lg: 12px;
+  --top-h: 52px;
+  --pane-h: 38px;
+  --rail: 44px;
+  --split: 6px;
+  --mnav-h: 58px;
+  color-scheme: dark;
+}
+
+:root,
+:root[data-theme="dark"] {
+  /* surfaces: warm graphite */
+  --bg: #0b0c0e;
+  --s1: #121417;
+  --s2: #181b1f;
+  --s3: #20242a;
+  --line: #262b32;
+  --line2: #333944;
+  --text: #ece9e2;
+  --dim: #8d929b;
+  --faint: #5c626c;
+  /* accent: safety orange */
+  --accent: #ff7a1a;
+  --accent-ink: #1a0d00;
+  --accent-soft: #ff7a1a22;
+  /* state colours */
+  --ok: #3ecf8e;
+  --ok-soft: #3ecf8e1a;
+  --ok-ink: #03200f;
+  --run: #38bdf8;
+  --run-soft: #38bdf81f;
+  --run-ink: #021a26;
+  --warn: #f5a524;
+  --warn-soft: #f5a52418;
+  --warn-line: #5a4313;
+  --warn-ink: #1f1300;
+  --bad: #ff4d4f;
+  --bad-soft: #ff4d4f18;
+  --bad-line: #6a2224;
+  --bad-ink: #fff;
+  --idle-band: #3ecf8e;
+  --off-band: #3a4049;
+  /* bed */
+  --bedbg: #0d1014;
+  --grid: #1b2027;
+  --grid2: #262c35;
+  --path: #38bdf8;
+  --feedpath: #3ecf8e;
+  --stock: #9aa3ae;
+  --tool: #ece9e2;
+  --shadow: 0 12px 40px -20px #000;
+  --focus: #ffb070;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  /* surfaces: warm paper */
+  --bg: #efede8;
+  --s1: #f8f7f4;
+  --s2: #fffffe;
+  --s3: #eae7e1;
+  --line: #dedad2;
+  --line2: #cdc8bd;
+  --text: #1c1b18;
+  --dim: #5e5a53;
+  --faint: #948f86;
+  /* accent: burnt orange */
+  --accent: #d9560f;
+  --accent-ink: #fff;
+  --accent-soft: #d9560f1c;
+  --ok: #1f8f5a;
+  --ok-soft: #1f8f5a18;
+  --ok-ink: #fff;
+  --run: #0b7fb5;
+  --run-soft: #0b7fb51a;
+  --run-ink: #fff;
+  --warn: #b26b00;
+  --warn-soft: #f3a5241f;
+  --warn-line: #e6c58a;
+  --warn-ink: #fff;
+  --bad: #d1342f;
+  --bad-soft: #d1342f14;
+  --bad-line: #eab0ad;
+  --bad-ink: #fff;
+  --idle-band: #1f8f5a;
+  --off-band: #8c877e;
+  --bedbg: #f6f5f1;
+  --grid: #e6e2da;
+  --grid2: #d6d1c6;
+  --path: #0b7fb5;
+  --feedpath: #1f8f5a;
+  --stock: #7d776c;
+  --tool: #1c1b18;
+  --shadow: 0 12px 30px -22px #3b2f1f80;
+  --focus: #b3470c;
+  color-scheme: light;
+}

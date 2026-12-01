@@ -1,0 +1,94 @@
+/**
+ * Starts fake-z1 + the real server (serving the built web app) on free local ports, with a temp
+ * DB and files dir. Never touches a real machine or the live server on :8080.
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const TSX = join(ROOT, "node_modules/.bin/tsx");
+
+export interface Stack {
+  baseUrl: string;
+  stop: () => Promise<void>;
+}
+
+function freePort(): Promise<number> {
+  return new Promise((res, rej) => {
+    const s = createServer();
+    s.unref();
+    s.on("error", rej);
+    s.listen(0, "127.0.0.1", () => {
+      const a = s.address();
+      const port = typeof a === "object" && a ? a.port : 0;
+      s.close(() => res(port));
+    });
+  });
+}
+
+async function waitFor(url: string, ms: number): Promise<void> {
+  const end = Date.now() + ms;
+  let last: unknown;
+  while (Date.now() < end) {
+    try {
+      const r = await fetch(url);
+      if (r.ok) return;
+      last = r.status;
+    } catch (e) {
+      last = e;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`timed out waiting for ${url}: ${String(last)}`);
+}
+
+function run(name: string, script: string, env: Record<string, string>, log: string[]): ChildProcess {
+  const p = spawn(TSX, [script], { cwd: ROOT, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const take = (b: Buffer) => log.push(`[${name}] ${b.toString().trimEnd()}`);
+  p.stdout?.on("data", take);
+  p.stderr?.on("data", take);
+  return p;
+}
+
+export async function startStack(): Promise<Stack> {
+  const dir = mkdtempSync(join(tmpdir(), "z1-e2e-"));
+  const machinePort = await freePort();
+  const port = await freePort();
+  const log: string[] = [];
+  const fake = run("fake-z1", "packages/fake-z1/src/main.ts", { FAKE_Z1_PORT: String(machinePort), FAKE_Z1_NAME: "Makera_Z1_E2E" }, log);
+  const server = run(
+    "server",
+    "packages/server/src/main.ts",
+    {
+      MACHINE_HOST: "127.0.0.1",
+      MACHINE_PORT: String(machinePort),
+      DISCOVERY_PORT: "off",
+      READ_ONLY: "0",
+      BIND: "127.0.0.1",
+      PORT: String(port),
+      DB_PATH: join(dir, "events.db"),
+      FILES_DIR: join(dir, "files"),
+    },
+    log,
+  );
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    await waitFor(`${baseUrl}/api/health`, 30000);
+  } catch (e) {
+    fake.kill();
+    server.kill();
+    writeFileSync(join(dir, "stack.log"), log.join("\n"));
+    throw new Error(`${String(e)}\n${log.slice(-30).join("\n")}`);
+  }
+  const stop = async () => {
+    for (const p of [server, fake]) p.kill("SIGTERM");
+    await new Promise((r) => setTimeout(r, 300));
+    for (const p of [server, fake]) if (p.exitCode === null) p.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  };
+  return { baseUrl, stop };
+}
