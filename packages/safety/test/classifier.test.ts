@@ -265,7 +265,7 @@ const quirkCases: Case[] = [
   { name: "M491 measures (confirm, moves)", lines: ["M491"], verdict: "confirm", cats: ["tool_change"], not: ["unknown"], end: null },
   { name: "M491 unhomed blocked", lines: ["M491"], snap: { homed: false }, verdict: "blocked", cats: ["unhomed_motion"] },
   { name: "M498 is a read", lines: ["M498"], verdict: "auto", cats: ["read"], end: { x: -1, y: -1, z: -1 } },
-  { name: "M498.2 (erase EEPROM) is not a read", lines: ["M498.2"], verdict: "confirm", cats: ["unknown"] },
+  { name: "M498.2 (erase EEPROM) is always blocked", lines: ["M498.2"], verdict: "blocked", cats: ["denylisted"] },
   { name: "M492.3 asks (it halts on failure)", lines: ["M492.3"], verdict: "confirm", cats: ["raw"], not: ["unknown"] },
 
   // ---- probing needs a registered, alive probe (fail closed)
