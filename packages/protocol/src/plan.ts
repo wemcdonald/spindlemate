@@ -199,6 +199,6 @@ export const DEFAULT_SAFETY_CONFIG: SafetyConfig = {
   // Z1 soft-limit envelope from firmware source (research/probing-wcs.md); machine coords, home ~(-1,-1,-1).
   travel: { min: { x: -206, y: -206, z: -102 }, max: { x: -1, y: -1, z: -1 } },
   confirm: {},
-  denylist: ["config-set", "config-default", "config-restore", "dfu", "upgrade", "reset", "M500", "M502", "rm", "mv", "format"],
+  denylist: ["config-set", "config-default", "config-restore", "dfu", "upgrade", "reset", "M500", "M502", "M498.2", "rm", "mv", "format"],
   positionTolerance: 0.1,
 };

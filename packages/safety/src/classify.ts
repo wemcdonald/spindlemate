@@ -222,9 +222,15 @@ function gmCodes(parsed: ParsedLine, t: string): Set<string> {
   return out;
 }
 
+/**
+ * Always blocked, whatever the configured denylist says (a user-edited list can't drop these):
+ * EEPROM erase, firmware update, factory config reset.
+ */
+const HARD_DENY = ["M498.2", "dfu", "upgrade", "config-default", "config-restore", "format"];
+
 function denylistHit(t: string, parsed: ParsedLine, cfg: SafetyConfig): string | undefined {
-  const list: unknown = cfg.denylist;
-  if (!Array.isArray(list)) return undefined;
+  const configured: unknown = cfg.denylist;
+  const list = [...HARD_DENY, ...(Array.isArray(configured) ? configured : [])];
   const first = (t.split(/\s+/)[0] ?? "").toLowerCase();
   let codes: Set<string> | undefined;
   for (const e of list) {
