@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Mockup D · Integrated workspace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }</script>
+<style>
+:root{--mono:"JetBrains Mono",ui-monospace,monospace;--sans:"IBM Plex Sans",system-ui,sans-serif;--r:8px}
+[data-theme=dark]{
+  --bg:#0b0c0e;--s1:#121417;--s2:#181b1f;--s3:#20242a;--line:#262b32;--line2:#333944;
+  --text:#ece9e2;--dim:#8d929b;--faint:#5c626c;--accent:#ff7a1a;--accent-ink:#1a0d00;--accent-soft:#ff7a1a22;
+  --ok:#3ecf8e;--run:#38bdf8;--warn:#f5a524;--warn-soft:#f5a52418;--warn-line:#5a4313;--bad:#ff4d4f;
+  --bedbg:#0d1014;--grid:#1b2027;--grid2:#262c35;--path:#38bdf8;--stock:#9aa3ae;--tool:#ece9e2;--shadow:0 12px 40px -20px #000;
+}
+[data-theme=light]{
+  --bg:#efede8;--s1:#f8f7f4;--s2:#fffffe;--s3:#eae7e1;--line:#dedad2;--line2:#cdc8bd;
+  --text:#1c1b18;--dim:#5e5a53;--faint:#948f86;--accent:#d9560f;--accent-ink:#fff;--accent-soft:#d9560f1c;
+  --ok:#1f8f5a;--run:#0b7fb5;--warn:#b26b00;--warn-soft:#f3a5241f;--warn-line:#e6c58a;--bad:#d1342f;
+  --bedbg:#f6f5f1;--grid:#e6e2da;--grid2:#d6d1c6;--path:#0b7fb5;--stock:#7d776c;--tool:#1c1b18;--shadow:0 12px 30px -22px #3b2f1f80;
+}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:var(--s2);border:1px solid var(--line2);border-radius:6px;padding:6px 11px;cursor:pointer}
+button:hover{border-color:var(--faint)}
+.lbl{font:600 10.5px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+.mono{font-family:var(--mono)}.sp{flex:1}
+.ico{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
+
+/* ---------- top bar ---------- */
+.top{height:52px;display:flex;align-items:center;gap:12px;padding-right:12px;background:var(--s1);border-bottom:1px solid var(--line)}
+.stateband{align-self:stretch;display:flex;flex-direction:column;justify-content:center;padding:0 16px;min-width:178px;background:var(--warn);color:#1f1300}
+.stateband b{font:700 14px var(--mono);letter-spacing:.1em}.stateband small{font-size:11px;font-weight:600;opacity:.75}
+.ident{display:flex;flex-direction:column;line-height:1.15}.ident b{font-weight:600;font-size:13.5px}.ident span{color:var(--dim);font-size:11.5px}
+.pill{display:inline-flex;align-items:center;gap:6px;font:600 10.5px var(--sans);letter-spacing:.08em;text-transform:uppercase;padding:4px 9px;border-radius:999px;border:1px solid var(--line2);color:var(--dim);white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.pill.ro{color:var(--warn);border-color:var(--warn-line)}
+.presets{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:2px}
+.presets button{border:0;background:transparent;padding:5px 11px;color:var(--dim);font-weight:500;font-size:13px}
+.presets button.on{background:var(--s3);color:var(--text);box-shadow:0 0 0 1px var(--line2)}
+.kbar{display:flex;align-items:center;gap:8px;color:var(--faint);border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:5px 10px;width:220px;font-size:13px}
+.kbar kbd{margin-left:auto}
+kbd{font:11px var(--mono);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--dim)}
+.iconbtn{padding:6px 8px;background:transparent;border-color:var(--line)}
+.stop{background:var(--bad);border:0;color:#fff;font:800 13px var(--sans);letter-spacing:.2em;padding:0 20px;height:38px;border-radius:8px;box-shadow:0 6px 18px -6px #ff4d4f88}
+
+/* ---------- attention strip ---------- */
+.attn{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--warn-soft);border-bottom:1px solid var(--warn-line);color:var(--text)}
+.attn .ic{width:26px;height:26px;border-radius:50%;background:var(--warn);color:#1f1300;display:flex;align-items:center;justify-content:center;font-weight:800}
+.attn b{color:var(--warn)}
+.attn .bar{width:160px;height:5px;border-radius:3px;background:var(--line);overflow:hidden}.attn .bar i{display:block;width:74%;height:100%;background:var(--warn)}
+.attn .meta{font:12px var(--mono);color:var(--dim)}
+
+/* ---------- workspace grid ---------- */
+.ws{--wi:330px;--wr:440px;display:grid;grid-template-columns:var(--wi) 6px 1fr 6px var(--wr);height:calc(100vh - 52px - 43px);min-height:0}
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--s1)}
+.pane-h{height:38px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 14px;border-bottom:1px solid var(--line)}
+.pane-h .t{font-weight:600;font-size:13px}
+.pane-h .tools{display:flex;gap:2px;margin-left:auto}
+.pane-h .tools button{background:transparent;border:0;color:var(--faint);padding:4px 6px}
+.pane-h .tools button:hover{color:var(--text)}
+.body{flex:1;overflow:auto;min-height:0}
+.split{background:var(--bg);cursor:col-resize;position:relative}
+.split::after{content:"";position:absolute;inset:0 2px;border-radius:2px}
+.split:hover::after{background:var(--accent)}
+.right{display:grid;grid-template-rows:var(--rc,1fr) 6px var(--ro,1fr);min-height:0;background:var(--bg)}
+.right .split{cursor:row-resize}.right .split::after{inset:2px 0}
+/* collapsed (peek) panes */
+.pane.peek .pane-h{display:none}
+.pane.peek .body{display:none}
+.pane .peekbar{display:none}
+.pane.peek .peekbar{display:flex;flex-direction:column;align-items:center;gap:14px;padding:14px 0;height:100%;cursor:pointer}
+.peekbar .vt{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:600;font-size:12px;letter-spacing:.08em;color:var(--dim)}
+.peekbar .mini{font:11px var(--mono);color:var(--text);writing-mode:vertical-rl;transform:rotate(180deg)}
+
+/* ---------- instrument ---------- */
+.sec{padding:14px 16px;border-bottom:1px solid var(--line)}
+.sec-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.wcs{display:flex;gap:2px}.wcs span{font:600 11px var(--mono);padding:3px 6px;border-radius:4px;color:var(--faint);cursor:pointer}.wcs span.on{background:var(--s3);color:var(--text)}
+.dro{display:grid;grid-template-columns:20px 1fr auto;align-items:baseline;row-gap:1px}
+.dro .ax{font:600 13px var(--mono);color:var(--dim)}
+.dro .w{font:500 33px/1.15 var(--mono);text-align:right;letter-spacing:-.02em;font-variant-numeric:tabular-nums;cursor:help;border-radius:4px}
+.dro .w:hover{background:var(--s3)}
+.dro .m{font:400 12.5px var(--mono);color:var(--faint);text-align:right;min-width:78px}
+.explain{position:relative;margin:8px 0 2px;border:1px solid var(--line2);background:var(--s2);border-radius:8px;padding:10px 12px;font-size:12.5px;box-shadow:var(--shadow)}
+.explain::before{content:"";position:absolute;top:-6px;right:96px;width:10px;height:10px;background:var(--s2);border-left:1px solid var(--line2);border-top:1px solid var(--line2);transform:rotate(45deg)}
+.eq{font:12.5px var(--mono);margin:4px 0 6px}.eq .t{color:var(--dim)}
+.explain .chg{color:var(--dim);font-size:12px}.explain .chg b{color:var(--text)}
+.meters{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.meter .v{font:500 15px var(--mono)}.meter .v small{color:var(--faint);font-size:11px;margin-left:2px}
+.job{background:var(--warn-soft);border:1px solid var(--warn-line);border-radius:10px;padding:12px}
+.job h4{margin:0 0 2px;font-size:14px;color:var(--warn)}.job p{margin:0;color:var(--dim);font-size:12.5px}
+.job .acts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.job .acts button{padding:6px 0;font-size:13px}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.quick button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 0;font-size:12px;color:var(--dim)}
+.quick button .ico{width:18px;height:18px;color:var(--text)}
+.jog{display:grid;grid-template-columns:1fr 70px;gap:12px;align-items:center}
+.cross{position:relative;width:180px;height:180px;margin:auto;border-radius:50%;background:radial-gradient(circle,var(--s3) 0 33%,var(--s2) 34% 100%);border:1px solid var(--line2)}
+.cross button{position:absolute;width:56px;height:44px;background:transparent;border:0;font:600 13px var(--mono)}
+.cross button:hover{color:var(--accent)}
+.cross .yp{top:4px;left:62px}.cross .ym{bottom:4px;left:62px}.cross .xm{left:0;top:68px}.cross .xp{right:0;top:68px}
+.cross .c{position:absolute;inset:60px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:600 10px var(--sans);letter-spacing:.14em;color:var(--faint);border:1px solid var(--line2)}
+.zcol{display:flex;flex-direction:column;gap:6px}.zcol button{height:58px;font:600 13px var(--mono)}.zcol .zl{text-align:center;font:600 10px var(--sans);letter-spacing:.14em;color:var(--faint)}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:2px;margin-top:10px}
+.seg button{flex:1;border:0;background:transparent;padding:5px 0;font:500 12px var(--mono);color:var(--dim)}
+.seg button.on{background:var(--s3);color:var(--text);box-shadow:0 0 0 1px var(--line2)}
+.hint{margin-top:8px;font-size:11.5px;color:var(--faint)}
+
+/* ---------- bed ---------- */
+.bedwrap{position:relative;flex:1;min-height:0;background:var(--bedbg)}
+.bedwrap svg{position:absolute;inset:16px 92px 16px 16px;width:calc(100% - 108px);height:calc(100% - 32px)}
+#three{position:absolute;inset:0;width:100%;height:100%;display:none}
+.bed3d #three{display:block}.bed3d svg,.bed3d .zg{display:none}
+.layers{display:flex;gap:4px;flex-wrap:wrap}
+.chip{font-size:11.5px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:2px 9px;cursor:pointer;user-select:none}
+.chip.on{color:var(--text);border-color:var(--line2);background:var(--s3)}
+.chip i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:0}
+.zg{position:absolute;right:14px;top:22px;bottom:22px;width:70px}
+.zg .track{position:absolute;left:8px;top:0;bottom:0;width:6px;border-radius:3px;background:var(--s3);border:1px solid var(--line2)}
+.zg .mk{position:absolute;left:0;font:10px var(--mono);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.zg .mk i{display:block;width:22px;height:1.5px;background:currentColor}
+.bedfoot{position:absolute;left:16px;bottom:12px;display:flex;gap:12px;font:11px var(--mono);color:var(--faint)}
+.hl{filter:drop-shadow(0 0 4px var(--accent))}
+
+/* ---------- copilot ---------- */
+.log{padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.msg.u{align-self:flex-end;background:var(--s3);padding:9px 13px;border-radius:12px 12px 2px 12px;max-width:85%}
+.msg.a p{margin:0 0 6px}.who{font:600 10.5px var(--sans);letter-spacing:.14em;color:var(--faint);margin-bottom:4px;text-transform:uppercase}
+.toolline{font:11.5px var(--mono);color:var(--faint);display:flex;gap:8px;align-items:center}.toolline i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.plan{border:1px solid var(--line2);border-radius:12px;background:var(--s2);overflow:hidden}
+.plan-h{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}.plan-h b{flex:1;font-size:13.5px}
+.step{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:start;padding:8px 12px;border-bottom:1px solid var(--line);cursor:default}
+.step:hover{background:var(--accent-soft)}
+.step .i{font:600 11.5px var(--mono);color:var(--faint);padding-top:1px}
+.step code{display:block;font:11.5px var(--mono);color:var(--dim);margin-top:2px}
+.v{font:600 10px var(--sans);letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:999px;white-space:nowrap}
+.v.auto{color:var(--faint);border:1px solid var(--line2)}.v.ask{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn-line)}
+.diff{margin:4px 0 0;font:11.5px var(--mono);border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+.diff div{padding:2px 8px}.diff .m{background:#ff4d4f14;color:var(--bad)}.diff .p{background:#3ecf8e14;color:var(--ok)}
+.plan-f{display:flex;gap:8px;padding:10px 12px;background:var(--s1);align-items:center}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.composer{flex:none;padding:10px 14px 14px;border-top:1px solid var(--line)}
+.box{display:flex;gap:8px;align-items:flex-end;background:var(--s2);border:1px solid var(--line2);border-radius:12px;padding:8px 8px 8px 12px}
+.box div{flex:1;color:var(--faint);padding:5px 0;font-size:13.5px}
+
+/* ---------- other ---------- */
+.tabs{display:flex;gap:0;overflow-x:auto;scrollbar-width:none}
+.tab{padding:0 10px;height:38px;display:flex;align-items:center;color:var(--dim);font-size:13px;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
+.tab.on{color:var(--text);border-color:var(--accent)}
+.ev{display:grid;grid-template-columns:62px 1fr;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);font-size:12.5px}
+.ev .tm{font:11.5px var(--mono);color:var(--faint)}
+.ev .k{font:600 10px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.ev.warn{background:var(--warn-soft)}.ev.warn .k{color:var(--warn)}
+.ev code{font:11.5px var(--mono);color:var(--dim)}
+.undo{font-size:12px;padding:2px 8px;margin-left:6px}
+
+/* ---------- maximize ---------- */
+.ws[data-max] .pane:not(.maxed):not(.right){}
+/* ---------- mobile ---------- */
+.mnav,.mstop,.msheet{display:none}
+@media (max-width:820px){
+  .presets,.kbar,.ident span,.pill.pw{display:none}
+  .stateband{min-width:0;padding:0 10px;max-width:96px}.stateband small{display:none}.stateband b{font-size:11px;line-height:1.15;white-space:normal}
+  .ident b{font-size:12.5px}.pill.ro{display:none}
+  .layers .chip:nth-child(n+3){display:none}
+  .top .stop{display:none}
+  .attn .bar,.attn .meta{display:none}
+  .ws{display:block;height:calc(100vh - 52px - 43px - 58px)}
+  .ws>.split{display:none}
+  .ws>*{display:none!important}
+  .ws>.m-on{display:flex!important;height:100%}
+  .right.m-on{display:grid!important}
+  .mnav{display:flex;position:fixed;left:0;right:0;bottom:0;height:58px;background:var(--s1);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  .mnav button{flex:1;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--dim);border-radius:0}
+  .mnav button.on{color:var(--accent)}
+  .mstop{display:block;position:fixed;right:14px;bottom:72px;z-index:5;width:64px;height:64px;border-radius:50%;background:var(--bad);color:#fff;border:0;font:800 12px var(--sans);letter-spacing:.12em;box-shadow:0 10px 24px -8px #ff4d4faa}
+  .msheet{display:block;position:absolute;left:10px;right:86px;bottom:10px;background:var(--s2);border:1px solid var(--line2);border-radius:14px;padding:10px 12px;box-shadow:var(--shadow);font:13px var(--mono)}
+  .msheet .r{display:flex;justify-content:space-between}
+  .bedwrap svg{inset:12px 70px 90px 12px;width:calc(100% - 82px);height:calc(100% - 102px)}
+  .zg{bottom:96px}
+  .right{grid-template-rows:1fr 0 0}.right>.split,.right>#other{display:none}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="stateband"><b>TOOL CHANGE</b><small>waiting for T2</small></div>
+  <div class="ident"><b>Makera_Z1_012189</b><span>fw 1.0.12 · 10.0.10.83</span></div>
+  <span class="pill"><span class="dot"></span>Live · 0.2 s</span>
+  <span class="pill ro">Read-only</span>
+  <div class="sp"></div>
+  <div class="presets" id="presets"><button data-p="run">Run</button><button data-p="plan" class="on">Plan</button><button data-p="setup">Setup</button><button data-p="inspect">Inspect</button></div>
+  <div class="kbar"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Command or ask… <kbd>⌘K</kbd></div>
+  <button class="iconbtn" id="theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg></button>
+  <button class="stop">STOP</button>
+</header>
+<div class="attn">
+  <span class="ic">!</span>
+  <div><b>Install tool T2, then press Continue.</b> <span style="color:var(--dim)">menorah-setup2-v3.nc paused at a manual tool change.</span></div>
+  <div class="sp"></div>
+  <div class="bar"><i></i></div><span class="meta">74% · L22,706 · ~2:12 left</span>
+  <button class="primary">Continue</button><button>Abort…</button>
+</div>
+
+<main class="ws" id="ws">
+  <!-- INSTRUMENT -->
+  <section class="pane m-on" id="instrument" data-m="instrument">
+    <div class="peekbar" data-open="instrument"><svg class="ico" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg><span class="vt">INSTRUMENT</span><span class="mini">Z 33.706 · TOOL</span></div>
+    <div class="pane-h"><span class="t">Instrument</span><div class="tools"><button data-max="instrument" title="Focus">⤢</button><button data-peek="instrument" title="Collapse">‹</button></div></div>
+    <div class="body">
+      <section class="sec">
+        <div class="sec-h"><span class="lbl">Work position</span><div class="wcs"><span class="on">G54</span><span>G55</span><span>G56</span><span>…</span></div></div>
+        <div class="dro">
+          <span class="ax">X</span><span class="w">157.991</span><span class="m">−9.830</span>
+          <span class="ax">Y</span><span class="w">112.000</span><span class="m">−13.390</span>
+          <span class="ax">Z</span><span class="w" style="background:var(--s3)">33.706</span><span class="m">−3.000</span>
+        </div>
+        <div class="explain">
+          <div class="lbl">Why Z reads 33.706</div>
+          <div class="eq">−3.000 <span class="t">machine</span> − (−47.275) <span class="t">G54</span> − 10.569 <span class="t">TLO T1</span></div>
+          <div class="chg">Last change: <b>TLO 0 → 10.569</b> by M491 at 13:02 (tool measure). G54 Z unchanged since 09:41.</div>
+        </div>
+        <div class="meters">
+          <div class="meter"><div class="lbl">Feed</div><div class="v">0<small>/2000</small></div></div>
+          <div class="meter"><div class="lbl">Spindle</div><div class="v">0<small>/12k</small></div></div>
+          <div class="meter"><div class="lbl">Tool</div><div class="v">T1<small> 10.569</small></div></div>
+        </div>
+      </section>
+      <section class="sec">
+        <div class="quick">
+          <button><svg class="ico" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg>Home</button>
+          <button><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Probe Z</button>
+          <button><svg class="ico" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>Hold</button>
+          <button><svg class="ico" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.7.8 1 1.5 1 2.5h6c0-1 .3-1.7 1-2.5A6 6 0 0012 3z"/></svg>Light</button>
+        </div>
+      </section>
+      <section class="sec">
+        <div class="sec-h"><span class="lbl">Jog</span><span class="lbl" style="color:var(--dim)">1000 mm/min</span></div>
+        <div class="jog">
+          <div class="cross"><button class="yp">Y+</button><button class="ym">Y−</button><button class="xm">X−</button><button class="xp">X+</button><div class="c">XY</div></div>
+          <div class="zcol"><button>Z+</button><div class="zl">Z</div><button>Z−</button></div>
+        </div>
+        <div class="seg"><button>0.01</button><button>0.1</button><button class="on">1</button><button>10</button><button>Hold</button></div>
+        <div class="hint"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> XY · <kbd>PgUp</kbd><kbd>PgDn</kbd> Z · <kbd>Esc</kbd> feed hold</div>
+      </section>
+    </div>
+  </section>
+  <div class="split" data-split="wi"></div>
+
+  <!-- BED -->
+  <section class="pane" id="bed" data-m="bed">
+    <div class="peekbar" data-open="bed"><span class="vt">BED</span></div>
+    <div class="pane-h">
+      <span class="t">Bed</span>
+      <div class="seg" style="margin:0;width:170px" id="view"><button class="on" data-v="top">Top</button><button data-v="front">Front</button><button data-v="3d">3D</button></div>
+      <div class="layers" style="margin-left:8px">
+        <span class="chip on"><i style="background:var(--stock)"></i>Stock</span>
+        <span class="chip on"><i style="background:var(--path)"></i>Plan</span>
+        <span class="chip"><i style="background:var(--faint)"></i>Toolpath</span>
+        <span class="chip on"><i style="background:var(--ok)"></i>Origins</span>
+      </div>
+      <div class="tools"><button data-max="bed" title="Focus">⤢</button></div>
+    </div>
+    <div class="bedwrap" id="bedwrap">
+      <svg viewBox="-218 -6 226 226" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <pattern id="g" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="var(--grid)" stroke-width=".35"/></pattern>
+          <pattern id="G" width="50" height="50" patternUnits="userSpaceOnUse" x="-206" y="1"><path d="M50 0H0V50" fill="none" stroke="var(--grid2)" stroke-width=".6"/></pattern>
+        </defs>
+        <g transform="scale(1,-1)">
+          <rect x="-206" y="-206" width="205" height="205" fill="url(#g)"/>
+          <rect x="-206" y="-206" width="205" height="205" fill="url(#G)" stroke="var(--line2)" stroke-width=".8" rx="2"/>
+          <rect id="stock" x="-168" y="-150" width="90" height="70" fill="var(--accent-soft)" fill-opacity=".25" stroke="var(--stock)" stroke-dasharray="2 1.5" stroke-width=".55"/>
+          <g transform="translate(-167.8,-125.4)" stroke="var(--ok)" stroke-width=".7"><path d="M0 0H9M0 0V9"/><circle r="1.4" fill="var(--ok)"/></g>
+          <path id="p2" d="M-9.83 -13.39 L-100 -100" stroke="var(--path)" stroke-width=".9" stroke-dasharray="3 2" fill="none"/>
+          <g id="p3"><circle cx="-100" cy="-100" r="3.2" fill="none" stroke="var(--warn)" stroke-width=".9"/><circle cx="-100" cy="-100" r="6.6" fill="none" stroke="var(--warn)" stroke-opacity=".35" stroke-width=".5"/></g>
+          <g transform="translate(-9.83,-13.39)"><circle r="5" fill="var(--path)" fill-opacity=".15"/><path d="M-7 0H7M0 -7V7" stroke="var(--tool)" stroke-width=".5"/><circle r="1.6" fill="var(--tool)"/></g>
+        </g>
+        <g font-family="JetBrains Mono" font-size="4.2" fill="var(--faint)">
+          <text x="-206" y="215">X −206</text><text x="-12" y="215">−1</text><text x="-218" y="4">Y −1</text><text x="-218" y="206">−206</text>
+          <text x="-165" y="121" fill="var(--ok)">G54</text>
+          <text x="-94" y="110" fill="var(--warn)">3 probe ↓30</text>
+          <text x="-94" y="116" fill="var(--warn)">4 zero G54 Z</text>
+          <text x="-52" y="52" fill="var(--path)">2 rapid at Z−1</text>
+          <text x="-26" y="24" fill="var(--tool)">T1</text>
+        </g>
+      </svg>
+      <div class="zg">
+        <div class="track"></div>
+        <div class="mk" style="top:0;color:var(--path)"><i></i>−1 clear</div>
+        <div class="mk" style="top:2.5%;color:var(--tool)"><i style="height:3px"></i>−3.0 tool</div>
+        <div class="mk" style="top:29%;color:var(--warn)"><i></i>−31 probe</div>
+        <div class="mk" style="top:45%;color:var(--stock)"><i></i>−47.3 stock</div>
+        <div class="mk" style="top:99%;color:var(--faint)"><i></i>−102</div>
+      </div>
+      <canvas id="three"></canvas>
+      <div class="bedfoot"><span>travel 206 × 206 × 102</span><span>hover a plan step to highlight its move</span></div>
+      <div class="msheet"><div class="r"><span>X 157.991</span><span>Y 112.000</span><span>Z 33.706</span></div><div class="r" style="color:var(--faint);font-size:11px"><span>T1 · G54</span><span>swipe up for jog</span></div></div>
+    </div>
+  </section>
+  <div class="split" data-split="wr"></div>
+
+  <!-- RIGHT: copilot + other -->
+  <div class="right" id="right" data-m="copilot" style="--rc:2.4fr">
+    <section class="pane" id="copilot">
+      <div class="pane-h"><span class="t">Copilot</span><span class="lbl" style="margin-left:6px">probe the stock top</span><div class="tools"><button data-max="copilot" title="Focus">⤢</button></div></div>
+      <div class="body log">
+        <div class="msg u">Probe the top of the stock at X-100 Y-100 and set G54 Z zero there.</div>
+        <div class="toolline"><i></i>read status · read offsets · checked probe registered (T9999? <b style="color:var(--bad)">no — T1 in spindle</b>)</div>
+        <div class="msg a"><div class="who">Copilot</div><p>The job is paused at a tool change, and the 3D probe isn't the active tool, so this can't run yet. Here's the plan for when it's idle with the probe installed.</p></div>
+        <div class="plan">
+          <div class="plan-h"><b>Probe stock top · zero G54 Z</b><span class="v ask">2 checks</span></div>
+          <div class="step" data-hl="none"><span class="i">0</span><div>Requires: idle, homed, probe T9999 registered<code>preflight</code></div><span class="v" style="color:var(--bad);border:1px solid var(--bad)">blocked now</span></div>
+          <div class="step"><span class="i">1</span><div>Lift to top of travel<code>G53 G0 Z-1</code></div><span class="v auto">auto</span></div>
+          <div class="step" data-hl="p2"><span class="i">2</span><div>Rapid to X−100 Y−100 at clearance<code>G53 G0 X-100 Y-100</code></div><span class="v auto">auto</span></div>
+          <div class="step" data-hl="p3"><span class="i">3</span><div>Probe down ≤ 30 mm<code>G38.2 Z-30 F100</code></div><span class="v ask">asks</span></div>
+          <div class="step" data-hl="p3"><span class="i">4</span><div>Zero G54 Z at contact (L20 P0, verified)
+            <div class="diff"><div class="m">− G54 Z −47.275</div><div class="p">+ G54 Z ≈ contact Z (predicted −57.4)</div></div></div><span class="v ask">asks</span></div>
+          <div class="step"><span class="i">5</span><div>Lift to top of travel<code>G53 G0 Z-1</code></div><span class="v auto">auto</span></div>
+          <div class="plan-f"><button class="primary" disabled style="opacity:.5">Approve</button><button>Decline</button><span class="sp"></span><span class="lbl">dry-run ✓</span></div>
+        </div>
+      </div>
+      <div class="composer"><div class="box"><div>Ask, or describe what to do…</div><button class="primary">Send</button></div></div>
+    </section>
+    <div class="split" data-split="ro"></div>
+    <section class="pane" id="other">
+      <div class="pane-h" style="padding-left:4px">
+        <div class="tabs"><span class="tab on">Journal</span><span class="tab">Files</span><span class="tab">Probe</span><span class="tab">Camera</span><span class="tab">Console</span><span class="tab">Setup</span><span class="tab">Settings</span></div>
+        <div class="tools"><button data-max="other" title="Focus">⤢</button></div>
+      </div>
+      <div class="body">
+        <div class="ev warn"><span class="tm">13:02:11</span><div><span class="k">Offset change · unexplained</span><br/>TLO 10.569 → 0 with no command from us <button class="undo">Explain</button><button class="undo">Restore</button></div></div>
+        <div class="ev"><span class="tm">13:01:58</span><div><span class="k">Tool measure</span><br/><code>M491</code> → TLO 10.569 (expected 10.55 ± 0.05 for T1)</div></div>
+        <div class="ev"><span class="tm">12:44:03</span><div><span class="k">Probe</span><br/><code>[PRB:-100.000,-100.000,-40.012:1]</code> → stockTop</div></div>
+        <div class="ev"><span class="tm">12:40:17</span><div><span class="k">Plan done</span><br/>Probe Z and zero G54 · 6 steps · by copilot</div></div>
+        <div class="ev"><span class="tm">09:41:20</span><div><span class="k">Offset change</span><br/>G54 Z −46.975 → −47.275 by <code>G10 L20 P0 Z0.3</code> (shift +0.3) <button class="undo">Undo</button></div></div>
+      </div>
+    </section>
+  </div>
+</main>
+<button class="mstop">STOP</button>
+<nav class="mnav" id="mnav">
+  <button data-m="instrument" class="on"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Machine</button>
+  <button data-m="bed"><svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/></svg>Bed</button>
+  <button data-m="copilot"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>Copilot</button>
+  <button data-m="other"><svg class="ico" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</button>
+</nav>
+
+<script type="module">
+const ws = document.getElementById("ws");
+const root = document.documentElement;
+const q = new URLSearchParams(location.search);
+if (q.get("theme")) root.dataset.theme = q.get("theme");
+document.getElementById("theme").onclick = () => (root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark");
+
+// presets: widths + which panes are peeked
+const PRESETS = {
+  run:     { wi: "330px", wr: "380px", rc: "1fr", ro: "1.2fr", peek: [], other: "Camera" },
+  plan:    { wi: "330px", wr: "470px", rc: "2.4fr", ro: "1fr", peek: [] },
+  setup:   { wi: "330px", wr: "400px", rc: "1fr", ro: "1fr", peek: [], other: "Probe" },
+  inspect: { wi: "44px",  wr: "620px", rc: "1fr", ro: "1.6fr", peek: ["instrument"], other: "Journal" },
+};
+function applyPreset(name) {
+  const p = PRESETS[name];
+  ws.style.setProperty("--wi", p.wi); ws.style.setProperty("--wr", p.wr);
+  document.getElementById("right").style.setProperty("--rc", p.rc);
+  document.getElementById("right").style.setProperty("--ro", p.ro);
+  document.querySelectorAll(".pane").forEach((el) => el.classList.toggle("peek", p.peek.includes(el.id)));
+  if (p.other) document.querySelectorAll("#other .tab").forEach((t) => t.classList.toggle("on", t.textContent === p.other));
+  document.querySelectorAll("#presets button").forEach((b) => b.classList.toggle("on", b.dataset.p === name));
+}
+document.querySelectorAll("#presets button").forEach((b) => (b.onclick = () => applyPreset(b.dataset.p)));
+applyPreset(q.get("preset") || "plan");
+
+// peek / open
+document.querySelectorAll("[data-peek]").forEach((b) => (b.onclick = () => { ws.style.setProperty("--wi", "44px"); document.getElementById(b.dataset.peek).classList.add("peek"); }));
+document.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => { ws.style.setProperty("--wi", "330px"); document.getElementById(b.dataset.open).classList.remove("peek"); }));
+// focus (maximize): the focused pane grows, neighbours shrink to peeks but stay live
+document.querySelectorAll("[data-max]").forEach((b) => (b.onclick = () => {
+  const id = b.dataset.max;
+  if (id === "bed") { ws.style.setProperty("--wi", "44px"); ws.style.setProperty("--wr", "360px"); document.getElementById("instrument").classList.add("peek"); }
+  if (id === "instrument") { ws.style.setProperty("--wi", "520px"); }
+  if (id === "copilot" || id === "other") { ws.style.setProperty("--wr", "62vw"); document.getElementById("right").style.setProperty(id === "copilot" ? "--rc" : "--ro", "3fr"); }
+}));
+
+// splitters
+document.querySelectorAll(".split").forEach((s) => s.addEventListener("pointerdown", (e) => {
+  const key = s.dataset.split; s.setPointerCapture(e.pointerId);
+  const rect = ws.getBoundingClientRect(); const rr = document.getElementById("right").getBoundingClientRect();
+  const move = (ev) => {
+    if (key === "wi") ws.style.setProperty("--wi", Math.max(44, ev.clientX - rect.left) + "px");
+    if (key === "wr") ws.style.setProperty("--wr", Math.max(280, rect.right - ev.clientX) + "px");
+    if (key === "ro") { const top = ev.clientY - rr.top; document.getElementById("right").style.setProperty("--rc", top + "px"); document.getElementById("right").style.setProperty("--ro", "1fr"); }
+  };
+  s.addEventListener("pointermove", move); s.addEventListener("pointerup", () => s.removeEventListener("pointermove", move), { once: true });
+}));
+
+// plan step hover → highlight on bed
+document.querySelectorAll(".step[data-hl]").forEach((st) => {
+  st.onmouseenter = () => document.getElementById(st.dataset.hl)?.classList.add("hl");
+  st.onmouseleave = () => document.getElementById(st.dataset.hl)?.classList.remove("hl");
+});
+// other tabs
+document.querySelectorAll("#other .tab").forEach((t) => (t.onclick = () => document.querySelectorAll("#other .tab").forEach((x) => x.classList.toggle("on", x === t))));
+// mobile nav
+const mshow = (m) => {
+  document.querySelectorAll("#ws>*").forEach((el) => el.classList.toggle("m-on", el.dataset.m === m || (m === "other" && el.id === "right")));
+  if (m === "other") { document.getElementById("copilot").style.display = "none"; document.getElementById("other").style.display = "flex"; }
+  else { document.getElementById("copilot").style.display = ""; document.getElementById("other").style.display = ""; }
+  document.querySelectorAll("#mnav button").forEach((b) => b.classList.toggle("on", b.dataset.m === m));
+};
+document.querySelectorAll("#mnav button").forEach((b) => (b.onclick = () => mshow(b.dataset.m)));
+if (q.get("m")) mshow(q.get("m"));
+
+// 2D / 3D view
+let three;
+document.querySelectorAll("#view button").forEach((b) => (b.onclick = async () => {
+  document.querySelectorAll("#view button").forEach((x) => x.classList.toggle("on", x === b));
+  const wrap = document.getElementById("bedwrap");
+  wrap.classList.toggle("bed3d", b.dataset.v === "3d");
+  if (b.dataset.v === "3d" && !three) three = await start3d();
+}));
+async function start3d() {
+  const THREE = await import("three");
+  const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
+  const canvas = document.getElementById("three");
+  const css = (v) => getComputedStyle(root).getPropertyValue(v).trim();
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(40, 1, 1, 2000);
+  cam.position.set(120, -380, 190); cam.up.set(0, 0, 1);
+  const ctl = new OrbitControls(cam, canvas); ctl.target.set(-103, -103, -50); ctl.update();
+  const col = (v) => new THREE.Color(css(v));
+  // travel envelope
+  const env = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(205, 205, 101)), new THREE.LineBasicMaterial({ color: col("--line2") }));
+  env.position.set(-103.5, -103.5, -51.5); scene.add(env);
+  const grid = new THREE.GridHelper(205, 41, col("--grid2"), col("--grid")); grid.rotation.x = Math.PI / 2; grid.position.set(-103.5, -103.5, -102); scene.add(grid);
+  // stock (top at -47.3, 30 tall)
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(90, 70, 30), new THREE.MeshStandardMaterial({ color: col("--stock"), transparent: true, opacity: .55, metalness: .6, roughness: .4 }));
+  stock.position.set(-123, -115, -62.3); scene.add(stock);
+  const se = new THREE.LineSegments(new THREE.EdgesGeometry(stock.geometry), new THREE.LineBasicMaterial({ color: col("--stock") })); se.position.copy(stock.position); scene.add(se);
+  // tool
+  const tool = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 30, 24), new THREE.MeshStandardMaterial({ color: col("--tool"), metalness: .8, roughness: .3 }));
+  tool.rotation.x = Math.PI / 2; tool.position.set(-9.83, -13.39, 12); scene.add(tool);
+  // plan path: lift, rapid, probe
+  const pts = [[-9.83, -13.39, -3], [-9.83, -13.39, -1], [-100, -100, -1]].map((p) => new THREE.Vector3(...p));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: col("--path"), dashSize: 4, gapSize: 2 })).computeLineDistances());
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-100, -100, -1), new THREE.Vector3(-100, -100, -31)]), new THREE.LineBasicMaterial({ color: col("--warn") })));
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(2, 16, 16), new THREE.MeshBasicMaterial({ color: col("--warn") })); hit.position.set(-100, -100, -47.3); scene.add(hit);
+  scene.add(new THREE.AmbientLight(0xffffff, .8)); const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(100, -200, 300); scene.add(d);
+  const fit = () => { const w = canvas.clientWidth, h = canvas.clientHeight; r.setSize(w, h, false); r.setPixelRatio(devicePixelRatio); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  new ResizeObserver(fit).observe(canvas); fit();
+  (function loop() { ctl.update(); r.render(scene, cam); requestAnimationFrame(loop); })();
+  return true;
+}
+if (q.get("view") === "3d") document.querySelector('#view [data-v="3d"]').click();
+</script>
+</body>
+</html>
