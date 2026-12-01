@@ -1,0 +1,266 @@
+/* Responsive: tablet (820–1200) tightening, phone (<820) single-section layout (P9). */
+
+@media (max-width: 1400px) {
+  .kbar {
+    width: 170px;
+  }
+  .kbar span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 1200px) {
+  .ident span {
+    display: none;
+  }
+  .kbar {
+    width: auto;
+  }
+  .kbar span {
+    display: none;
+  }
+  .stateband {
+    min-width: 140px;
+  }
+  .attn-bar {
+    width: 100px;
+  }
+}
+
+/* ---------- phone ---------- */
+.mnav,
+.mstop {
+  display: none;
+}
+
+.app.is-phone .top {
+  gap: 8px;
+  padding-right: 8px;
+}
+.app.is-phone .stateband {
+  min-width: 0;
+  max-width: 116px;
+  padding: 0 10px;
+}
+.app.is-phone .stateband b {
+  font-size: 11.5px;
+  white-space: normal;
+}
+.app.is-phone .stateband small {
+  max-width: 100px;
+  font-size: 10px;
+}
+.app.is-phone .ident span {
+  display: none;
+}
+.app.is-phone .ident b {
+  font-size: 12.5px;
+  max-width: 110px;
+}
+.app.is-phone .live-pill {
+  min-width: 0;
+}
+.app.is-phone .ailock .pill {
+  display: none;
+}
+
+.app.is-phone .attn.card {
+  margin: 8px 10px 0;
+  border: 1px solid var(--warn-line);
+  border-radius: 12px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 10px 12px;
+}
+.app.is-phone .attn.card.lvl-bad {
+  border-color: var(--bad-line);
+}
+.app.is-phone .attn.card .attn-text {
+  white-space: normal;
+  flex: 1 1 200px;
+}
+.app.is-phone .attn.card .sp,
+.app.is-phone .attn.card .attn-bar,
+.app.is-phone .attn.card .meta {
+  display: none;
+}
+.app.is-phone .attn.card .attn-acts {
+  flex-wrap: wrap;
+}
+
+.phone-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(var(--mnav-h) + env(safe-area-inset-bottom));
+}
+.phone-main > .pane {
+  flex: 1;
+  min-height: 0;
+  background: var(--s1);
+}
+.phone-main .pane-bed .pane-h {
+  gap: 8px;
+}
+.phone-main .pane-copilot .pane-h .cp-head {
+  justify-content: flex-end;
+}
+.phone-main .instrument-body {
+  padding-bottom: 84px; /* room for the floating STOP */
+}
+.phone-main .dro .w {
+  font-size: 36px;
+}
+.phone-main .composer {
+  padding-right: 86px; /* keep Send clear of the floating STOP */
+}
+.phone-main .mdi {
+  padding-right: 86px;
+}
+.app.is-phone .quick {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.app.is-phone .quick button {
+  font-size: 11px;
+}
+
+.app.is-phone .mnav {
+  display: flex;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--mnav-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--s1);
+  border-top: 1px solid var(--line);
+  z-index: 40;
+}
+.mnav button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--dim);
+  border-radius: 0;
+  position: relative;
+}
+.mnav button.on {
+  color: var(--accent);
+}
+.mnav .unread {
+  position: absolute;
+  top: 8px;
+  right: calc(50% - 18px);
+}
+.app.is-phone .mstop {
+  display: block;
+  position: fixed;
+  right: 14px;
+  bottom: calc(var(--mnav-h) + 14px + env(safe-area-inset-bottom));
+  z-index: 70;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border-radius: 50%;
+  letter-spacing: 0.12em;
+  font-size: 12px;
+  box-shadow: 0 10px 24px -8px #ff4d4faa;
+}
+
+/* bed bottom sheet (phone only) */
+.bed-sheet {
+  display: none;
+}
+.app.is-phone .bed-sheet {
+  display: block;
+  position: absolute;
+  left: 10px;
+  right: 86px;
+  bottom: 10px;
+  z-index: 5;
+  background: var(--s2);
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.app.is-phone .bed-sheet.open {
+  padding-bottom: 10px;
+}
+.sheet-grab {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 6px 12px 10px;
+  text-align: left;
+  touch-action: none;
+}
+.sheet-grab .grab {
+  display: block;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line2);
+  margin: 0 auto 6px;
+}
+.sheet-grab .r {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sheet-grab .r.mono {
+  font-size: 13px;
+}
+.sheet-grab .sub {
+  color: var(--faint);
+  font-size: 11px;
+  margin-top: 2px;
+}
+.bed-sheet.stale .r.mono {
+  color: var(--faint);
+}
+.bed-sheet .jogpad {
+  padding: 0 10px;
+}
+.jogpad.compact .cross {
+  width: 160px;
+  height: 160px;
+}
+.jogpad.compact .cross .yp,
+.jogpad.compact .cross .ym {
+  left: 52px;
+}
+.jogpad.compact .cross .xm,
+.jogpad.compact .cross .xp {
+  top: 58px;
+}
+.jogpad.compact .cross .c {
+  inset: 52px;
+}
+.jogpad.compact .zcol button {
+  height: 50px;
+}
+
+.app.is-phone .palette-bg {
+  padding-top: 12px;
+}
+.app.is-phone .toasts {
+  top: auto;
+  bottom: calc(var(--mnav-h) + 90px);
+  right: 10px;
+  width: calc(100vw - 20px);
+}
+.app.is-phone .splitbody {
+  grid-template-columns: 1fr;
+}

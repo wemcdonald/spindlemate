@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { Plan } from "@mc/protocol";
-import type { PlanActions } from "./components/PlanCard.tsx";
+import type { PlanActions } from "./components/copilot/PlanCard.tsx";
 import { isJobActive } from "./gate.ts";
 import { useStore } from "./store.ts";
 import { send } from "./ws.ts";

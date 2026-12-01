@@ -1,0 +1,446 @@
+/* Layout: app frame, top bar, attention strip, workspace grid, panes, rails, splitters. */
+
+.app {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+body.resizing-x,
+body.resizing-x * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+body.resizing-y,
+body.resizing-y * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+
+/* ---------- top bar ---------- */
+.top {
+  height: var(--top-h);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 12px;
+  background: var(--s1);
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  position: relative;
+  z-index: 30;
+}
+.stateband {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 16px;
+  min-width: 178px;
+  flex: none;
+  color: var(--warn-ink);
+  background: var(--warn);
+  transition: background 0.2s;
+}
+.stateband b {
+  font: 700 14px/1.15 var(--mono);
+  letter-spacing: 0.1em;
+}
+.stateband small {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+.stateband.tone-ok {
+  background: var(--idle-band);
+  color: var(--ok-ink);
+}
+.stateband.tone-run {
+  background: var(--run);
+  color: var(--run-ink);
+}
+.stateband.tone-bad {
+  background: var(--bad);
+  color: var(--bad-ink);
+  animation: pulse-bad 1.6s ease-in-out infinite;
+}
+.stateband.tone-off {
+  background: var(--off-band);
+  color: #fff;
+}
+.stateband.is-stale {
+  filter: saturate(0.25);
+  background-image: repeating-linear-gradient(135deg, transparent 0 8px, #0000001f 8px 16px);
+}
+@keyframes pulse-bad {
+  50% {
+    filter: brightness(1.15);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stateband.tone-bad {
+    animation: none;
+  }
+}
+.ident {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+}
+.ident b {
+  font-weight: 600;
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+.ident span {
+  color: var(--dim);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.live-pill {
+  font-variant-numeric: tabular-nums;
+  min-width: 104px;
+  justify-content: center;
+}
+.ailock {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.pill.ai {
+  color: var(--run);
+  border-color: var(--run);
+  background: var(--run-soft);
+}
+.pill.ai .ico {
+  width: 12px;
+  height: 12px;
+}
+.presets {
+  display: flex;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px;
+  flex: none;
+}
+.presets button {
+  border: 0;
+  background: transparent;
+  padding: 5px 11px;
+  color: var(--dim);
+  font-weight: 500;
+  font-size: 13px;
+}
+.presets button.on {
+  background: var(--s3);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.kbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--faint);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 5px 10px;
+  width: 220px;
+  font-size: 13px;
+  text-align: left;
+}
+.kbar kbd {
+  margin-left: auto;
+}
+.stop {
+  background: var(--bad);
+  border: 0;
+  color: #fff;
+  font: 800 13px var(--sans);
+  letter-spacing: 0.2em;
+  padding: 0 20px;
+  height: 38px;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px -6px #ff4d4f88;
+  flex: none;
+}
+.stop:hover {
+  filter: brightness(1.08);
+}
+.stop:active {
+  transform: translateY(1px);
+}
+
+/* ---------- attention strip ---------- */
+.attn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--warn-soft);
+  border-bottom: 1px solid var(--warn-line);
+  min-width: 0;
+  position: relative;
+  z-index: 20;
+}
+.attn .ic {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--warn);
+  color: var(--warn-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  flex: none;
+}
+.attn b {
+  color: var(--warn);
+}
+.attn-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attn.lvl-bad {
+  background: var(--bad-soft);
+  border-color: var(--bad-line);
+}
+.attn.lvl-bad .ic {
+  background: var(--bad);
+  color: var(--bad-ink);
+}
+.attn.lvl-bad b {
+  color: var(--bad);
+}
+.attn.lvl-info {
+  background: var(--run-soft);
+  border-color: var(--line);
+}
+.attn.lvl-info .ic {
+  background: var(--run);
+  color: var(--run-ink);
+}
+.attn.lvl-info b {
+  color: var(--text);
+}
+.attn-bar {
+  width: 160px;
+  flex: none;
+}
+.attn-bar i {
+  background: var(--warn);
+}
+.attn .meta {
+  font: 12px var(--mono);
+  color: var(--dim);
+  white-space: nowrap;
+}
+.attn-acts {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.attn .more {
+  flex: none;
+}
+
+/* ---------- workspace ---------- */
+.ws {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--bg);
+}
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--s1);
+  overflow: hidden;
+}
+.pane-h {
+  height: var(--pane-h);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  user-select: none;
+}
+.pane-h .t {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pane-sub {
+  color: var(--faint);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pane-h .tools {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  flex: none;
+}
+.pane-h .tools button {
+  background: transparent;
+  border: 0;
+  color: var(--faint);
+  padding: 4px 6px;
+  display: inline-flex;
+}
+.pane-h .tools button:hover {
+  color: var(--text);
+}
+.pane-h .tools button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.pane .body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+.pane.focused .pane-h {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* rails (collapsed panes stay live) */
+.pane.rail {
+  background: var(--s1);
+}
+.railbtn {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dim);
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.railbtn:hover {
+  background: var(--s2);
+  color: var(--text);
+}
+.rail-v .railbtn {
+  flex-direction: column;
+  padding: 14px 0;
+  width: 100%;
+  flex: 1;
+}
+.rail-v .railbtn + .railbtn {
+  border-top: 1px solid var(--line);
+  flex: 0 0 40%;
+}
+.rail-v .rt,
+.rail-v .rmini {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.rt {
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.rmini {
+  font: 11px var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rail-h .railbtn {
+  height: 100%;
+  width: 100%;
+  padding: 0 14px;
+}
+.rail-h {
+  border-bottom: 1px solid var(--line);
+}
+.unread {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+
+/* splitters */
+.split,
+.split-gap {
+  background: var(--bg);
+  position: relative;
+  touch-action: none;
+}
+.split-v {
+  cursor: col-resize;
+}
+.split-h {
+  cursor: row-resize;
+}
+.split::after {
+  content: "";
+  position: absolute;
+  inset: 0 2px;
+  border-radius: 2px;
+  transition: background 0.15s;
+}
+.split-h::after {
+  inset: 2px 0;
+}
+.split:hover::after,
+.split:focus-visible::after {
+  background: var(--accent);
+}
+.split:focus-visible {
+  outline: none;
+}
+
+.right {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg);
+}
+.right > .pane {
+  min-height: 0;
+}
+
+/* bed pane body hosts the absolutely-positioned bed views + the phone sheet */
+.bed-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+.pane-bed .pane-h {
+  gap: 10px;
+}
