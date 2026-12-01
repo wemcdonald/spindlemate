@@ -12,6 +12,7 @@
   "dependencies": {
     "@mc/gcode": "workspace:*",
     "@mc/protocol": "workspace:*",
+    "occt-import-js": "0.0.23",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "9.0.1",

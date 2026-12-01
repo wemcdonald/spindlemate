@@ -16,6 +16,7 @@ import { z } from "zod";
 import type { ExpectedFeature, Gate, Op, Process, ProcessSummary, Requirement, Setup, WcsSlot } from "@mc/protocol";
 import { planInputSchema, toPlanInput } from "../copilot/tools.js";
 import { parseExpr, refsOf, templateExprs } from "./expr.js";
+import { fromModelPlacement, modelPlacementSchema, toModelPlacement } from "./model.js";
 
 export class ProcessError extends Error {
   constructor(
@@ -47,6 +48,7 @@ const setupSchema = z.object({
   fixture: z.string().optional(),
   stock: stock.optional(),
   clearanceZ: z.number().max(0).optional(),
+  model: modelPlacementSchema.optional(),
 });
 
 const requirementSchema = z.union([
@@ -209,7 +211,7 @@ export function processFromObject(raw: unknown, partId: string | undefined): Pro
     throw new ProcessError(`process.yaml has ${issues.length} problem${issues.length === 1 ? "" : "s"}:\n${issues.map((s) => `- ${s}`).join("\n")}`, issues);
   }
   const d = parsed.data;
-  const setups: Setup[] = d.setups.map((s) => ({ id: s.id, name: s.name ?? s.id, fixtureId: s.fixture, wcs: s.wcs, stock: s.stock, clearanceZ: s.clearanceZ }));
+  const setups: Setup[] = d.setups.map((s) => ({ id: s.id, name: s.name ?? s.id, fixtureId: s.fixture, wcs: s.wcs, stock: s.stock, clearanceZ: s.clearanceZ, model: toModelPlacement(s.model) }));
   const process: Process = { id: processId(partId, d.id), partId, name: d.name, version: 0, setups, ops: d.ops.map(toOp) };
   validateProcess(process);
   return process;
@@ -373,7 +375,7 @@ export function processToYaml(p: Process): string {
   const doc = {
     id: yamlIdOf(p),
     name: p.name,
-    setups: p.setups.map((s) => clean({ id: s.id, name: s.name === s.id ? undefined : s.name, wcs: s.wcs, fixture: s.fixtureId, stock: s.stock, clearanceZ: s.clearanceZ })),
+    setups: p.setups.map((s) => clean({ id: s.id, name: s.name === s.id ? undefined : s.name, wcs: s.wcs, fixture: s.fixtureId, stock: s.stock, clearanceZ: s.clearanceZ, model: fromModelPlacement(s.model) })),
     ops: p.ops.map(opOut),
   };
   return `# Process for this part. Edited by hand, by the design agent, or by the controller (committed on the controller branch).\n${YAML.stringify(clean(doc), { lineWidth: 120 })}`;

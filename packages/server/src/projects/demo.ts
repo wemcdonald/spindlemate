@@ -10,6 +10,9 @@
  */
 import type { PartDetail } from "@mc/protocol";
 import type { PartStore } from "./parts.js";
+import { menorahInsertStl } from "./demoModel.js";
+
+export const DEMO_MODEL_PATH = "models/menorah-insert.stl";
 
 export const DEMO_PART_NAME = "menorah-insert";
 
@@ -28,6 +31,8 @@ setups:
     fixture: rotary
     clearanceZ: -1
     stock: { kind: cylinder, axis: a, diameter: 32.53, length: 80, origin: { x: -140, y: -100, z: -56.265 } }
+    # The finished part in G55: X0 = free face, Y0 Z0 = the rotary axis (see PART.md, "3D model").
+    model: { file: models/menorah-insert.stl, units: mm, transform: { origin: wcs } }
 ops:
   - id: op10
     title: "Cut setup 1: dish + hole"
@@ -145,6 +150,25 @@ Brass bar, nominal Ø31.75. **Measured Ø32.53**: re-check every bar, preflight 
 - Setup 1 (vise, G54): top of the bar, left end.
 - Setup 2 (rotary, G55): rotary axis (Z0) and the free face (X0).
 
+## 3D model
+\`models/menorah-insert.stl\` (generated: Ø20 stem, 22 long, on a Ø32 × 8 flange with a 6 deep dish)
+is drawn on the bed, slightly transparent so the toolpath shows through, and in the Part tab.
+Where it sits is set by \`model:\` in \`part.yaml\` (the default) or in a setup in \`process.yaml\`:
+
+\`\`\`yaml
+model:
+  file: models/menorah-insert.stl   # .stl .obj .glb .gltf .3mf .step .stp
+  units: mm                         # mm (default) or inch
+  transform:
+    translate: { x: 0, y: 0, z: 0 } # where the model's origin goes (missing axes are 0)
+    rotateDeg: { x: 0, y: 0, z: 0 } # X, then Y, then Z, about the model's origin
+    origin: wcs                     # wcs (default): relative to the setup's work zero; machine: machine coords
+\`\`\`
+
+A bare path (\`model: models/menorah-insert.stl\`) means mm, no transform, at the work zero. Here the
+model's origin is the free face on the axis, so in setup 2 (G55: X0 on the free face, Y0 Z0 on the
+rotary axis) it needs no transform; it turns with A on the bed.
+
 ## What must not go wrong
 - Setup 1 must not overwrite setup 2's zero (they own G54 and G55 respectively).
 - Chuck runout over 0.05 mm makes the stem oval: align before probing.
@@ -175,7 +199,8 @@ function placeholderGcode(name: string, wcs: string, tool: number, lines: string
   ].join("\n");
 }
 
-export const DEMO_FILES: Record<string, string> = {
+export const DEMO_FILES: Record<string, string | Uint8Array> = {
+  [DEMO_MODEL_PATH]: menorahInsertStl(),
   "PART.md": DEMO_BRIEF,
   "decisions.md": DEMO_DECISIONS,
   "process.yaml": DEMO_PROCESS_YAML,
@@ -188,6 +213,6 @@ export const DEMO_FILES: Record<string, string> = {
 export async function createDemoPart(parts: PartStore): Promise<PartDetail> {
   const existing = (await parts.list()).find((p) => p.slug === DEMO_PART_NAME);
   const id = existing?.id ?? (await parts.create(DEMO_PART_NAME)).id;
-  await parts.commitFiles(id, { ...DEMO_FILES, "part.yaml": `name: Menorah insert\nslug: ${id}\nmaterial: brass (CW614N), bar Ø32.53 measured\n` }, "Demo: menorah insert process, brief and placeholder G-code");
+  await parts.commitFiles(id, { ...DEMO_FILES, "part.yaml": `name: Menorah insert\nslug: ${id}\nmaterial: brass (CW614N), bar Ø32.53 measured\nmodel: ${DEMO_MODEL_PATH}\n` }, "Demo: menorah insert process, brief and placeholder G-code");
   return parts.detail(id);
 }

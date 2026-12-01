@@ -9,6 +9,7 @@
  * WCS slot and datum one or more Ops use.
  */
 import type { CaptureSpec, PlanInput, Vec3 } from "./plan.js";
+import type { RotaryState } from "./rotary.js";
 
 // ---------------------------------------------------------------------------
 // Part
@@ -33,6 +34,24 @@ export interface PartManifest {
   process: string | undefined;
   /** Repo-relative glob(s) for G-code. Default gcode/**\/*.nc. */
   gcode: string[] | undefined;
+  /** Default 3D model of the part, used by setups that don't name their own. */
+  model: ModelPlacement | undefined;
+}
+
+/** 3D model formats the bed and the Part tab can show. */
+export const MODEL_EXT = /\.(stl|obj|glb|gltf|3mf|step|stp)$/i;
+
+/**
+ * Where a part's 3D model sits (`part.yaml` `model:` or a setup's `model:`). The model's own
+ * origin maps to `transform.translate` after rotating by `rotateDeg` (X, then Y, then Z, about the
+ * model origin), in the setup's WCS (`origin: wcs`, the default: model 0,0,0 = the setup's work
+ * zero) or in machine coordinates (`origin: machine`). In a rotary setup the model also turns with A.
+ */
+export interface ModelPlacement {
+  /** Repo-relative path: .stl .obj .glb .gltf .3mf .step .stp */
+  file: string;
+  units: "mm" | "inch";
+  transform: { translate: Vec3; rotateDeg: Vec3; origin: "wcs" | "machine" };
 }
 
 export interface PartFile {
@@ -109,6 +128,8 @@ export interface Setup {
   stock: StockModel | undefined;
   /** Machine Z for safe XY moves in this setup (overrides the global clearance). */
   clearanceZ: number | undefined;
+  /** 3D model of the part as it sits in this setup (else the part's default model). */
+  model: ModelPlacement | undefined;
 }
 
 export type StockModel =
@@ -406,6 +427,7 @@ export type ProjectServerMessage =
   | { type: "process"; process: Process }
   | { type: "humanRequests"; requests: HumanRequest[] }
   | { type: "toolState"; tool: ToolState; probe: ProbeState }
+  | { type: "rotary"; rotary: RotaryState }
   | { type: "offsetChange"; change: OffsetChange }
   | { type: "aiLock"; lock: AiLock };
 

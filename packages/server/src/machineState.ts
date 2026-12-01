@@ -8,6 +8,9 @@
  *  - `$#` (SimpleShell.cpp:1414-1481): WCS table, G92, `[TL0:z]`.
  *  - `M498` (ATCHandler.cpp:2744-2750): TOOL, TLO, TOOLMZ, REFMZ (EEPROM copies, kept in RAM).
  *  - `$G`: active WCS.
+ *  - status `C:model,FuncSetting,...` (Kernel.cpp:530-547): FuncSetting bit 0 = A homing enabled.
+ *  - `config-get sd coordinate.*` (Configurator.cpp:30-60), once per connection: rotary module
+ *    position (research/rotary.md). The firmware can't report whether the module is mounted.
  *  - text `ERROR: ... Probe dead or not set ...` (M492.3, also the check at the end of M491/M6 for a
  *    probe tool) and alarm 12: probe signal check failed.
  *
@@ -18,7 +21,13 @@ import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import {
+  EMPTY_ROTARY_STATE,
   PROBE_DEAD_RE,
+  ROTARY_CONFIG_KEYS,
+  configNumber,
+  decodeFuncSetting,
+  parseConfigGet,
+  rotaryGeometry,
   parseActiveWcs,
   parseM498,
   parseOffsets,
@@ -32,6 +41,8 @@ import {
   type PlanInput,
   type ProbeState,
   type ReadoutExplanation,
+  type RotaryConfig,
+  type RotaryState,
   type SafetySnapshot,
   type StepInput,
   type ToolState,
@@ -79,6 +90,7 @@ export interface MachineStateDeps {
 
 export interface MachineStateEvents {
   toolState: [ToolState, ProbeState];
+  rotary: [RotaryState];
   offsetChange: [OffsetChange];
   notify: ["info" | "success" | "warning" | "error", string, string | undefined];
 }
@@ -129,6 +141,10 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
   private settleTimer: NodeJS.Timeout | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
   private lastAlarm: number | undefined;
+  private rotaryState: RotaryState = { ...EMPTY_ROTARY_STATE, config: {} };
+  /** The rotary config keys have been read on this connection. */
+  private rotaryRead = false;
+  private rotaryReading = false;
   private readonly insert: Database.Statement;
 
   constructor(private readonly deps: MachineStateDeps) {
@@ -172,6 +188,11 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
   get activeWcs(): string | undefined {
     return this.active;
   }
+  /** What the firmware tells us about the rotary (FuncSetting + config keys). */
+  get rotary(): RotaryState {
+    return { ...this.rotaryState, config: { ...this.rotaryState.config } };
+  }
+
   /** Last WCS table read (`$#`). */
   get wcs(): Partial<Record<string, WcsOffset>> {
     return { ...this.wcsTable };
@@ -253,6 +274,9 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       } finally {
         this.refreshing = undefined;
       }
+      // Once per connection, after the tables (and not inside this refresh, so callers awaiting a
+      // refresh get the tables without waiting for five config reads).
+      if (!this.rotaryRead && !this.rotaryReading && this.canRead()) void this.readRotaryConfig().catch(() => undefined);
       if (this.refreshPending && this.canRead()) this.scheduleRefresh(this.opts.settleMs);
     })();
     return this.refreshing;
@@ -276,11 +300,15 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     this.prevConnection = c;
     // (Re)connected: read everything, so changes made while we were away (Studio, pendant) show up.
     if (c === "connected" && prev !== "connected" && prev !== "stale") this.scheduleRefresh(this.opts.settleMs);
-    if (c === "disconnected" || c === "released" || c === "busy") this.refreshPending = true;
+    if (c === "disconnected" || c === "released" || c === "busy") {
+      this.refreshPending = true;
+      this.rotaryRead = false; // another machine (or a changed config) may answer next time
+    }
   }
 
   private onSent(line: string, source: CommandSource): void {
     if (source === "server" && !/^play\b/i.test(line)) return; // our own reads
+    if (/^config-(set|load)\b/i.test(line)) this.rotaryRead = false; // re-read the rotary keys at the next refresh
     if (!RELEVANT.test(line)) return;
     const a = this.deps.plans.active;
     const step = a && (a.status === "running" || a.status === "paused") && a.current !== undefined ? { planId: a.id, step: a.current } : undefined;
@@ -316,6 +344,10 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       this.toolMzPending = false;
       this.toolMzTool = this.toolState.tool;
     }
+    if (s.config && s.config.func !== this.rotaryState.funcSetting) {
+      this.rotaryState = { ...this.rotaryState, funcSetting: s.config.func, capable: decodeFuncSetting(s.config.func)?.aHome };
+      this.emitRotary();
+    }
     if (s.state === "Alarm" && s.haltReason === 12 && this.lastAlarm !== 12) this.markProbeDead("Alarm 12: probe dead or not set");
     this.lastAlarm = s.state === "Alarm" ? s.haltReason : undefined;
     if (this.refreshPending && !this.refreshing && !this.settleTimer && this.canRead()) this.scheduleRefresh(this.opts.settleMs);
@@ -342,6 +374,36 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     this.deps.store.log("machine", "probe.check", { alive: false, text });
     this.emitTool();
     this.emit("notify", "warning", "Probe signal check failed", `${text}. Reseat, retry, or test the probe input in diagnostics.`);
+  }
+
+  /** `config-get sd <key>` for each rotary key (pure reads, allowed read-only). */
+  private async readRotaryConfig(): Promise<void> {
+    this.rotaryReading = true;
+    const config: RotaryConfig = {};
+    const problems: string[] = [];
+    for (const key of ROTARY_CONFIG_KEYS) {
+      if (!this.canRead()) {
+        // a job started (or the link dropped): try again at a later refresh
+        this.rotaryReading = false;
+        return;
+      }
+      try {
+        const r = parseConfigGet(await this.deps.driver.command(`config-get sd ${key}`, "server"));
+        const n = configNumber(r?.value);
+        if (r && r.key === key && n !== undefined) config[key] = n;
+        else problems.push(r ? (r.value === undefined ? `${key} is not in config` : `${key} = "${r.value}" is not a number`) : `no reply for ${key}`);
+      } catch (e) {
+        problems.push(`${key}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    this.rotaryRead = true;
+    this.rotaryReading = false;
+    this.rotaryState = { ...this.rotaryState, config, ...rotaryGeometry(config), readAt: Date.now(), error: problems.length > 0 ? problems.join("; ") : undefined };
+    this.emitRotary();
+  }
+
+  private emitRotary(): void {
+    this.emit("rotary", this.rotary);
   }
 
   private emitTool(): void {

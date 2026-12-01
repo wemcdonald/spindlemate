@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeZ1, type FakeZ1Options } from "fake-z1";
-import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type OffsetChange, type Plan, type ProbeState, type ToolState } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type OffsetChange, type Plan, type ProbeState, type RotaryState, type ToolState } from "@mc/protocol";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError } from "../src/driver.js";
 import { PlanService } from "../src/plans.js";
 import { Store } from "../src/store.js";
@@ -296,5 +296,48 @@ describe("MachineStateService", () => {
     const oc = await readToolByName.get("get_offset_changes")!.call(deps, { target: "G54.Z" });
     expect(oc.ok && (oc.result as { changes: OffsetChange[] }).changes).toHaveLength(1);
     expect((await readToolByName.get("explain_readout")!.call(deps, { axis: "q" })).ok).toBe(false);
+  });
+});
+
+describe("MachineStateService: rotary (4th axis)", () => {
+  it("reads FuncSetting from status and the coordinate.* keys with config-get sd, once per connection (read-only ok)", async () => {
+    const { state, driver } = await setup({ readOnly: true });
+    const sent: string[] = [];
+    driver.on("sent", (l) => sent.push(l));
+    const seen: RotaryState[] = [];
+    state.on("rotary", (r) => seen.push(r));
+    await until(() => state.rotary.readAt !== undefined);
+    const r = state.rotary;
+    expect(r.capable).toBe(true);
+    expect(r.funcSetting).toBe(1);
+    expect(r.installed).toBeUndefined(); // the firmware can't tell
+    expect(r.headX).toBeCloseTo(-180.4, 6);
+    expect(r.axisY).toBeCloseTo(-108.8, 6);
+    expect(r.axisZ).toBeUndefined();
+    expect(r.probeAboveAxis).toBe(23);
+    expect(r.error).toBeUndefined();
+    const before = sent.filter((l) => l.startsWith("config-get")).length;
+    await state.refresh();
+    await new Promise((res) => setTimeout(res, 400));
+    expect(sent.filter((l) => l.startsWith("config-get")).length).toBe(before); // not read again
+    expect(seen.length).toBeGreaterThan(0);
+  });
+
+  it("a machine without A homing and with a key missing: capable false, error names the key", async () => {
+    const { state, fake } = await setup({ fake: { rotary: { aHome: false } } });
+    delete fake.config["coordinate.rotation_offset_y"];
+    await until(() => state.rotary.readAt !== undefined);
+    expect(state.rotary.capable).toBe(false);
+    expect(state.rotary.axisY).toBeUndefined();
+    expect(state.rotary.error).toMatch(/coordinate\.rotation_offset_y is not in config/);
+  });
+
+  it("re-reads the keys after a config-set", async () => {
+    const { state, fake, driver } = await setup();
+    await until(() => state.rotary.readAt !== undefined);
+    fake.config["coordinate.rotation_offset_y"] = "90";
+    await driver.command("config-set sd coordinate.rotation_offset_y 90", "ui", { expectReply: false });
+    await state.refresh();
+    await until(() => Math.abs((state.rotary.axisY ?? 0) - -104.3) < 1e-6);
   });
 });

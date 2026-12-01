@@ -1,10 +1,10 @@
 /**
  * WS + HTTP wiring for MachineStateService.
  *
- * Server -> client: `toolState` (on connect and on every change), `offsetChange` (broadcast),
+ * Server -> client: `toolState` and `rotary` (on connect and on every change), `offsetChange` (broadcast),
  * `readoutExplanation` (sent to the client that asked), `notify` (unexplained changes, failed probe
  * checks). Client -> server: `explainReadout`, `probeCheck`, `probeRegister`, `offsetUndo`.
- * HTTP: GET /api/tool-state, GET /api/offset-changes?limit=&target=.
+ * HTTP: GET /api/tool-state, GET /api/rotary, GET /api/offset-changes?limit=&target=.
  */
 import type { FastifyInstance } from "fastify";
 import type { ClientMessage, Plan, ServerMessage } from "@mc/protocol";
@@ -21,6 +21,7 @@ export interface MachineStateWiring {
 export function registerMachineState(app: FastifyInstance, w: MachineStateWiring): AppExtension {
   const { state, broadcast } = w;
   state.on("toolState", (tool, probe) => broadcast({ type: "toolState", tool, probe }));
+  state.on("rotary", (rotary) => broadcast({ type: "rotary", rotary }));
   state.on("offsetChange", (change) => broadcast({ type: "offsetChange", change }));
   state.on("notify", (level, title, body) => {
     w.log?.("server", "notify", { level, title, body });
@@ -28,6 +29,7 @@ export function registerMachineState(app: FastifyInstance, w: MachineStateWiring
   });
 
   app.get("/api/tool-state", async () => ({ tool: state.tool, probe: state.probe, activeWcs: state.activeWcs }));
+  app.get("/api/rotary", async () => state.rotary);
   app.get<{ Querystring: { limit?: string; target?: string } }>("/api/offset-changes", async (req) => {
     const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit ?? 50)) || 50));
     return state.changes({ limit, ...(req.query.target ? { targets: [req.query.target] } : {}) });
@@ -41,6 +43,7 @@ export function registerMachineState(app: FastifyInstance, w: MachineStateWiring
   return {
     onConnect(send) {
       send({ type: "toolState", tool: state.tool, probe: state.probe });
+      send({ type: "rotary", rotary: state.rotary });
     },
     async handle(m: ClientMessage, reply) {
       switch (m.type) {

@@ -5,8 +5,9 @@
  * probeRegister (machine-state module). onConnect sends parts, openPart, runs, humanRequests and
  * aiLock (plus the open part's detail and process).
  *
- * REST: GET /api/parts, /api/parts/:id, /api/parts/:id/file?path=, /api/runs, /api/runs/:id
+ * REST: GET /api/parts, /api/parts/:id, /api/parts/:id/file?path=, /api/parts/:id/files/<path> (raw, typed, ETag), /api/runs, /api/runs/:id
  */
+import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { ClientMessage, CopilotConversationSummary, CopilotDisplayMessage, LibraryFile, Process, ServerMessage } from "@mc/protocol";
 import type { AppExtension } from "../app.js";
@@ -22,7 +23,33 @@ export interface ProjectsWiring {
   library?: () => LibraryFile[];
 }
 
-const OTHER_AGENT = new Set<ClientMessage["type"]>(["offsetUndo", "explainReadout", "probeCheck", "probeRegister"]);
+const CONTENT_TYPES: Record<string, string> = {
+  stl: "model/stl",
+  obj: "model/obj",
+  glb: "model/gltf-binary",
+  gltf: "model/gltf+json",
+  "3mf": "model/3mf",
+  step: "model/step",
+  stp: "model/step",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  pdf: "application/pdf",
+  json: "application/json",
+  bin: "application/octet-stream",
+};
+
+/** Content type by extension; text for docs/G-code, octet-stream otherwise. SVG is served as text (no script execution). */
+export function contentTypeOf(path: string): string {
+  const ext = /\.([A-Za-z0-9]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
+  if (CONTENT_TYPES[ext]) return CONTENT_TYPES[ext];
+  if (/^(md|txt|ya?ml|csv|nc|gcode|ngc|tap|cnc|py|scad|svg)$/.test(ext)) return "text/plain; charset=utf-8";
+  return "application/octet-stream";
+}
+
+const OTHER_AGENT =new Set<ClientMessage["type"]>(["offsetUndo", "explainReadout", "probeCheck", "probeRegister"]);
 
 export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsWiring): AppExtension {
   const { broadcast } = w;
@@ -77,6 +104,22 @@ export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsW
     } catch (e) {
       return reply.code(400).send({ error: (e as Error).message });
     }
+  });
+  // Raw part file (3D models, images, docs) with its content type; ETag = md5 of the bytes.
+  app.get<{ Params: { id: string; "*": string } }>("/api/parts/:id/files/*", async (req, reply) => {
+    if (!p.parts.exists(req.params.id)) return reply.code(404).send({ error: "not found" });
+    let bytes: Buffer;
+    try {
+      bytes = p.parts.readWorking(req.params.id, req.params["*"]);
+    } catch (e) {
+      const msg = (e as Error).message;
+      return reply.code(/^No file/.test(msg) ? 404 : 400).send({ error: msg });
+    }
+    const etag = `"${createHash("md5").update(bytes).digest("hex")}"`;
+    void reply.header("etag", etag).header("cache-control", "no-cache").header("x-content-type-options", "nosniff");
+    const inm = req.headers["if-none-match"];
+    if (typeof inm === "string" && inm.split(",").some((t) => t.trim() === etag || t.trim() === `W/${etag}`)) return reply.code(304).send();
+    return reply.type(contentTypeOf(req.params["*"])).send(bytes);
   });
   app.get("/api/runs", async () => p.runs.list(50));
   app.get<{ Params: { id: string } }>("/api/runs/:id", async (req, reply) => p.runs.get(req.params.id) ?? reply.code(404).send({ error: "not found" }));

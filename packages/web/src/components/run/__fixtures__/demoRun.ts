@@ -9,8 +9,8 @@ const t0 = Date.now() - 4 * 60 * MIN;
 const base = { setupId: undefined as string | undefined, requires: [] as Requirement[], passIf: [] as Gate[], notes: undefined as string | undefined };
 
 const setups: Setup[] = [
-  { id: "s1", name: "Setup 1 · chuck", fixtureId: "rotary-chuck", wcs: "G54", stock: { kind: "cylinder", axis: "a", diameter: 31.75, length: 120, origin: { x: 0, y: 0, z: 0 } }, clearanceZ: 25 },
-  { id: "s2", name: "Setup 2 · rotary", fixtureId: "rotary-chuck", wcs: "G55", stock: { kind: "cylinder", axis: "a", diameter: 32.51, length: 120, origin: { x: 0, y: 0, z: 0 } }, clearanceZ: undefined },
+  { id: "s1", name: "Setup 1 · chuck", fixtureId: "rotary-chuck", wcs: "G54", stock: { kind: "cylinder", axis: "a", diameter: 31.75, length: 120, origin: { x: 0, y: 0, z: 0 } }, clearanceZ: 25, model: undefined },
+  { id: "s2", name: "Setup 2 · rotary", fixtureId: "rotary-chuck", wcs: "G55", stock: { kind: "cylinder", axis: "a", diameter: 32.51, length: 120, origin: { x: 0, y: 0, z: 0 } }, clearanceZ: undefined, model: undefined },
 ];
 
 const ops: Op[] = [
@@ -135,7 +135,7 @@ Aluminium insert for the menorah base. **Stem Ø20.00 is a press fit; never over
 export const demoPart: PartDetail = {
   id: "part_menorah", slug: "menorah-insert", name: "menorah-insert", origin: { kind: "git", url: "git@github.com:will/menorah-insert.git", branch: "main" },
   head: "9be41a07c3d5e8f2a1b0", behind: 2, ahead: 1, updatedAt: Date.now(),
-  manifest: { name: "menorah-insert", slug: "menorah-insert", material: "6061 aluminium Ø32", brief: undefined, decisions: undefined, process: undefined, gcode: undefined },
+  manifest: { name: "menorah-insert", slug: "menorah-insert", material: "6061 aluminium Ø32", brief: undefined, decisions: undefined, process: undefined, gcode: undefined, model: undefined },
   briefMarkdown: brief,
   decisionsMarkdown: "- Stem Ø20.00: press fit into the base; leave 0.30 finish allowance per side.\n- Two setups so the dish face can be the datum.",
   files: [

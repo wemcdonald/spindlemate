@@ -53,7 +53,22 @@ export interface FakeZ1Options {
   toolLengths?: Record<number, number> | undefined;
   /** Result of the probe signal check (M492.3, and the check at the end of M491 / M6 for probe tools). Default true. */
   probeAlive?: boolean;
+  /**
+   * Rotary (4th axis). `aHome` is FuncSetting bit 0 in the status `C:` field and `model` (default
+   * true, like Will's Z1). `config` overrides the `config-get` values (defaults: configZ1.default).
+   */
+  rotary?: { aHome?: boolean; config?: Record<string, string> } | undefined;
 }
+
+/** `coordinate.*` values from MakeraZ1Firmware configZ1.default:405-417. */
+export const DEFAULT_FAKE_CONFIG: Readonly<Record<string, string>> = {
+  "coordinate.anchor1_x": "-192.4",
+  "coordinate.anchor1_y": "-194.3",
+  "coordinate.anchor_width": "15.0",
+  "coordinate.rotation_offset_x": "12.0",
+  "coordinate.rotation_offset_y": "85.5",
+  "coordinate.rotation_offset_z": "23.0",
+};
 
 export const LIMITS = {
   x: [-206, -1],
@@ -134,10 +149,16 @@ interface Client {
 }
 
 export class FakeZ1 {
-  readonly opts: Required<Omit<FakeZ1Options, "discovery" | "log" | "probeSurfaces" | "tool" | "toolLengths" | "probeAlive">> & Pick<FakeZ1Options, "discovery" | "log">;
+  readonly opts: Required<Omit<FakeZ1Options, "discovery" | "log" | "probeSurfaces" | "tool" | "toolLengths" | "probeAlive" | "rotary">> & Pick<FakeZ1Options, "discovery" | "log">;
   state: SimState = "Idle";
   homed = false;
   mpos: Vec = { x: -10, y: -10, z: -10 };
+  /** A axis, degrees (machine). Moves instantly. */
+  a = 0;
+  /** FuncSetting bit 0 (A homing enabled). */
+  aHome: boolean;
+  /** `config-get` values. */
+  config: Record<string, string>;
   /** stored WCS offsets (machine coords of each work origin), index 0 = G54 */
   wcs: Wcs[] = WCS_NAMES.map(() => ({ x: 0, y: 0, z: 0, a: 0, b: 0 }));
   curWcs = 0;
@@ -190,6 +211,8 @@ export class FakeZ1 {
     this.tool = options.tool ?? 1;
     this.toolLengths = { ...(options.toolLengths ?? {}) };
     this.probeAlive = options.probeAlive ?? true;
+    this.aHome = options.rotary?.aHome ?? true;
+    this.config = { ...DEFAULT_FAKE_CONFIG, ...(options.rotary?.config ?? {}) };
     this.opts = {
       tcpPort: options.tcpPort ?? 2222,
       host: options.host ?? "127.0.0.1",
@@ -353,17 +376,33 @@ export class FakeZ1 {
   statusLine(): string {
     const m = this.mpos;
     const w = { x: m.x - this.wco.x, y: m.y - this.wco.y, z: m.z - this.wco.z - this.tlo };
+    const wa = this.a - this.wco.a;
     const moving = this.motion !== undefined && this.state !== "Hold";
     const h = this.state === "Alarm" ? `|H:${this.haltReason}` : "";
     const j = this.job;
     const p = j ? `|P:${Math.floor(j.played)},${Math.floor((j.played / j.totalLines) * 100)},${Math.floor(j.elapsedMs / 1000)}` : "";
     return (
-      `<${this.state}|MPos:${f4(m.x)},${f4(m.y)},${f4(m.z)},0.0000,0.0000` +
-      `|WPos:${f4(w.x)},${f4(w.y)},${f4(w.z)},0.0000,0.0000` +
+      `<${this.state}|MPos:${f4(m.x)},${f4(m.y)},${f4(m.z)},${f4(this.a)},0.0000` +
+      `|WPos:${f4(w.x)},${f4(w.y)},${f4(w.z)},${f4(wa)},0.0000` +
       `|F:${moving ? this.feed.toFixed(1) : "0.0"},${this.feed.toFixed(1)},100.0` +
       `|S:${this.spindleRpm.toFixed(1)},12000.0,100.0,0,40.3,29.0,1,1,0,0` +
-      `|T:${this.tool},${this.tlo.toFixed(3)},${this.targetTool}|L:0, 0, 0, 0.0,100.0${h}${p}|C:3,1,0,${this.absolute ? 1 : 0}|E:0,0,0,0,0>\n`
+      `|T:${this.tool},${this.tlo.toFixed(3)},${this.targetTool}|L:0, 0, 0, 0.0,100.0${h}${p}|C:3,${this.funcSetting},0,${this.absolute ? 1 : 0}|E:0,0,0,0,0>\n`
     );
+  }
+
+  /** FuncSetting: bit 0 A homing (no ATC on the Z1). */
+  get funcSetting(): number {
+    return this.aHome ? 1 : 0;
+  }
+
+  /** `config-get [source] key` (Configurator.cpp:30-60): `sd: key is set to v` / `cached: key is not in config`. */
+  private cmdConfigGet(args: string[]): void {
+    const [a, b] = args;
+    if (a === undefined) return this.text("error:config-get needs a key\n");
+    const source = b === undefined ? "cached" : a;
+    const key = b ?? a;
+    const v = this.config[key];
+    this.text(v === undefined ? `${source}: ${key} is not in config\r\n` : `${source}: ${key} is set to ${v}\r\n`);
   }
 
   private diagnose(): string {
@@ -397,7 +436,8 @@ export class FakeZ1 {
     }
     if (cmd === "$J") return this.cmdJog(args);
     if (lc === "version") return this.text("version = 1.0.12.0.1.8\n");
-    if (lc === "model") return this.text(`model = Z1, 3, 1, 0, ${this.state === "Alarm" ? "Alarm" : "Tool"}\n`);
+    if (lc === "config-get") return this.cmdConfigGet(args);
+    if (lc === "model") return this.text(`model = Z1, 3, ${this.funcSetting}, 0, ${this.state === "Alarm" ? "Alarm" : "Tool"}\n`);
     if (lc === "sn-get") return this.text("sn = Z1012601H012189\n");
     if (lc === "ftype") return this.text("ftype = nc\r\n");
     if (lc === "diagnose") return this.broadcast(FrameType.Diagnose, this.diagnose());
@@ -671,7 +711,11 @@ export class FakeZ1 {
     }
     if (g10) return this.cmdG10(w);
     if (probe !== undefined) return this.cmdProbe(probe, w);
-    const hasAxes = ["X", "Y", "Z"].some((k) => w[k] !== undefined);
+    if (w["A"] !== undefined && motion !== undefined && this.state !== "Alarm") {
+      // A turns instantly (the fake doesn't time rotary moves)
+      this.a = !this.absolute ? this.a + w["A"] : machine ? w["A"] : w["A"] + this.wco.a;
+    }
+    const hasAxes = ["X", "Y", "Z", "A"].some((k) => w[k] !== undefined);
     if (motion === undefined && !hasAxes) return this.text("ok\n"); // pure modal line
     if (this.beginMove(this.target(w, !this.absolute, machine), w)) this.text("ok\n");
   }

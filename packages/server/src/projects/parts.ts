@@ -20,6 +20,7 @@ import YAML from "yaml";
 import { z } from "zod";
 import type { PartDetail, PartFact, PartFile, PartManifest, PartOrigin, PartSummary, PartUpdates, Process } from "@mc/protocol";
 import { CONTROLLER_BRANCH, git, gitMaybe, gitRaw } from "./git.js";
+import { modelPlacementSchema, toModelPlacement } from "./model.js";
 import { parseProcessYaml, processFiles, processToYaml, ProcessError, summaryOfProcess, type ProcessVersions } from "./process.js";
 
 /** An op in an active run that uses a part file (for pull safety and the diff summary). */
@@ -67,10 +68,17 @@ const manifestSchema = z.object({
 
 const DEFAULTS = { brief: "PART.md", decisions: "decisions.md", process: "process.yaml", facts: "facts.md", gcode: ["gcode/**/*.nc", "**/*.nc", "**/*.gcode", "**/*.ngc", "**/*.tap"] };
 const GCODE_EXT = /\.(nc|gcode|ngc|tap|cnc)$/i;
-const CAD_EXT = /\.(step|stp|stl|f3d|f3z|scad|dxf|3mf|obj|iges|igs|py|FCStd)$/i;
+const CAD_EXT = /\.(step|stp|stl|glb|gltf|f3d|f3z|scad|dxf|3mf|obj|iges|igs|py|FCStd)$/i;
 const DOC_EXT = /\.(md|txt|pdf|ya?ml|json|csv)$/i;
 const IMG_EXT = /\.(png|jpe?g|gif|svg|webp|heic)$/i;
 const MAX_FILES = 2000;
+
+/** part.yaml `model:`, parsed on its own so a bad model entry doesn't hide the rest of the manifest. */
+function manifestModel(raw: unknown): PartManifest["model"] {
+  if (typeof raw !== "object" || raw === null || !("model" in raw)) return undefined;
+  const p = modelPlacementSchema.safeParse((raw as { model: unknown }).model);
+  return p.success ? toModelPlacement(p.data) : undefined;
+}
 
 export function slugify(s: string): string {
   const out = s
@@ -226,6 +234,7 @@ export class PartStore extends EventEmitter<PartStoreEvents> {
       decisions: "decisions" in m ? m.decisions : undefined,
       process: "process" in m ? m.process : undefined,
       gcode: "gcode" in m && m.gcode !== undefined ? (Array.isArray(m.gcode) ? m.gcode : [m.gcode]) : undefined,
+      model: manifestModel(raw),
     };
   }
 
@@ -629,7 +638,7 @@ function processTemplate(name: string): string {
     partId: undefined,
     name,
     version: 0,
-    setups: [{ id: "setup1", name: "Setup 1", fixtureId: undefined, wcs: "G54", stock: undefined, clearanceZ: undefined }],
+    setups: [{ id: "setup1", name: "Setup 1", fixtureId: undefined, wcs: "G54", stock: undefined, clearanceZ: undefined, model: undefined }],
     ops: [{ id: "op10", label: "Op 10", title: "Set up the stock", kind: "manual", setupId: "setup1", requires: [], passIf: [], notes: undefined, checklist: ["Clamp the stock", "Check the probe and tool"] }],
   });
 }

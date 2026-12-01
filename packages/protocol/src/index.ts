@@ -8,3 +8,4 @@ export * from "./plan.js";
 export * from "./probe.js";
 export * from "./project.js";
 export * from "./toolstate.js";
+export * from "./rotary.js";
