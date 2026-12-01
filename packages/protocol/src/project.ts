@@ -433,6 +433,8 @@ export type ProjectClientMessage =
   | { type: "opOverride"; runId: string; piece: number; opId: string; reason: string }
   | { type: "opRetry"; runId: string; piece: number; opId: string }
   | { type: "pieceScrap"; runId: string; piece: number; reason: string }
+  /** Move a run's remaining pieces to a newer process version (undefined = latest). */
+  | { type: "runAdoptProcess"; runId: string; version: number | undefined }
   | { type: "offsetUndo"; changeId: string }
   | { type: "explainReadout"; axis: "x" | "y" | "z" | "a" }
   | { type: "probeCheck" }

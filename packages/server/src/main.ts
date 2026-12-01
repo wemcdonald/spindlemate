@@ -21,6 +21,10 @@ import { registerMcp } from "./mcp/server.js";
 import { createMcpToken } from "./mcp/tokens.js";
 import { MachineStateService } from "./machineState.js";
 import { registerMachineState } from "./machineStatePlugin.js";
+import { createProjects } from "./projects/index.js";
+import { registerProjects } from "./projects/register.js";
+import { copilotAgentHooks, copilotProjectTools, mcpHolder, mcpProjectTools, ProjectViews } from "./projects/tools.js";
+import type { WcsSlot } from "@mc/protocol";
 
 const env = process.env;
 const readOnly = env["READ_ONLY"] !== "0";
@@ -77,13 +81,47 @@ const toolDeps: ToolDeps = {
   job: () => jobs.state,
   machineState,
 };
+// --- parts / processes / runs (projects/) ---
+const readWcs = async (wcs: WcsSlot) => {
+  const o = await driver.readOffsets("server");
+  const v = o.wcs[wcs];
+  return v ? { x: v.x, y: v.y, z: v.z } : undefined;
+};
+let copilotRef: Copilot | undefined;
+const projects = createProjects({
+  store,
+  partsDir: env["PARTS_DIR"] ?? fileURLToPath(new URL("../../../data/parts", import.meta.url)),
+  plans,
+  jobs,
+  library,
+  machine: driver,
+  machineState: () => ({ tool: machineState.tool, probe: machineState.probe }),
+  readWcs,
+  onStatus: (fn) => driver.on("status", fn),
+  ...(env["AI_LOCK_IDLE_MS"] ? { aiLockIdleMs: Number(env["AI_LOCK_IDLE_MS"]) } : {}),
+  copilot: {
+    cancel: (id) => copilotRef?.cancel(id),
+    busyConversations: () => (copilotRef ? copilotRef.conversations.list(50).map((c) => c.id).filter((id) => copilotRef!.isBusy(id)) : []),
+  },
+});
+const projectViews = new ProjectViews(projects, readWcs);
+
 // AI settings: the settings store wins; env (AI_*) fills fields left unset (e.g. effort, fallbacks).
 const aiSettings = () => {
   const env = aiSettingsFromEnv();
   const s = settings.get("ai");
   return { ...env, provider: s.provider, model: s.model || env.model, baseUrl: s.baseUrl ?? env.baseUrl, apiKey: s.apiKey ?? env.apiKey };
 };
-const copilot = new Copilot({ store, plans, tools: toolDeps, provider: providerFromSettings(aiSettings), approvalMode: () => settings.get("approvalMode") });
+const copilot = new Copilot({
+  store,
+  plans,
+  tools: toolDeps,
+  provider: providerFromSettings(aiSettings),
+  approvalMode: () => settings.get("approvalMode"),
+  agent: copilotAgentHooks(projects, projectViews),
+  extraTools: copilotProjectTools(projects, projectViews),
+});
+copilotRef = copilot;
 const app = await buildApp({
   driver,
   store,
@@ -99,7 +137,14 @@ const app = await buildApp({
   plugins: [
     async (a, { broadcast }) => registerMachineState(a, { broadcast, state: machineState, plans, log: (src, type, p) => store.log(src, type, p) }),
     async (a, { broadcast }) => {
-      registerMcp(a, { tools: toolDeps, plans, tokens: () => settings.get("mcpTokens"), log: (src, type, p) => store.log(src, type, p) });
+      registerMcp(a, {
+        tools: toolDeps,
+        plans,
+        tokens: () => settings.get("mcpTokens"),
+        log: (src, type, p) => store.log(src, type, p),
+        aiLock: (who) => projects.lock.require(mcpHolder(who)),
+        extraTools: mcpProjectTools(projects, projectViews),
+      });
       // MCP token management (session-authenticated like the rest of /api). Plaintext is shown once.
       a.post<{ Body: { name?: unknown } }>("/api/mcp-tokens", async (req, reply) => {
         const name = typeof req.body?.name === "string" && req.body.name.trim() ? req.body.name.trim().slice(0, 60) : "agent";
@@ -117,6 +162,8 @@ const app = await buildApp({
       });
       return registerCopilot(a, { broadcast, copilot, plans, log: (src, type, p) => store.log(src, type, p) });
     },
+    async (a, { broadcast }) =>
+      registerProjects(a, projects, { broadcast, log: (src, type, p) => store.log(src, type, p), conversation: (id) => copilot.summary(id), library: () => library.list() }),
   ],
 });
 
@@ -130,6 +177,7 @@ app.log.info({ readOnly, transport, host: host ?? "(discovery)", bind, port }, "
 
 const shutdown = async () => {
   machineState.stop();
+  projects.close();
   await driver.stop();
   await app.close();
   store.close();

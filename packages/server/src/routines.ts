@@ -178,11 +178,50 @@ export function cornerXY(o: CornerOpts): PlanInput {
   };
 }
 
-export type RoutineName = "probeZ" | "stockLength" | "cornerXY";
+export interface RotaryRunoutOpts extends ClearanceOpts {
+  /** Machine XY of the touch point on top of the bar (on the rotary axis). */
+  x: number;
+  y: number;
+  /** A angles to touch at. Default 0, 90, 180, 270; captures are named h<angle> (h0, h90...). */
+  angles?: number[];
+  /** Fast descent before probing (mm below clearance). */
+  rapidDown?: number;
+  maxDepth: number;
+  feed?: number;
+}
+
+/**
+ * Rotary chucking check: touch the top of the bar at several A angles (default 4) from the same XY.
+ * Runout e = ½√((h0−h180)² + (h90−h270)²); the high side is at atan2(h90−h270, h0−h180).
+ * A rotations happen at clearance, each in its own step (the classifier asks before each).
+ */
+export function rotaryRunout(o: RotaryRunoutOpts): PlanInput {
+  const cz = o.clearanceZ ?? -1;
+  const feed = o.feed ?? 100;
+  const angles = o.angles ?? [0, 90, 180, 270];
+  const steps: StepInput[] = [retract(cz), travelXY(o.x, o.y)];
+  for (const a of angles) {
+    steps.push({ description: `Rotate A to ${f3(a)}° (Z at clearance)`, gcode: [`G0 A${f3(a)}`], risk: "medium", expect: "Bar turns; nothing near the probe" });
+    if (o.rapidDown && o.rapidDown > 0) {
+      steps.push({ description: `Rapid down ${f3(o.rapidDown)} mm toward the bar`, gcode: [`G90 G53 G0 Z${f3(cz - o.rapidDown)}`], expect: "Probe tip still above the bar", risk: "high" });
+    }
+    steps.push({ description: `Probe down up to ${f3(o.maxDepth)} mm at A${f3(a)}°`, gcode: [`G38.2 Z-${f3(o.maxDepth)} F${feed}`], capture: { kind: "probe", name: `h${f3(a).replace(/[^\d]/g, "_")}`, axis: "z" }, risk: "high" });
+    steps.push(retract(cz));
+  }
+  steps.push({ description: "Rotate A back to 0°", gcode: ["G0 A0"], risk: "medium" });
+  return {
+    title: "Rotary runout check",
+    summary: `Touch the top of the bar at A ${angles.map(f3).join("/")}° from X${f3(o.x)} Y${f3(o.y)} and compute the runout. Needs the 3D probe installed.`,
+    steps,
+  };
+}
+
+export type RoutineName = "probeZ" | "stockLength" | "cornerXY" | "rotaryRunout";
 export type RoutineParams =
   | { routine: "probeZ"; opts: ProbeZOpts }
   | { routine: "stockLength"; opts: StockLengthOpts }
-  | { routine: "cornerXY"; opts: CornerOpts };
+  | { routine: "cornerXY"; opts: CornerOpts }
+  | { routine: "rotaryRunout"; opts: RotaryRunoutOpts };
 
 export function buildRoutine(r: RoutineParams): PlanInput {
   switch (r.routine) {
@@ -192,5 +231,7 @@ export function buildRoutine(r: RoutineParams): PlanInput {
       return stockLength(r.opts);
     case "cornerXY":
       return cornerXY(r.opts);
+    case "rotaryRunout":
+      return rotaryRunout(r.opts);
   }
 }

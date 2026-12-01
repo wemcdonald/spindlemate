@@ -1,0 +1,475 @@
+/**
+ * process.yaml <-> Process, validated with zod, plus SQLite-backed process versions.
+ *
+ * The YAML form is meant to be written by hand or by a design agent, so it accepts shorthands
+ * (requirement strings, `tol:` for symmetric tolerances, `setup:` instead of `setupId`) and fills
+ * defaults (labels from ids, empty lists). Saving writes the canonical form back.
+ *
+ * Versions: a process version is a snapshot of the parsed process plus the part commit and the
+ * MD5 of every file its ops use. Any change to either creates version n+1; runs stay pinned to
+ * their version (and read files at its commit) until a human adopts a newer one.
+ */
+import { createHash } from "node:crypto";
+import type Database from "better-sqlite3";
+import YAML from "yaml";
+import { z } from "zod";
+import type { ExpectedFeature, Gate, Op, Process, ProcessSummary, Requirement, Setup, WcsSlot } from "@mc/protocol";
+import { planInputSchema, toPlanInput } from "../copilot/tools.js";
+import { parseExpr, refsOf, templateExprs } from "./expr.js";
+
+export class ProcessError extends Error {
+  constructor(
+    message: string,
+    readonly issues: string[],
+  ) {
+    super(message);
+    this.name = "ProcessError";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// YAML schema
+// ---------------------------------------------------------------------------
+
+const ident = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be letters, digits or _ (start with a letter), so expressions can refer to it");
+const wcs = z.enum(["G54", "G55", "G56", "G57", "G58", "G59"]);
+const vec3 = z.object({ x: z.number(), y: z.number(), z: z.number() });
+
+const stock = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("box"), min: vec3, max: vec3 }),
+  z.object({ kind: z.literal("cylinder"), axis: z.enum(["x", "y", "a"]), diameter: z.number().positive(), length: z.number().positive(), origin: vec3 }),
+]);
+
+const setupSchema = z.object({
+  id: ident,
+  name: z.string().optional(),
+  wcs,
+  fixture: z.string().optional(),
+  stock: stock.optional(),
+  clearanceZ: z.number().max(0).optional(),
+});
+
+const requirementSchema = z.union([
+  z.enum(["idle", "homed", "preflight_passed"]),
+  z.object({ kind: z.literal("idle") }),
+  z.object({ kind: z.literal("homed") }),
+  z.object({ kind: z.literal("preflight_passed") }),
+  z.object({ kind: z.literal("tool"), tool: z.number().int().min(0) }),
+  z.object({ kind: z.literal("probe_registered"), probe: z.enum(["3d", "wired"]) }),
+  z.object({ kind: z.literal("wcs_active"), wcs }),
+  z.object({ kind: z.literal("op_passed"), op: ident }),
+  z.object({ tool: z.number().int().min(0) }).strict(),
+  z.object({ probe_registered: z.enum(["3d", "wired"]) }).strict(),
+  z.object({ wcs_active: wcs }).strict(),
+  z.object({ op_passed: ident }).strict(),
+]);
+
+const gateSchema = z.union([z.string().min(1), z.object({ label: z.string().optional(), expr: z.string().min(1) })]);
+
+const featureSchema = z
+  .object({
+    name: ident,
+    where: z.string().optional(),
+    nominal: z.number(),
+    tol: z.number().min(0).optional(),
+    tolMinus: z.number().min(0).optional(),
+    tolPlus: z.number().min(0).optional(),
+    unit: z.enum(["mm", "deg"]).default("mm"),
+  })
+  .refine((f) => f.tol !== undefined || (f.tolMinus !== undefined && f.tolPlus !== undefined), { message: "give tol, or both tolMinus and tolPlus" });
+
+const params = z.record(z.string(), z.union([z.number(), z.string()]));
+
+const base = {
+  id: ident,
+  label: z.string().optional(),
+  title: z.string().min(1),
+  setup: ident.optional(),
+  requires: z.array(requirementSchema).default([]),
+  passIf: z.array(gateSchema).default([]),
+  notes: z.string().optional(),
+};
+
+const opSchema = z.discriminatedUnion("kind", [
+  z.object({ ...base, kind: z.literal("cut"), file: z.string().min(1), segment: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).optional(), expect: z.array(featureSchema).default([]) }),
+  z
+    .object({ ...base, kind: z.literal("probe"), routine: z.string().optional(), params: params.optional(), plan: planInputSchema.optional(), outputs: z.record(ident, z.string().min(1)).default({}) })
+    .refine((o) => (o.routine === undefined) !== (o.plan === undefined), { message: "give exactly one of routine or plan" }),
+  z.object({ ...base, kind: z.literal("manual"), checklist: z.array(z.string().min(1)).min(1) }),
+  z.object({ ...base, kind: z.literal("measure"), features: z.array(featureSchema).min(1) }),
+  z.object({ ...base, kind: z.literal("adjust"), changes: z.array(z.object({ target: z.string().min(1), expr: z.string().min(1), label: z.string().optional() })).min(1) }),
+  z.object({
+    ...base,
+    kind: z.literal("align"),
+    measure: z
+      .object({ routine: z.string().optional(), params: params.optional(), plan: planInputSchema.optional() })
+      .refine((m) => (m.routine === undefined) !== (m.plan === undefined), { message: "give exactly one of routine or plan" }),
+    error: z.object({ magnitude: z.string().min(1), angleDeg: z.string().optional(), unit: z.enum(["mm", "deg"]).default("mm") }),
+    instruction: z.string().min(1),
+    present: z.string().optional(),
+    maxRounds: z.number().int().min(1).max(50).default(5),
+  }),
+  z.object({ ...base, kind: z.literal("check"), question: z.string().min(1), method: z.enum(["camera", "human"]).default("human") }),
+]);
+
+export const processYamlSchema = z.object({
+  id: ident.default("main"),
+  name: z.string().min(1),
+  setups: z.array(setupSchema).default([]),
+  ops: z.array(opSchema).min(1),
+});
+
+type OpIn = z.output<typeof opSchema>;
+
+// ---------------------------------------------------------------------------
+// YAML -> Process
+// ---------------------------------------------------------------------------
+
+export function processId(partId: string | undefined, yamlId: string): string {
+  return partId ? `${partId}:${yamlId}` : yamlId;
+}
+
+function yamlIdOf(p: Process): string {
+  return p.partId && p.id.startsWith(`${p.partId}:`) ? p.id.slice(p.partId.length + 1) : p.id;
+}
+
+function labelFor(id: string): string {
+  const m = /^op_?(\d+)$/i.exec(id);
+  return m ? `Op ${m[1]}` : id;
+}
+
+function toRequirement(r: z.output<typeof requirementSchema>): Requirement {
+  if (typeof r === "string") return { kind: r };
+  if ("kind" in r) return r;
+  if ("tool" in r) return { kind: "tool", tool: r.tool };
+  if ("probe_registered" in r) return { kind: "probe_registered", probe: r.probe_registered };
+  if ("wcs_active" in r) return { kind: "wcs_active", wcs: r.wcs_active };
+  return { kind: "op_passed", op: r.op_passed };
+}
+
+function toGate(g: z.output<typeof gateSchema>): Gate {
+  return typeof g === "string" ? { label: g, expr: g } : { label: g.label ?? g.expr, expr: g.expr };
+}
+
+function toFeature(f: z.output<typeof featureSchema>): ExpectedFeature {
+  return { name: f.name, where: f.where ?? f.name, nominal: f.nominal, tolMinus: f.tolMinus ?? f.tol ?? 0, tolPlus: f.tolPlus ?? f.tol ?? 0, unit: f.unit };
+}
+
+function toOp(o: OpIn): Op {
+  const common = {
+    id: o.id,
+    label: o.label ?? labelFor(o.id),
+    title: o.title,
+    setupId: o.setup,
+    requires: o.requires.map(toRequirement),
+    passIf: o.passIf.map(toGate),
+    notes: o.notes,
+  };
+  switch (o.kind) {
+    case "cut":
+      return { ...common, kind: "cut", file: o.file, segment: o.segment, expect: o.expect.map(toFeature) };
+    case "probe":
+      return { ...common, kind: "probe", routine: o.routine, params: o.params, plan: o.plan ? toPlanInput(o.plan) : undefined, outputs: o.outputs };
+    case "manual":
+      return { ...common, kind: "manual", checklist: o.checklist };
+    case "measure":
+      return { ...common, kind: "measure", features: o.features.map(toFeature) };
+    case "adjust":
+      return { ...common, kind: "adjust", changes: o.changes.map((c) => ({ target: c.target, expr: c.expr, label: c.label ?? c.target })) };
+    case "align":
+      return {
+        ...common,
+        kind: "align",
+        measure: { routine: o.measure.routine, params: o.measure.params, plan: o.measure.plan ? toPlanInput(o.measure.plan) : undefined },
+        error: { magnitude: o.error.magnitude, angleDeg: o.error.angleDeg, unit: o.error.unit },
+        instruction: o.instruction,
+        present: o.present,
+        maxRounds: o.maxRounds,
+      };
+    case "check":
+      return { ...common, kind: "check", question: o.question, method: o.method };
+  }
+}
+
+/** Parse and validate process.yaml text. Version is 0 until registered with ProcessVersions. */
+export function parseProcessYaml(text: string, partId: string | undefined): Process {
+  let raw: unknown;
+  try {
+    raw = YAML.parse(text);
+  } catch (e) {
+    throw new ProcessError(`process.yaml is not valid YAML: ${(e as Error).message}`, [(e as Error).message]);
+  }
+  return processFromObject(raw, partId);
+}
+
+export function processFromObject(raw: unknown, partId: string | undefined): Process {
+  const parsed = processYamlSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${pathText(raw, i.path)}: ${i.message}`);
+    throw new ProcessError(`process.yaml has ${issues.length} problem${issues.length === 1 ? "" : "s"}:\n${issues.map((s) => `- ${s}`).join("\n")}`, issues);
+  }
+  const d = parsed.data;
+  const setups: Setup[] = d.setups.map((s) => ({ id: s.id, name: s.name ?? s.id, fixtureId: s.fixture, wcs: s.wcs, stock: s.stock, clearanceZ: s.clearanceZ }));
+  const process: Process = { id: processId(partId, d.id), partId, name: d.name, version: 0, setups, ops: d.ops.map(toOp) };
+  validateProcess(process);
+  return process;
+}
+
+/** Human-readable path: ops[3] (op40).requires[0] */
+function pathText(raw: unknown, path: readonly PropertyKey[]): string {
+  let cur: unknown = raw;
+  let out = "";
+  for (const k of path) {
+    if (typeof k === "number") {
+      out += `[${k}]`;
+      cur = Array.isArray(cur) ? cur[k] : undefined;
+      const id = cur && typeof cur === "object" && "id" in cur ? (cur as { id: unknown }).id : undefined;
+      if (typeof id === "string") out += ` (${id})`;
+    } else {
+      out += out ? `.${String(k)}` : String(k);
+      cur = cur && typeof cur === "object" ? (cur as Record<string, unknown>)[String(k)] : undefined;
+    }
+  }
+  return out || "(root)";
+}
+
+/** Cross-field checks: unique ids, setup refs, one WCS per setup, expressions that parse and refer to earlier ops. */
+export function validateProcess(p: Process): void {
+  const issues: string[] = [];
+  const setupIds = new Set<string>();
+  const wcsOwner = new Map<WcsSlot, string>();
+  for (const s of p.setups) {
+    if (setupIds.has(s.id)) issues.push(`setups: duplicate id "${s.id}"`);
+    setupIds.add(s.id);
+    const other = wcsOwner.get(s.wcs);
+    if (other) issues.push(`setups: "${other}" and "${s.id}" both use ${s.wcs}; give each setup its own WCS slot so one setup can't overwrite another's zero`);
+    else wcsOwner.set(s.wcs, s.id);
+  }
+  const seen = new Set<string>();
+  const checkExpr = (where: string, src: string, local: boolean) => {
+    try {
+      parseExpr(src);
+      for (const r of refsOf(src)) {
+        if (r.op !== undefined && !seen.has(r.op)) issues.push(`${where}: "${src}" refers to ${r.op}.${r.name}, but ${r.op} is not an earlier op`);
+        if (r.op === undefined && !local) issues.push(`${where}: "${src}" uses "${r.name}" without an op (write opId.${r.name})`);
+      }
+    } catch (e) {
+      issues.push(`${where}: ${(e as Error).message} in "${src}"`);
+    }
+  };
+  for (const [i, op] of p.ops.entries()) {
+    const at = `ops[${i}] (${op.id})`;
+    if (seen.has(op.id)) issues.push(`${at}: duplicate op id`);
+    if (op.setupId !== undefined && !setupIds.has(op.setupId)) issues.push(`${at}: unknown setup "${op.setupId}"`);
+    for (const r of op.requires) if (r.kind === "op_passed" && !seen.has(r.op)) issues.push(`${at}.requires: op_passed "${r.op}" is not an earlier op`);
+    for (const g of op.passIf) checkExpr(`${at}.passIf`, g.expr, true);
+    const paramExprs = (ps: Record<string, number | string> | undefined, where: string) => {
+      // String params are expressions (e.g. "op40.topZ + 2") or plain words (e.g. "G55"); only check op refs.
+      for (const [k, v] of Object.entries(ps ?? {})) {
+        if (typeof v !== "string") continue;
+        let refs: { op: string | undefined; name: string }[];
+        try {
+          refs = refsOf(v);
+        } catch {
+          continue;
+        }
+        for (const r of refs) if (r.op !== undefined && !seen.has(r.op)) issues.push(`${where}.${k}: "${v}" refers to ${r.op}.${r.name}, but ${r.op} is not an earlier op`);
+      }
+    };
+    switch (op.kind) {
+      case "cut":
+        if (op.segment && op.segment.to < op.segment.from) issues.push(`${at}.segment: "to" is before "from"`);
+        if (/(^|\/)\.\.(\/|$)/.test(op.file) || op.file.startsWith("/")) issues.push(`${at}.file: must be a path inside the part repo`);
+        break;
+      case "probe":
+        for (const [k, v] of Object.entries(op.outputs)) checkExpr(`${at}.outputs.${k}`, v, true);
+        paramExprs(op.params, `${at}.params`);
+        break;
+      case "adjust":
+        for (const c of op.changes) checkExpr(`${at}.changes(${c.target})`, c.expr, true);
+        break;
+      case "align":
+        checkExpr(`${at}.error.magnitude`, op.error.magnitude, true);
+        if (op.error.angleDeg) checkExpr(`${at}.error.angleDeg`, op.error.angleDeg, true);
+        for (const e of templateExprs(op.instruction)) checkExpr(`${at}.instruction`, e, true);
+        if (op.present) for (const e of templateExprs(op.present)) checkExpr(`${at}.present`, e, true);
+        paramExprs(op.measure.params, `${at}.measure.params`);
+        break;
+      default:
+        break;
+    }
+    seen.add(op.id);
+  }
+  if (issues.length) throw new ProcessError(`process has ${issues.length} problem${issues.length === 1 ? "" : "s"}:\n${issues.map((s) => `- ${s}`).join("\n")}`, issues);
+}
+
+// ---------------------------------------------------------------------------
+// Process -> YAML (canonical)
+// ---------------------------------------------------------------------------
+
+function clean<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && !(Array.isArray(v) && v.length === 0))) as Partial<T>;
+}
+
+function reqOut(r: Requirement): unknown {
+  switch (r.kind) {
+    case "idle":
+    case "homed":
+    case "preflight_passed":
+      return r.kind;
+    case "tool":
+      return { tool: r.tool };
+    case "probe_registered":
+      return { probe_registered: r.probe };
+    case "wcs_active":
+      return { wcs_active: r.wcs };
+    case "op_passed":
+      return { op_passed: r.op };
+  }
+}
+
+function featureOut(f: ExpectedFeature): unknown {
+  const sym = f.tolMinus === f.tolPlus;
+  return clean({ name: f.name, where: f.where === f.name ? undefined : f.where, nominal: f.nominal, tol: sym ? f.tolMinus : undefined, tolMinus: sym ? undefined : f.tolMinus, tolPlus: sym ? undefined : f.tolPlus, unit: f.unit === "mm" ? undefined : f.unit });
+}
+
+function opOut(op: Op): unknown {
+  const common = {
+    id: op.id,
+    label: op.label === labelFor(op.id) ? undefined : op.label,
+    title: op.title,
+    kind: op.kind,
+    setup: op.setupId,
+    requires: op.requires.map(reqOut),
+    passIf: op.passIf.map((g) => (g.label === g.expr ? g.expr : { label: g.label, expr: g.expr })),
+    notes: op.notes,
+  };
+  switch (op.kind) {
+    case "cut":
+      return clean({ ...common, file: op.file, segment: op.segment, expect: op.expect.map(featureOut) });
+    case "probe":
+      return clean({ ...common, routine: op.routine, params: op.params, plan: op.plan, outputs: Object.keys(op.outputs).length ? op.outputs : undefined });
+    case "manual":
+      return clean({ ...common, checklist: op.checklist });
+    case "measure":
+      return clean({ ...common, features: op.features.map(featureOut) });
+    case "adjust":
+      return clean({ ...common, changes: op.changes.map((c) => clean({ target: c.target, expr: c.expr, label: c.label === c.target ? undefined : c.label })) });
+    case "align":
+      return clean({
+        ...common,
+        measure: clean({ routine: op.measure.routine, params: op.measure.params, plan: op.measure.plan }),
+        error: clean({ magnitude: op.error.magnitude, angleDeg: op.error.angleDeg, unit: op.error.unit }),
+        instruction: op.instruction,
+        present: op.present,
+        maxRounds: op.maxRounds,
+      });
+    case "check":
+      return clean({ ...common, question: op.question, method: op.method });
+  }
+}
+
+export function processToYaml(p: Process): string {
+  const doc = {
+    id: yamlIdOf(p),
+    name: p.name,
+    setups: p.setups.map((s) => clean({ id: s.id, name: s.name === s.id ? undefined : s.name, wcs: s.wcs, fixture: s.fixtureId, stock: s.stock, clearanceZ: s.clearanceZ })),
+    ops: p.ops.map(opOut),
+  };
+  return `# Process for this part. Edited by hand, by the design agent, or by the controller (committed on the controller branch).\n${YAML.stringify(clean(doc), { lineWidth: 120 })}`;
+}
+
+/** Files (repo paths) the ops read, in op order. */
+export function processFiles(p: Process): { opId: string; path: string }[] {
+  return p.ops.flatMap((o) => (o.kind === "cut" ? [{ opId: o.id, path: o.file }] : []));
+}
+
+export function summaryOfProcess(p: Process): ProcessSummary {
+  return { id: p.id, name: p.name, version: p.version, ops: p.ops.length };
+}
+
+// ---------------------------------------------------------------------------
+// Versions
+// ---------------------------------------------------------------------------
+
+export interface VersionMeta {
+  /** Part commit the version was taken at (files are read at this commit). */
+  commit: string | undefined;
+  /** MD5 per file path the ops use. */
+  files: Record<string, string>;
+}
+
+function stable(v: unknown): string {
+  return JSON.stringify(v, (_k, val: unknown) =>
+    val && typeof val === "object" && !Array.isArray(val) ? Object.fromEntries(Object.entries(val as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1))) : val,
+  );
+}
+
+export function contentHash(p: Process, files: Record<string, string>): string {
+  const { version: _v, ...rest } = p;
+  return createHash("sha256").update(stable({ process: rest, files })).digest("hex");
+}
+
+interface VersionRow {
+  id: string;
+  version: number;
+  part: string | null;
+  commit_sha: string | null;
+  hash: string;
+  files: string;
+  json: string;
+}
+
+/** Process versions in SQLite. A new version is created only when the content or file MD5s change. */
+export class ProcessVersions {
+  constructor(private db: Database.Database) {
+    db.exec(`CREATE TABLE IF NOT EXISTS process_versions (
+      id TEXT NOT NULL, version INTEGER NOT NULL, part TEXT, commit_sha TEXT, hash TEXT NOT NULL,
+      files TEXT NOT NULL, created INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (id, version)
+    )`);
+  }
+
+  /** Register a parsed process. Returns the (possibly new) version and whether it was created. */
+  record(p: Process, meta: VersionMeta): { process: Process; created: boolean } {
+    const hash = contentHash(p, meta.files);
+    const latest = this.latestRow(p.id);
+    if (latest && latest.hash === hash) {
+      // Same content; keep the version but remember the newest commit it is valid at.
+      if (meta.commit && latest.commit_sha !== meta.commit) this.db.prepare("UPDATE process_versions SET commit_sha = ? WHERE id = ? AND version = ?").run(meta.commit, p.id, latest.version);
+      return { process: JSON.parse(latest.json) as Process, created: false };
+    }
+    const version = (latest?.version ?? 0) + 1;
+    const process: Process = { ...p, version };
+    this.db
+      .prepare("INSERT INTO process_versions (id, version, part, commit_sha, hash, files, created, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(p.id, version, p.partId ?? null, meta.commit ?? null, hash, JSON.stringify(meta.files), Date.now(), JSON.stringify(process));
+    return { process, created: true };
+  }
+
+  get(id: string, version: number): Process | undefined {
+    const r = this.db.prepare("SELECT * FROM process_versions WHERE id = ? AND version = ?").get(id, version) as VersionRow | undefined;
+    return r ? (JSON.parse(r.json) as Process) : undefined;
+  }
+
+  meta(id: string, version: number): VersionMeta | undefined {
+    const r = this.db.prepare("SELECT * FROM process_versions WHERE id = ? AND version = ?").get(id, version) as VersionRow | undefined;
+    return r ? { commit: r.commit_sha ?? undefined, files: JSON.parse(r.files) as Record<string, string> } : undefined;
+  }
+
+  latest(id: string): Process | undefined {
+    const r = this.latestRow(id);
+    return r ? (JSON.parse(r.json) as Process) : undefined;
+  }
+
+  /** Latest version of each process belonging to a part. */
+  forPart(partId: string): Process[] {
+    const rows = this.db
+      .prepare("SELECT p.* FROM process_versions p JOIN (SELECT id, MAX(version) v FROM process_versions WHERE part = ? GROUP BY id) m ON p.id = m.id AND p.version = m.v ORDER BY p.id")
+      .all(partId) as VersionRow[];
+    return rows.map((r) => JSON.parse(r.json) as Process);
+  }
+
+  private latestRow(id: string): VersionRow | undefined {
+    return this.db.prepare("SELECT * FROM process_versions WHERE id = ? ORDER BY version DESC LIMIT 1").get(id) as VersionRow | undefined;
+  }
+}
