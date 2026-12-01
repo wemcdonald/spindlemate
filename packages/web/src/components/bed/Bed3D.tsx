@@ -11,6 +11,7 @@ import { sameStep, useUi, type LayerId } from "../../ui.ts";
 import { playedSplit, stockBox, type BedScene } from "../../bed/scene.ts";
 import { buildRotaryScene, type RotaryPrim } from "../../bed/rotary.ts";
 import { aboutAxis, IDENTITY, type Mat4, type MeshData } from "../../bed/model.ts";
+import { meshGeometries } from "../../model/threeMesh.ts";
 
 interface Colors {
   line2: THREE.Color;
@@ -292,7 +293,7 @@ export default function Bed3D({ scene, layers, playedLine, mesh }: { scene: BedS
     disposeGroup(c.rotary);
     disposeGroup(c.jaws);
     if (rs) {
-      const body = new THREE.MeshStandardMaterial({ color: colors.rotary, metalness: 0.45, roughness: 0.6, transparent: true, opacity: colors.dark ? 0.9 : 0.85 });
+      const body = new THREE.MeshStandardMaterial({ color: colors.rotary, metalness: 0.45, roughness: 0.6, transparent: true, opacity: colors.dark ? 0.78 : 0.62, depthWrite: false });
       const jawMat = new THREE.MeshStandardMaterial({ color: colors.rotary2, metalness: 0.6, roughness: 0.4 });
       const edge = new THREE.LineBasicMaterial({ color: colors.rotary2, transparent: true, opacity: 0.8 });
       const { axisY, axisZ } = rs.resolved;
@@ -317,14 +318,11 @@ export default function Bed3D({ scene, layers, playedLine, mesh }: { scene: BedS
     if (!c) return;
     disposeGroup(c.model);
     if (md && mesh && layers.model) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
-      g.setIndex(new THREE.BufferAttribute(mesh.index, 1));
-      g.computeVertexNormals();
-      const mat = new THREE.MeshStandardMaterial({ color: colors.model, metalness: 0.35, roughness: 0.55, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
-      const m = new THREE.Mesh(g, mat);
+      const geo = meshGeometries(mesh);
+      const mat = new THREE.MeshStandardMaterial({ color: colors.model, metalness: 0.35, roughness: 0.55, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide });
+      const m = new THREE.Mesh(geo.surface, mat);
       setMatrix(m, md.matrix);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 35), new THREE.LineBasicMaterial({ color: colors.model, transparent: true, opacity: 0.7 }));
+      const edges = new THREE.LineSegments(geo.edges, new THREE.LineBasicMaterial({ color: colors.model, transparent: true, opacity: 0.7 }));
       setMatrix(edges, md.matrix);
       c.model.add(m, edges);
     }

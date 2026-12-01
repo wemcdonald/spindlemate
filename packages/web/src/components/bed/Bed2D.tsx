@@ -4,7 +4,7 @@ import { MOVE_KIND_INDEX } from "@mc/gcode";
 import { useStore } from "../../store.ts";
 import { sameStep, selectStep, setHover, useUi, type LayerId, type StepRef } from "../../ui.ts";
 import { playedSplit, stockBox, type BedScene, type ModelScene, type PlacedToolpath, type PlanMove } from "../../bed/scene.ts";
-import { jawFacesViewer, primExtent, rotatePositions, type RotaryPrim, type RotaryScene } from "../../bed/rotary.ts";
+import { jawFacesViewer, primExtent, rotaryExtent, rotatePositions, type RotaryPrim, type RotaryScene } from "../../bed/rotary.ts";
 import { aboutAxis, mul, silhouette, type MeshData } from "../../bed/model.ts";
 
 export type FlatView = "top" | "front";
@@ -21,11 +21,20 @@ interface Frame {
   v1: number;
 }
 
-function frameOf(scene: BedScene, view: FlatView): Frame {
+function travelFrame(scene: BedScene, view: FlatView): Frame {
   const t = scene.travel;
   return view === "top"
     ? { u0: t.min.x, u1: t.max.x, v0: -t.max.y, v1: -t.min.y }
     : { u0: t.min.x, u1: t.max.x, v0: -t.max.z, v1: -t.min.z };
+}
+
+/** What the view shows: the travel envelope, grown to fit the rotary module when it's drawn. */
+function frameOf(scene: BedScene, view: FlatView): Frame {
+  const f = travelFrame(scene, view);
+  if (!scene.rotary) return f;
+  const e = rotaryExtent(scene.rotary, view === "top" ? "y" : "z");
+  const m = 3;
+  return { u0: Math.min(f.u0, e.x0 - m), u1: Math.max(f.u1, e.x1 + m), v0: Math.min(f.v0, -e.v1 - m), v1: Math.max(f.v1, -e.v0 + m) };
 }
 
 // ---------------------------------------------------------------------------
@@ -262,6 +271,7 @@ function Grid({ fr }: { fr: Frame }) {
 export function Bed2D({ scene, view, layers, playedLine, mesh }: { scene: BedScene; view: FlatView; layers: Record<LayerId, boolean>; playedLine: number | undefined; mesh: MeshData | undefined }) {
   const hover = useUi((s) => s.hover);
   const fr = frameOf(scene, view);
+  const tf = travelFrame(scene, view);
   const pr = proj(view);
   const w = fr.u1 - fr.u0;
   const h = fr.v1 - fr.v0;
@@ -308,12 +318,12 @@ export function Bed2D({ scene, view, layers, playedLine, mesh }: { scene: BedSce
     <svg ref={svgRef} style={fontStyle} className={`bed-svg view-${view}`} viewBox={vb} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Bed, ${view} view`}>
       <rect className="env-fill" x={fr.u0} y={fr.v0} width={w} height={h} rx={2} />
       <Grid fr={fr} />
-      <rect className={`env ${layers.limits && anyOut ? "env-bad" : ""}`} x={fr.u0} y={fr.v0} width={w} height={h} rx={2} />
+      <rect className={`env ${layers.limits && anyOut ? "env-bad" : ""}`} x={tf.u0} y={tf.v0} width={tf.u1 - tf.u0} height={tf.v1 - tf.v0} rx={2} />
 
       {view === "front" && (
         <g className="clear-line">
-          <line x1={fr.u0} y1={-scene.clearanceZ} x2={fr.u1} y2={-scene.clearanceZ} />
-          <text x={fr.u1 - 1} y={-scene.clearanceZ + 4.5} textAnchor="end">clearance</text>
+          <line x1={tf.u0} y1={-scene.clearanceZ} x2={tf.u1} y2={-scene.clearanceZ} />
+          <text x={tf.u1 - 1} y={-scene.clearanceZ + 4.5} textAnchor="end">clearance</text>
         </g>
       )}
 
@@ -381,10 +391,10 @@ export function Bed2D({ scene, view, layers, playedLine, mesh }: { scene: BedSce
       })()}
 
       <g className="axis-lbl">
-        <text x={fr.u0} y={fr.v1 + 7}>X {f(t.min.x)}</text>
-        <text x={fr.u1} y={fr.v1 + 7} textAnchor="end">{f(t.max.x)}</text>
-        <text x={fr.u0 - 2} y={fr.v0 + 4} textAnchor="end">{axisV} {f(vHi)}</text>
-        <text x={fr.u0 - 2} y={fr.v1} textAnchor="end">{f(vLo)}</text>
+        <text x={tf.u0} y={fr.v1 + 7}>X {f(t.min.x)}</text>
+        <text x={tf.u1} y={fr.v1 + 7} textAnchor="end">{f(t.max.x)}</text>
+        <text x={fr.u0 - 2} y={tf.v0 + 4} textAnchor="end">{axisV} {f(vHi)}</text>
+        <text x={fr.u0 - 2} y={tf.v1} textAnchor="end">{f(vLo)}</text>
       </g>
     </svg>
   );

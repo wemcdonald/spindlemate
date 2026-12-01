@@ -451,7 +451,7 @@
   .bed-views {
     width: 132px;
   }
-  .bed-chips .chip:nth-child(n + 3) {
+  .bed-chips > .chip:nth-of-type(n + 3) {
     display: none;
   }
   .bed-file {

@@ -210,18 +210,63 @@ export function hull2D(pts: readonly [number, number][]): [number, number][] {
 }
 
 /**
- * Outline of the placed mesh in a flat view: convex hull of (a sample of) its vertices projected
- * onto (x, y) for Top or (x, z) for Front, in machine coords. Concave parts read as their hull,
- * which is the honest "where is the part" answer at bed scale.
+ * Outline of the placed mesh in a flat view (Top: x,y; Front: x,z; machine coords): the upper and
+ * lower envelope over `bins` slices along X, sampled along every triangle edge. Steps along X (a
+ * stem on a flange) keep their shape; holes and undercuts across the view fill in, which is the
+ * honest "where is the part" answer at bed scale. Capped at `maxTriangles` (sampled beyond that).
  */
-export function silhouette(m: Pick<MeshData, "positions">, matrix: Mat4, view: "top" | "front", maxPoints = 20000): [number, number][] {
+export function silhouette(m: Pick<MeshData, "positions" | "index">, matrix: Mat4, view: "top" | "front", bins = 160, maxTriangles = 60000): [number, number][] {
   const p = m.positions;
-  const n = p.length / 3;
-  const step = Math.max(1, Math.floor(n / maxPoints));
-  const pts: [number, number][] = [];
-  for (let v = 0; v < n; v += step) {
-    const [x, y, z] = apply(matrix, p[v * 3]!, p[v * 3 + 1]!, p[v * 3 + 2]!);
-    pts.push([x, view === "top" ? y : z]);
+  const nv = p.length / 3;
+  const u = new Float64Array(nv), v = new Float64Array(nv);
+  let u0 = Infinity, u1 = -Infinity;
+  for (let i = 0; i < nv; i++) {
+    const [x, y, z] = apply(matrix, p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!);
+    u[i] = x;
+    v[i] = view === "top" ? y : z;
+    if (x < u0) u0 = x;
+    if (x > u1) u1 = x;
   }
-  return hull2D(pts);
+  if (!Number.isFinite(u0)) return [];
+  if (u1 - u0 < 1e-9) {
+    // edge-on: a vertical line
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < nv; i++) {
+      lo = Math.min(lo, v[i]!);
+      hi = Math.max(hi, v[i]!);
+    }
+    return [[u0, lo], [u0, hi]];
+  }
+  const w = (u1 - u0) / bins;
+  const lo = new Float64Array(bins).fill(Infinity), hi = new Float64Array(bins).fill(-Infinity);
+  const put = (uu: number, vv: number) => {
+    const b = Math.min(bins - 1, Math.max(0, Math.floor((uu - u0) / w)));
+    if (vv < lo[b]!) lo[b] = vv;
+    if (vv > hi[b]!) hi[b] = vv;
+  };
+  const edge = (a: number, b: number) => {
+    const ua = u[a]!, va = v[a]!, ub = u[b]!, vb = v[b]!;
+    const n = Math.min(bins, Math.ceil(Math.abs(ub - ua) / w));
+    for (let k = 0; k <= n; k++) {
+      const t = n === 0 ? 0 : k / n;
+      put(ua + (ub - ua) * t, va + (vb - va) * t);
+    }
+  };
+  const idx = m.index;
+  const tris = idx.length / 3;
+  const step = Math.max(1, Math.ceil(tris / maxTriangles));
+  for (let t = 0; t < tris; t += step) {
+    const a = idx[t * 3]!, b = idx[t * 3 + 1]!, c = idx[t * 3 + 2]!;
+    edge(a, b);
+    edge(b, c);
+    edge(c, a);
+  }
+  const top: [number, number][] = [], bottom: [number, number][] = [];
+  for (let b = 0; b < bins; b++) {
+    if (hi[b]! < lo[b]!) continue; // nothing in this slice (separate bodies): bridge it
+    const uc = b === 0 ? u0 : b === bins - 1 ? u1 : u0 + (b + 0.5) * w;
+    top.push([uc, hi[b]!]);
+    bottom.push([uc, lo[b]!]);
+  }
+  return [...top, ...bottom.reverse()];
 }

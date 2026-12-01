@@ -63,7 +63,7 @@ interface OcctMesh {
   attributes: { position: { array: ArrayLike<number> } };
   index?: { array: ArrayLike<number> };
 }
-interface OcctResult {
+export interface OcctResult {
   success: boolean;
   meshes: OcctMesh[];
 }
@@ -85,9 +85,16 @@ function loadOcct(): Promise<Occt> {
   return occt;
 }
 
+/** Tessellation: millimetres, chord error 0.2 % of the part's size, 0.5 rad angular. */
+export const STEP_PARAMS = { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio", linearDeflection: 0.002, angularDeflection: 0.5 } as const;
+
 async function parseStep(buf: ArrayBuffer): Promise<{ positions: Float32Array; index: Uint32Array }> {
   const o = await loadOcct();
-  const r = o.ReadFile("step", new Uint8Array(buf), { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio", linearDeflection: 0.002, angularDeflection: 0.5 });
+  return occtToRaw(o.ReadFile("step", new Uint8Array(buf), STEP_PARAMS));
+}
+
+/** occt-import-js result → one indexed mesh (all bodies). */
+export function occtToRaw(r: OcctResult): { positions: Float32Array; index: Uint32Array } {
   if (!r.success) throw new Error("STEP file could not be read");
   const pos: number[] = [];
   const idx: number[] = [];

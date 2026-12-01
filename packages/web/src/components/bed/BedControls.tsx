@@ -61,6 +61,7 @@ export function BedControls() {
         ))}
       </div>
       <div className="bed-chips" role="group" aria-label="Bed layers">
+        <RotaryChip />
         {LAYERS.map((l) => (
           <button
             key={l.id}
@@ -72,7 +73,6 @@ export function BedControls() {
             {l.label}
           </button>
         ))}
-        <RotaryChip />
       </div>
       {file && (
         <span className="bed-file" title={file.name}>

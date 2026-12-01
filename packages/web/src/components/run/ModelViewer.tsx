@@ -8,6 +8,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { cssVar, useResolvedTheme } from "../../theme.ts";
 import { meshBounds } from "../../bed/model.ts";
 import { useModelMesh, VIEWER_MAX_TRIANGLES } from "../../model/load.ts";
+import { meshGeometries } from "../../model/threeMesh.ts";
 
 const color = (name: string, fallback: string) => {
   const v = cssVar(name);
@@ -54,17 +55,13 @@ export default function ModelViewer({ partId, file, version }: { partId: string;
     const back = new THREE.DirectionalLight(0xffffff, 0.5);
     back.position.set(-2, 1, -1);
     scene.add(back);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
-    g.setIndex(new THREE.BufferAttribute(mesh.index, 1));
-    g.computeVertexNormals();
+    const geo = meshGeometries(mesh);
     const mat = new THREE.MeshStandardMaterial({ color: color("--model", "#d4a95e"), metalness: 0.35, roughness: 0.5, side: THREE.DoubleSide });
-    const m = new THREE.Mesh(g, mat);
+    const m = new THREE.Mesh(geo.surface, mat);
     const edgeMat = new THREE.LineBasicMaterial({ color: color("--line2", "#333944"), transparent: true, opacity: 0.6 });
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 35), edgeMat);
+    const edges = new THREE.LineSegments(geo.edges, edgeMat);
     scene.add(m, edges);
-    g.computeBoundingSphere();
-    const bs = g.boundingSphere ?? new THREE.Sphere(new THREE.Vector3(), 10);
+    const bs = geo.surface.boundingSphere ?? new THREE.Sphere(new THREE.Vector3(), 10);
     const r = Math.max(bs.radius, 1);
     // model origin axes (X red-ish = accent, Y = ok, Z = path), sized to the part
     const len = r * 0.35;

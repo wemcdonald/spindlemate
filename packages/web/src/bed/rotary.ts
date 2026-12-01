@@ -177,6 +177,19 @@ export function primExtent(p: RotaryPrim, ax: FlatAxis, axisY: number, axisZ: nu
   return { x0: p.x0, x1: p.x1, v0: Math.min(...vs), v1: Math.max(...vs) };
 }
 
+/** Extent of the whole module in a flat view (machine coords). */
+export function rotaryExtent(r: RotaryScene, ax: FlatAxis): { x0: number; x1: number; v0: number; v1: number } {
+  let x0 = Infinity, x1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const p of r.prims) {
+    const e = primExtent(p, ax, r.resolved.axisY, r.resolved.axisZ);
+    x0 = Math.min(x0, e.x0);
+    x1 = Math.max(x1, e.x1);
+    v0 = Math.min(v0, e.v0);
+    v1 = Math.max(v1, e.v1);
+  }
+  return { x0, x1, v0, v1 };
+}
+
 /** A jaw faces the viewer (Top looks down from +Z, Front from -Y); far-side jaws are hidden by the bar. */
 export function jawFacesViewer(j: RotaryJaw, ax: FlatAxis): boolean {
   const t = (j.angleDeg * Math.PI) / 180;

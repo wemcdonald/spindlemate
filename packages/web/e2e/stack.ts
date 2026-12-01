@@ -2,11 +2,12 @@
  * Starts fake-z1 + the real server (serving the built web app) on free local ports, with a temp
  * DB and files dir. Never touches a real machine or the live server on :8080.
  */
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -59,6 +60,13 @@ export async function startStack(): Promise<Stack> {
   const machinePort = await freePort();
   const port = await freePort();
   const log: string[] = [];
+  // the demo part (menorah insert: rotary setup 2, generated STL) in a temp parts dir
+  const partsDir = join(dir, "parts");
+  const demo = spawnSync(TSX, ["scripts/demo-part.ts"], { cwd: ROOT, env: { ...process.env, PARTS_DIR: partsDir, DB_PATH: join(dir, "events.db") }, encoding: "utf8" });
+  if (demo.status !== 0) throw new Error(`demo part failed: ${demo.stderr || demo.stdout}`);
+  // an untracked STEP next to it, so the Part tab exercises the STEP reader (occt-import-js' own 10 mm test cube)
+  const occtDir = dirname(createRequire(import.meta.url).resolve("occt-import-js/package.json"));
+  copyFileSync(join(occtDir, "test/testfiles/cube-10x10mm/Cube 10x10.stp"), join(partsDir, "menorah-insert", "models", "cube-10mm.step"));
   const fake = run("fake-z1", "packages/fake-z1/src/main.ts", { FAKE_Z1_PORT: String(machinePort), FAKE_Z1_NAME: "Makera_Z1_E2E" }, log);
   const server = run(
     "server",
@@ -72,6 +80,7 @@ export async function startStack(): Promise<Stack> {
       PORT: String(port),
       DB_PATH: join(dir, "events.db"),
       FILES_DIR: join(dir, "files"),
+      PARTS_DIR: partsDir,
     },
     log,
   );

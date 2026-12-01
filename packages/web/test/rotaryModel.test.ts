@@ -90,11 +90,24 @@ describe("meshes and silhouettes", () => {
     const m = weld(box(), undefined);
     const at = placementMatrix(placement(), { x: -100, y: -50, z: -40 })!;
     const top = silhouette(m, at, "top");
-    expect(top).toHaveLength(4);
     const xs = top.map((p) => p[0]), ys = top.map((p) => p[1]);
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([-100, -90, -50, -30]);
     const front = silhouette(m, at, "front");
-    expect(Math.max(...front.map((p) => p[1]))).toBe(-10);
+    expect(Math.max(...front.map((p) => p[1]))).toBeCloseTo(-10, 6);
+  });
+
+  it("silhouette keeps a step along X (a stem on a flange), unlike a convex hull", () => {
+    // flange 0..10 tall 30, stem 10..40 tall 10 (two boxes, side by side in X)
+    const quadBox = (x0: number, x1: number, h: number): number[] => {
+      const v = [[x0, 0, 0], [x1, 0, 0], [x1, 5, 0], [x0, 5, 0], [x0, 0, h], [x1, 0, h], [x1, 5, h], [x0, 5, h]];
+      const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+      return f.flatMap((t) => t.flatMap((i) => v[i]!));
+    };
+    const m = weld(Float32Array.from([...quadBox(0, 10, 30), ...quadBox(10, 40, 10)]), undefined);
+    const s = silhouette(m, placementMatrix(placement(), { x: 0, y: 0, z: 0 })!, "front", 40);
+    const topAt = (x: number) => Math.max(...s.filter((p) => Math.abs(p[0] - x) < 0.6).map((p) => p[1]));
+    expect(topAt(5.5)).toBeCloseTo(30, 6);
+    expect(topAt(25.5)).toBeCloseTo(10, 6); // a hull would put this near 20
   });
 });
 

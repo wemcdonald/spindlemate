@@ -236,6 +236,8 @@ export function PartPanel() {
         <span className="rn-lbl">{part.manifest.material ?? ""}</span>
       </div>
 
+      <ModelsSection part={part} />
+
       <Section title="Brief">
         {part.briefMarkdown ? <Markdown text={part.briefMarkdown} /> : <div className="rn-faint">No brief ({part.manifest.brief ?? "PART.md"}).</div>}
       </Section>
@@ -243,8 +245,6 @@ export function PartPanel() {
       <Section title="Decisions">
         {part.decisionsMarkdown ? <Markdown text={part.decisionsMarkdown} /> : <div className="rn-faint">No decisions logged.</div>}
       </Section>
-
-      <ModelsSection part={part} />
 
       <FactsSection part={part} />
 
