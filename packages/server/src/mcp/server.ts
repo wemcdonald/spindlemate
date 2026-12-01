@@ -26,6 +26,17 @@ export interface McpDeps {
   tokens: () => readonly McpTokenRecord[];
   log?: (source: string, type: string, payload: unknown) => void;
   path?: string;
+  /** AI lock (projects/aiLock.ts): undefined when this client may submit plans, else the refusal message. */
+  aiLock?: (who: McpTokenRecord) => string | undefined;
+  /** Extra tools (projects/tools.ts: parts, runs, travelers). */
+  extraTools?: McpTool[];
+}
+
+export interface McpTool {
+  name: string;
+  description: string;
+  schema: z.ZodObject;
+  call(input: unknown, who: McpTokenRecord | undefined): Promise<ToolOutcome>;
 }
 
 const FINAL = new Set<Plan["status"]>(["rejected", "done", "failed", "aborted", "declined"]);
@@ -38,10 +49,13 @@ function planStatus(p: Plan) {
   return { ...planView(p), rejectionReasons: p.status === "rejected" ? p.message : undefined };
 }
 
-export function buildMcpServer(deps: McpDeps): McpServer {
+export function buildMcpServer(deps: McpDeps, who?: McpTokenRecord): McpServer {
   const server = new McpServer({ name: "makera-z1-controller", version: "0.1.0" }, { capabilities: { tools: {} } });
   for (const t of readTools) {
     server.registerTool(t.name, { description: t.description, inputSchema: t.schema as z.ZodObject }, async (args: unknown) => asResult(await t.call(deps.tools, args)));
+  }
+  for (const t of deps.extraTools ?? []) {
+    server.registerTool(t.name, { description: t.description, inputSchema: t.schema }, async (args: unknown) => asResult(await t.call(args, who)));
   }
   server.registerTool(
     "submit_plan",
@@ -53,6 +67,8 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     async (args: unknown): Promise<CallToolResult> => {
       const parsed = planInputSchema.safeParse(args);
       if (!parsed.success) return { content: [{ type: "text", text: `Invalid plan: ${z.prettifyError(parsed.error)}` }], isError: true };
+      const refusal = who && deps.aiLock ? deps.aiLock(who) : undefined;
+      if (refusal) return { content: [{ type: "text", text: refusal }], isError: true };
       const plan = await deps.plans.submit(toPlanInput(parsed.data), "mcp");
       const body = { planId: plan.id, status: plan.status, rejectionReasons: plan.status === "rejected" ? plan.message : undefined, steps: plan.steps.map((s) => ({ index: s.index, verdict: s.verdict.verdict, reasons: s.verdict.reasons })) };
       return { content: [{ type: "text", text: resultText(body) }], ...(plan.status === "rejected" ? { isError: true } : {}) };
@@ -100,7 +116,7 @@ export function registerMcp(app: FastifyInstance, deps: McpDeps): void {
       return reply.code(405).header("allow", "POST").send({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null });
     }
     deps.log?.("mcp", "mcp.request", { token: who.name, method: (req.body as { method?: unknown } | undefined)?.method });
-    const server = buildMcpServer(deps);
+    const server = buildMcpServer(deps, who);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true }) // no sessionIdGenerator = stateless;
     reply.hijack();
     reply.raw.on("close", () => {

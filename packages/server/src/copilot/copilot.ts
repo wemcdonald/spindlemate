@@ -6,10 +6,10 @@ import type { Store } from "../store.js";
 import type { SubmitOptions } from "../plans.js";
 import { ConversationStore, summaryOf, type Conversation } from "./conversations.js";
 import { ProviderError, type NativeMessage, type Provider, type ToolCall, type ToolResult } from "./provider.js";
-import { diagnoseView, planInputSchema, planView, queryEvents, readToolByName, readTools, resultText, specOf, statusView, toPlanInput, type ToolDeps, type ToolSpec } from "./tools.js";
+import { diagnoseView, planInputSchema, planView, queryEvents, readToolByName, readTools, resultText, specOf, statusView, toPlanInput, type ToolDeps, type ToolOutcome, type ToolSpec } from "./tools.js";
 import { z } from "zod";
 
-export const SYSTEM_PROMPT_VERSION = "v1";
+export const SYSTEM_PROMPT_VERSION = "v2";
 
 /** The versioned system prompt, read once at startup. */
 export function loadSystemPrompt(version = SYSTEM_PROMPT_VERSION): string {
@@ -40,6 +40,31 @@ export interface CopilotDeps {
   maxRejections?: number;
   /** How many events go into the context block. Default 12. */
   contextEvents?: number;
+  /** Parts/runs (projects/): per-part agents, part context, and the AI lock. */
+  agent?: CopilotAgentHooks;
+  /** Extra tools (projects/tools.ts), called with the conversation they run in. */
+  extraTools?: CopilotTool[];
+}
+
+/** Hooks the projects module uses to make the copilot a per-Part agent. */
+export interface CopilotAgentHooks {
+  /** Conversation to continue when the UI sends without one (the open part's agent). */
+  current(): string | undefined;
+  /** A conversation was created (tag it with the open part). */
+  created(conversationId: string): void;
+  /** Stable extra system text for this conversation (the part brief); undefined = none. */
+  system(conversationId: string): string | undefined;
+  /** Volatile extra context for this turn (run, traveler, facts); undefined = none. */
+  context(conversationId: string): Promise<string | undefined>;
+  /** AI lock: undefined when this conversation's agent may propose a plan, else the refusal message. */
+  beforePropose(conversationId: string): string | undefined;
+}
+
+export interface CopilotTool {
+  name: string;
+  description: string;
+  schema: z.ZodType;
+  call(input: unknown, ctx: { conversationId: string }): Promise<ToolOutcome>;
 }
 
 export interface CopilotEvents {
@@ -74,12 +99,14 @@ export class Copilot extends EventEmitter<CopilotEvents> {
   }
 
   get tools(): ToolSpec[] {
-    return [...readTools.map(specOf), proposePlanSpec];
+    return [...readTools.map(specOf), ...(this.deps.extraTools ?? []).map(specOf), proposePlanSpec];
   }
 
   /** Start an empty conversation on the current provider. */
   newConversation(): Conversation {
-    return this.conversations.create(this.deps.provider().id, "New conversation");
+    const c = this.conversations.create(this.deps.provider().id, "New conversation");
+    this.deps.agent?.created(c.id);
+    return c;
   }
 
   /**
@@ -88,15 +115,22 @@ export class Copilot extends EventEmitter<CopilotEvents> {
    */
   async send(conversationId: string | undefined, text: string): Promise<string> {
     const providerId = this.deps.provider().id;
+    if (!conversationId) {
+      const cur = this.deps.agent?.current();
+      if (cur && this.conversations.get(cur)) conversationId = cur;
+    }
     let conv = conversationId ? this.conversations.get(conversationId) : undefined;
     if (conversationId && !conv) throw new Error(`No conversation ${conversationId}`);
     if (conv && conv.provider !== providerId) {
       const old = conv;
       conv = this.conversations.create(providerId, text);
+      this.deps.agent?.created(conv.id);
       this.display(conv, { role: "event", text: `The AI provider changed (${old.provider} to ${providerId}), so this is a new conversation.` });
     }
-    if (!conv) conv = this.conversations.create(providerId, text);
-    else if (conv.history.length === 0 && conv.title === "New conversation") this.conversations.rename(conv, text);
+    if (!conv) {
+      conv = this.conversations.create(providerId, text);
+      this.deps.agent?.created(conv.id);
+    } else if (conv.history.length === 0 && conv.title === "New conversation") this.conversations.rename(conv, text);
     const c = conv;
     await this.enqueue(c.id, () => this.runTurn(c, text, { role: "user", text }));
     return c.id;
@@ -143,7 +177,8 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     if (active) parts.push(`active_plan: ${compact(brief(active))}`);
     const mine = conversationId ? d.plans.list(30).find((p) => p.conversationId === conversationId) : undefined;
     if (mine && mine.id !== active?.id) parts.push(`last_plan_in_conversation: ${compact(brief(mine))}`);
-    return `<machine_context>\n${parts.join("\n")}\n</machine_context>`;
+    const extra = conversationId ? await this.deps.agent?.context(conversationId).catch((e: unknown) => `part_context_error: ${String(e)}`) : undefined;
+    return `<machine_context>\n${parts.join("\n")}\n</machine_context>${extra ? `\n${extra}` : ""}`;
   }
 
   private currentFile(): LibraryFile | undefined {
@@ -203,8 +238,9 @@ export class Copilot extends EventEmitter<CopilotEvents> {
         this.emitEvent({ kind: "error", conversationId: conv.id, message });
         return "limit";
       }
+      const extraSystem = this.deps.agent?.system(conv.id);
       const res = await provider.turn({
-        system: this.system,
+        system: extraSystem ? `${this.system}\n\n${extraSystem}` : this.system,
         tools: this.tools,
         history: conv.history,
         signal,
@@ -230,7 +266,7 @@ export class Copilot extends EventEmitter<CopilotEvents> {
       let proposed = false;
       for (const call of res.toolCalls) {
         this.emitEvent({ kind: "toolCall", conversationId: conv.id, id: call.id, name: call.name, input: call.input });
-        const r = call.name === "propose_plan" ? await this.proposePlan(conv, call, turnState, proposed) : await this.readTool(call);
+        const r = call.name === "propose_plan" ? await this.proposePlan(conv, call, turnState, proposed) : await this.readTool(call, conv.id);
         if (r.proposed) proposed = true;
         results.push(r.result);
         const summary = truncate(r.result.content, 300);
@@ -243,7 +279,12 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     }
   }
 
-  private async readTool(call: ToolCall): Promise<{ result: ToolResult; proposed: boolean }> {
+  private async readTool(call: ToolCall, conversationId: string): Promise<{ result: ToolResult; proposed: boolean }> {
+    const extra = this.deps.extraTools?.find((t) => t.name === call.name);
+    if (extra) {
+      const out = await extra.call(call.input, { conversationId });
+      return { result: out.ok ? { id: call.id, content: resultText(out.result), isError: false } : { id: call.id, content: out.error, isError: true }, proposed: false };
+    }
     const tool = readToolByName.get(call.name);
     if (!tool) return { result: { id: call.id, content: `Unknown tool ${call.name}`, isError: true }, proposed: false };
     const out = await tool.call(this.deps.tools, call.input);
@@ -257,6 +298,8 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     if (state.rejections >= max) return err(`Plan limit reached: ${max} plans were rejected this turn. Stop proposing and tell Will what is blocking it.`);
     const parsed = planInputSchema.safeParse(call.input);
     if (!parsed.success) return err(`Invalid plan input: ${z.prettifyError(parsed.error)}`);
+    const refusal = this.deps.agent?.beforePropose(conv.id);
+    if (refusal) return err(refusal);
     const preApproved = this.chainApproved(conv.id);
     const plan = await this.deps.plans.submit(toPlanInput(parsed.data), "copilot", { conversationId: conv.id, preApproved });
     if (plan.status === "rejected") {

@@ -15,13 +15,14 @@
     "@fastify/websocket": "^11.0.1",
     "@mc/gcode": "workspace:*",
     "@mc/protocol": "workspace:*",
+    "@mc/safety": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "^11.7.0",
     "fastify": "^5.2.0",
     "openai": "^7.65.0",
-    "zod": "^4.6.7",
     "ws": "^8.18.0",
-    "@mc/safety": "workspace:*"
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
