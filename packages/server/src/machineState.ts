@@ -433,9 +433,21 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     const machine = st.mpos[axis];
     if (machine === undefined) throw new Error(`The machine does not report ${axis.toUpperCase()}`);
     const name = this.active;
-    if (name === undefined) throw new Error("Active WCS not read yet ($G)");
-    const off = this.wcsTable[name];
-    if (!off) throw new Error(`${name} offsets not read yet ($#)`);
+    const off = name !== undefined ? this.wcsTable[name] : undefined;
+    if (name === undefined || !off) {
+      // Tables not read (e.g. a job is paused, so we don't query): derive the offset from the status report.
+      const reportedWork = st.wpos[axis];
+      if (reportedWork === undefined) throw new Error("Offsets not read yet and the machine doesn't report work position");
+      const tloZ = axis === "z" ? (this.toolState.tlo ?? 0) : 0;
+      const derived = machine - reportedWork - tloZ;
+      const A0 = axis.toUpperCase();
+      const label = name ?? "active WCS";
+      return {
+        axis, work: reportedWork, machine, wcs: { name: label, value: derived }, tlo: tloZ,
+        equation: `work ${A0} ${f3(reportedWork)} = machine ${f3(machine)} − ${label} ${f3(derived)}${axis === "z" ? ` − TLO ${f3(tloZ)}` : ""} (offset derived from the status report; tables are re-read when the machine is idle)`,
+        lastChanges: this.changes({ targets: axis === "z" ? ["TLO", "REFMZ", "TOOLMZ"] : [], limit: 5 }),
+      };
+    }
     const wcs = off[axis];
     const tlo = axis === "z" ? (this.toolState.tlo ?? 0) : 0;
     const g92 = axis === "a" ? 0 : (this.g92?.[axis] ?? 0);
