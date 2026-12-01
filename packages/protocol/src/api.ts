@@ -3,6 +3,7 @@
  */
 import type { Diagnose, DiscoveryInfo, FileEntry, MachineStatus } from "./status.js";
 import type { ApprovalMode, Plan, PlanStatus, SafetyConfig } from "./plan.js";
+import type { ProjectClientMessage, ProjectServerMessage, ReadoutExplanation } from "./project.js";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "stale" | "busy" | "released";
 
@@ -82,7 +83,9 @@ export type ServerMessage =
   | { type: "notify"; level: "info" | "success" | "warning" | "error"; title: string; body: string | undefined }
   | { type: "error"; message: string }
   | { type: "settings"; settings: PublicSettings }
-  | CopilotServerMessage;
+  | CopilotServerMessage
+  | ProjectServerMessage
+  | { type: "readoutExplanation"; explanation: ReadoutExplanation };
 
 /** browser -> server */
 export type ClientMessage =
@@ -106,7 +109,8 @@ export type ClientMessage =
   | { type: "deleteLibraryFile"; id: string }
   | { type: "deleteSdFile"; path: string }
   | { type: "override"; kind: "feed" | "spindle"; percent: number }
-  | CopilotClientMessage;
+  | CopilotClientMessage
+  | ProjectClientMessage;
 
 // --- settings, auth, events (REST under /api) ---
 

@@ -1,0 +1,443 @@
+/**
+ * Parts, processes, runs and travelers; machine-state extensions (tool/probe registration,
+ * offset change tracking, readout explanation); the AI hardware lock.
+ *
+ * Design: ~/plans/makera-controller/parts-and-processes.md (Loops doc_1zZfXBpt1T) and
+ * ~/plans/makera-controller/ui/ui-design.md (doc_zylr7mpsEE).
+ *
+ * Vocabulary: Part -> Process -> Ops; Run -> Pieces -> Travelers. A Setup is a fixture plus the
+ * WCS slot and datum one or more Ops use.
+ */
+import type { CaptureSpec, PlanInput, Vec3 } from "./plan.js";
+
+// ---------------------------------------------------------------------------
+// Part
+// ---------------------------------------------------------------------------
+
+/** Where a Part's repo came from. Controller-owned parts are local git repos under data/parts. */
+export type PartOrigin =
+  | { kind: "local" }
+  | { kind: "git"; url: string; branch: string };
+
+/** `part.yaml` at the repo root. Everything else is discovered by convention. */
+export interface PartManifest {
+  name: string;
+  /** Short slug, also the directory name under data/parts. */
+  slug: string;
+  material: string | undefined;
+  /** Repo-relative path of the brief. Default PART.md. */
+  brief: string | undefined;
+  /** Repo-relative path of the decisions log. Default decisions.md. */
+  decisions: string | undefined;
+  /** Repo-relative path of the process definition. Default process.yaml. */
+  process: string | undefined;
+  /** Repo-relative glob(s) for G-code. Default gcode/**\/*.nc. */
+  gcode: string[] | undefined;
+}
+
+export interface PartFile {
+  path: string;
+  size: number;
+  kind: "gcode" | "cad" | "doc" | "image" | "other";
+  /** MD5 for gcode, so jobs can skip re-upload and travelers can record exactly what ran. */
+  md5: string | undefined;
+}
+
+export interface PartSummary {
+  id: string;
+  slug: string;
+  name: string;
+  origin: PartOrigin;
+  /** HEAD commit of the working copy. */
+  head: string | undefined;
+  /** Commits available upstream but not pulled yet (git origin only). */
+  behind: number;
+  /** Local commits not pushed yet. */
+  ahead: number;
+  updatedAt: number;
+}
+
+export interface PartDetail extends PartSummary {
+  manifest: PartManifest;
+  briefMarkdown: string | undefined;
+  decisionsMarkdown: string | undefined;
+  files: PartFile[];
+  /** Learned facts the controller wrote back (also committed to facts.md). */
+  facts: PartFact[];
+  processes: ProcessSummary[];
+}
+
+export interface PartFact {
+  id: string;
+  ts: number;
+  text: string;
+  /** e.g. "tool:T2", "fixture:rotary", "feature:stem_d" */
+  tags: string[];
+  source: "copilot" | "ui" | "mcp" | "run";
+}
+
+/** Result of `git fetch` + diff summary, shown before pulling. */
+export interface PartUpdates {
+  partId: string;
+  commits: { sha: string; subject: string; author: string; ts: number }[];
+  changedFiles: { path: string; change: "added" | "modified" | "deleted" }[];
+  /** Ops in active runs whose files would change if pulled. */
+  affectsOps: { runId: string; opId: string; path: string }[];
+}
+
+// ---------------------------------------------------------------------------
+// Fixtures and setups
+// ---------------------------------------------------------------------------
+
+export interface Fixture {
+  id: string;
+  name: string;
+  notes: string | undefined;
+  /** Known reference point in machine coords (e.g. fixture centre), if measured. */
+  reference: Vec3 | undefined;
+}
+
+export type WcsSlot = "G54" | "G55" | "G56" | "G57" | "G58" | "G59";
+
+export interface Setup {
+  id: string;
+  name: string;
+  fixtureId: string | undefined;
+  /** Each setup owns a WCS slot so setups can't clobber each other's zero. */
+  wcs: WcsSlot;
+  /** Stock as measured (not as CAM assumed). */
+  stock: StockModel | undefined;
+  /** Machine Z for safe XY moves in this setup (overrides the global clearance). */
+  clearanceZ: number | undefined;
+}
+
+export type StockModel =
+  | { kind: "box"; min: Vec3; max: Vec3 }
+  | { kind: "cylinder"; axis: "x" | "y" | "a"; diameter: number; length: number; origin: Vec3 };
+
+// ---------------------------------------------------------------------------
+// Process and ops
+// ---------------------------------------------------------------------------
+
+export interface ProcessSummary {
+  id: string;
+  name: string;
+  version: number;
+  ops: number;
+}
+
+/** A named value produced by an op and usable by later ops (stored per piece, never in WCS slots). */
+export interface ValueRef {
+  op: string;
+  name: string;
+}
+
+/** Simple, sandboxed arithmetic over named values: + - * / sqrt abs min max avg, parentheses. */
+export type Expr = string;
+
+export interface Gate {
+  /** Human-readable, e.g. "runout ≤ 0.05 mm". */
+  label: string;
+  /** Expression evaluated over this piece's values, must be truthy. */
+  expr: Expr;
+}
+
+/** What must be true before the op starts. Checked live; Start stays disabled with reasons. */
+export type Requirement =
+  | { kind: "idle" }
+  | { kind: "homed" }
+  | { kind: "tool"; tool: number }
+  /** Active tool is the probe (T9999 3D / T0 wired) AND the probe signal check passes. */
+  | { kind: "probe_registered"; probe: "3d" | "wired" }
+  | { kind: "wcs_active"; wcs: WcsSlot }
+  | { kind: "preflight_passed" }
+  | { kind: "op_passed"; op: string };
+
+export interface ExpectedFeature {
+  name: string;
+  /** What to measure and where, in plain words: "stem Ø, 13–16 mm from the free end". */
+  where: string;
+  nominal: number;
+  tolMinus: number;
+  tolPlus: number;
+  unit: "mm" | "deg";
+}
+
+export type OpKind = "cut" | "probe" | "manual" | "measure" | "adjust" | "align" | "check";
+
+interface OpBase {
+  id: string;
+  /** "Op 10", "Op 20" style label shown on chips. */
+  label: string;
+  title: string;
+  kind: OpKind;
+  setupId: string | undefined;
+  requires: Requirement[];
+  passIf: Gate[];
+  notes: string | undefined;
+}
+
+/** Run a G-code file (from the Part repo), after preflight. A human starts it. */
+export interface CutOp extends OpBase {
+  kind: "cut";
+  file: string;
+  /** Optional line range (segment) inside the file. */
+  segment: { from: number; to: number } | undefined;
+  /** Features that should hold after this op (prompted in the following measure op). */
+  expect: ExpectedFeature[];
+}
+
+/** A probing plan (classifier-gated), producing named captures. */
+export interface ProbeOp extends OpBase {
+  kind: "probe";
+  /** Built-in routine name, or an inline plan. */
+  routine: string | undefined;
+  params: Record<string, number | string> | undefined;
+  plan: PlanInput | undefined;
+  /** Named outputs, e.g. { axis_z: "...", runout: "..." } computed from captures. */
+  outputs: Record<string, Expr>;
+}
+
+/** Checklist the human ticks off (move part, change fixture, clean chips). */
+export interface ManualOp extends OpBase {
+  kind: "manual";
+  checklist: string[];
+}
+
+/** Human enters measurements (calipers, micrometer). */
+export interface MeasureOp extends OpBase {
+  kind: "measure";
+  features: ExpectedFeature[];
+}
+
+/** Compute offset/allowance changes from values; shown as a diff, applied after approval. */
+export interface AdjustOp extends OpBase {
+  kind: "adjust";
+  changes: { target: string; expr: Expr; label: string }[];
+}
+
+/**
+ * Iterative human alignment loop: measure -> tell the human what to adjust (direction + amount)
+ * -> human adjusts -> re-measure, until the gate passes or the human stops.
+ * Example: chucking a bar straight (tap-in loop), squaring a vise.
+ */
+export interface AlignOp extends OpBase {
+  kind: "align";
+  /** Probe pattern run each round. */
+  measure: { routine: string | undefined; params: Record<string, number | string> | undefined; plan: PlanInput | undefined };
+  /** Error magnitude (and optional angle) from the round's captures. */
+  error: { magnitude: Expr; angleDeg: Expr | undefined; unit: "mm" | "deg" };
+  /** Plain-English instruction template: "Tap the {angle}° side by about {amount} mm". */
+  instruction: string;
+  /** Optional move to present the high side (e.g. G0 A{angle}) before instructing. */
+  present: string | undefined;
+  maxRounds: number;
+}
+
+/** Yes/no check by camera + AI, or by the human. */
+export interface CheckOp extends OpBase {
+  kind: "check";
+  question: string;
+  method: "camera" | "human";
+}
+
+export type Op = CutOp | ProbeOp | ManualOp | MeasureOp | AdjustOp | AlignOp | CheckOp;
+
+export interface Process {
+  id: string;
+  partId: string | undefined;
+  name: string;
+  version: number;
+  setups: Setup[];
+  ops: Op[];
+}
+
+// ---------------------------------------------------------------------------
+// Run, piece, traveler
+// ---------------------------------------------------------------------------
+
+export type RunOrder = "piece_major" | "op_major";
+
+export type OpStatus = "pending" | "blocked" | "ready" | "running" | "awaiting_human" | "passed" | "failed" | "skipped" | "overridden";
+
+export interface OpRecord {
+  opId: string;
+  status: OpStatus;
+  startedAt: number | undefined;
+  finishedAt: number | undefined;
+  /** Named values produced (captures, measurements, computed outputs). */
+  values: Record<string, number>;
+  /** Measurements entered vs expected. */
+  measurements: { feature: string; value: number; nominal: number; tolMinus: number; tolPlus: number; ok: boolean }[];
+  /** Align rounds: error trend. */
+  rounds: { ts: number; magnitude: number; angleDeg: number | undefined; instruction: string }[];
+  /** Offset changes applied by this op (journal ids). */
+  offsetChanges: string[];
+  planIds: string[];
+  /** File actually run (path + md5 + part commit) for cut ops. */
+  ran: { path: string; md5: string; commit: string | undefined } | undefined;
+  gateResults: { label: string; ok: boolean; detail: string }[];
+  /** Why it was overridden / failed. */
+  note: string | undefined;
+}
+
+export interface Traveler {
+  pieceNo: number;
+  label: string | undefined;
+  status: "pending" | "in_progress" | "done" | "scrapped";
+  ops: OpRecord[];
+  notes: string[];
+}
+
+export type RunStatus = "draft" | "active" | "paused" | "done" | "aborted";
+
+export interface Run {
+  id: string;
+  partId: string | undefined;
+  processId: string;
+  processVersion: number;
+  name: string;
+  quantity: number;
+  order: RunOrder;
+  status: RunStatus;
+  /** The piece/op the run is on (undefined when done/draft). */
+  cursor: { piece: number; opId: string } | undefined;
+  pieces: Traveler[];
+  createdAt: number;
+  updatedAt: number;
+  /** Per-op median duration so far, ms (for ETA). */
+  opDurations: Record<string, number>;
+}
+
+/** What the UI's attention strip / process bar should ask right now. */
+export type HumanRequest =
+  | { kind: "start_op"; runId: string; piece: number; opId: string; title: string; blockedBy: string[] }
+  | { kind: "checklist"; runId: string; piece: number; opId: string; items: string[] }
+  | { kind: "measure"; runId: string; piece: number; opId: string; features: ExpectedFeature[] }
+  | { kind: "approve_adjust"; runId: string; piece: number; opId: string; diff: OffsetDiff[] }
+  | { kind: "align"; runId: string; piece: number; opId: string; round: number; magnitude: number; angleDeg: number | undefined; instruction: string; trend: number[] }
+  | { kind: "check"; runId: string; piece: number; opId: string; question: string }
+  | { kind: "gate_failed"; runId: string; piece: number; opId: string; failures: string[] };
+
+// ---------------------------------------------------------------------------
+// Machine-state extensions
+// ---------------------------------------------------------------------------
+
+export interface ToolState {
+  /** Active tool number per firmware (T9999 = 3D probe, T0 = wired probe on Z1). */
+  tool: number | undefined;
+  tlo: number | undefined;
+  toolMz: number | undefined;
+  refMz: number | undefined;
+  /** Which tool REFMZ was last based on, if known. */
+  refMzTool: number | undefined;
+  readAt: number | undefined;
+}
+
+export interface ProbeState {
+  /** Active tool is a probe tool. */
+  registered: boolean;
+  which: "3d" | "wired" | undefined;
+  /** Last signal check (M492.3) result; undefined if never checked. */
+  alive: boolean | undefined;
+  checkedAt: number | undefined;
+  message: string | undefined;
+}
+
+export interface OffsetDiff {
+  /** "G54.Z", "TLO", "REFMZ", ... */
+  target: string;
+  before: number | undefined;
+  after: number | undefined;
+}
+
+export interface OffsetChange {
+  id: string;
+  ts: number;
+  diffs: OffsetDiff[];
+  /** What caused it: a command line, plan step, op, or nothing we know of. */
+  cause:
+    | { kind: "command"; line: string; source: string }
+    | { kind: "plan"; planId: string; step: number }
+    | { kind: "op"; runId: string; piece: number; opId: string }
+    | { kind: "unexplained" };
+  /** Can be restored with a G10 L20 P0 / tool relabel. */
+  undoable: boolean;
+}
+
+export interface ReadoutExplanation {
+  axis: "x" | "y" | "z" | "a";
+  work: number;
+  machine: number;
+  wcs: { name: string; value: number };
+  tlo: number;
+  /** "work = machine − wcs − tlo" with numbers filled in. */
+  equation: string;
+  lastChanges: OffsetChange[];
+}
+
+// ---------------------------------------------------------------------------
+// AI hardware lock
+// ---------------------------------------------------------------------------
+
+/** Exactly one AI agent may propose/run plans at a time. Humans are never locked out. */
+export interface AiLock {
+  holder:
+    | { kind: "part_agent"; partId: string; name: string }
+    | { kind: "controller_agent" }
+    | { kind: "mcp"; tokenId: string; name: string }
+    | undefined;
+  since: number | undefined;
+  /** Released after this much idle time (ms). */
+  idleTimeoutMs: number;
+}
+
+// ---------------------------------------------------------------------------
+// WebSocket messages (appended to ServerMessage / ClientMessage in api.ts)
+// ---------------------------------------------------------------------------
+
+export type ProjectServerMessage =
+  | { type: "parts"; parts: PartSummary[] }
+  | { type: "part"; part: PartDetail }
+  | { type: "partUpdates"; updates: PartUpdates }
+  | { type: "openPart"; partId: string | undefined }
+  | { type: "run"; run: Run }
+  | { type: "runs"; runs: Run[] }
+  | { type: "process"; process: Process }
+  | { type: "humanRequests"; requests: HumanRequest[] }
+  | { type: "toolState"; tool: ToolState; probe: ProbeState }
+  | { type: "offsetChange"; change: OffsetChange }
+  | { type: "aiLock"; lock: AiLock };
+
+export type ProjectClientMessage =
+  | { type: "partsList" }
+  | { type: "partOpen"; partId: string | undefined }
+  | { type: "partCreate"; name: string }
+  | { type: "partImport"; url: string; branch: string | undefined }
+  | { type: "partFetch"; partId: string }
+  | { type: "partPull"; partId: string }
+  | { type: "partPush"; partId: string }
+  | { type: "partFact"; partId: string; text: string; tags: string[] }
+  | { type: "processSave"; process: Process }
+  | { type: "runCreate"; processId: string; quantity: number; order: RunOrder; name: string | undefined }
+  | { type: "runStart"; runId: string }
+  | { type: "runPause"; runId: string }
+  | { type: "runAbort"; runId: string }
+  | { type: "opStart"; runId: string; piece: number; opId: string }
+  | { type: "opChecklistDone"; runId: string; piece: number; opId: string }
+  | { type: "opMeasure"; runId: string; piece: number; opId: string; values: Record<string, number> }
+  | { type: "opApproveAdjust"; runId: string; piece: number; opId: string }
+  | { type: "opAlignContinue"; runId: string; piece: number; opId: string }
+  | { type: "opAlignDone"; runId: string; piece: number; opId: string }
+  | { type: "opCheckAnswer"; runId: string; piece: number; opId: string; ok: boolean }
+  | { type: "opOverride"; runId: string; piece: number; opId: string; reason: string }
+  | { type: "opRetry"; runId: string; piece: number; opId: string }
+  | { type: "pieceScrap"; runId: string; piece: number; reason: string }
+  | { type: "offsetUndo"; changeId: string }
+  | { type: "explainReadout"; axis: "x" | "y" | "z" | "a" }
+  | { type: "probeCheck" }
+  | { type: "probeRegister"; probe: "3d" | "wired" }
+  | { type: "aiLockRelease" }
+  | { type: "aiLockTake"; holder: "controller_agent" | "part_agent" };
+
+export type { CaptureSpec };
