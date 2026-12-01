@@ -9,6 +9,8 @@ import { MOVE_KIND_INDEX } from "@mc/gcode";
 import { cssVar, useResolvedTheme } from "../../theme.ts";
 import { sameStep, useUi, type LayerId } from "../../ui.ts";
 import { playedSplit, stockBox, type BedScene } from "../../bed/scene.ts";
+import { buildRotaryScene, type RotaryPrim } from "../../bed/rotary.ts";
+import { aboutAxis, IDENTITY, type Mat4, type MeshData } from "../../bed/model.ts";
 
 interface Colors {
   line2: THREE.Color;
@@ -23,6 +25,9 @@ interface Colors {
   bad: THREE.Color;
   accent: THREE.Color;
   faint: THREE.Color;
+  rotary: THREE.Color;
+  rotary2: THREE.Color;
+  model: THREE.Color;
   dark: boolean;
 }
 
@@ -48,6 +53,9 @@ function readColors(dark: boolean): Colors {
     bad: c("--bad", "#ff4d4f"),
     accent: c("--accent", "#ff7a1a"),
     faint: c("--faint", "#5c626c"),
+    rotary: c("--rotary", "#59626f"),
+    rotary2: c("--rotary-2", "#8f99a8"),
+    model: c("--model", "#d4a95e"),
     dark,
   };
 }
@@ -73,13 +81,46 @@ interface Ctx {
   plan: THREE.Group;
   marks: THREE.Group;
   tool: THREE.Group;
+  rotary: THREE.Group;
+  jaws: THREE.Group;
+  model: THREE.Group;
   render: () => void;
 }
 
 const K = MOVE_KIND_INDEX;
 const v3 = (p: { x: number; y: number; z: number }) => new THREE.Vector3(p.x, p.y, p.z);
 
-export default function Bed3D({ scene, layers, playedLine }: { scene: BedScene; layers: Record<LayerId, boolean>; playedLine: number | undefined }) {
+function setMatrix(g: THREE.Object3D, m: Mat4): void {
+  g.matrixAutoUpdate = false;
+  g.matrix.fromArray(m);
+  g.matrixWorldNeedsUpdate = true;
+}
+
+/** One rotary primitive as a mesh (machine coords) plus its edges. */
+function rotaryMesh(p: RotaryPrim, axisY: number, axisZ: number, mat: THREE.Material, edge: THREE.LineBasicMaterial): THREE.Object3D[] {
+  let geo: THREE.BufferGeometry;
+  const pos = new THREE.Vector3();
+  if (p.kind === "box") {
+    geo = new THREE.BoxGeometry(p.max.x - p.min.x, p.max.y - p.min.y, p.max.z - p.min.z);
+    pos.set((p.min.x + p.max.x) / 2, (p.min.y + p.max.y) / 2, (p.min.z + p.max.z) / 2);
+  } else if (p.kind === "cyl") {
+    // CylinderGeometry runs along Y (radiusTop at +Y): turn it so +Y → +X, top at x1
+    geo = new THREE.CylinderGeometry(p.r1, p.r0, Math.abs(p.x1 - p.x0), 40, 1).rotateZ(-Math.PI / 2);
+    pos.set((p.x0 + p.x1) / 2, axisY, axisZ);
+  } else {
+    const t = (p.angleDeg * Math.PI) / 180;
+    const rm = (p.r0 + p.r1) / 2;
+    geo = new THREE.BoxGeometry(p.x1 - p.x0, p.r1 - p.r0, p.width).rotateX(t);
+    pos.set((p.x0 + p.x1) / 2, axisY + rm * Math.cos(t), axisZ + rm * Math.sin(t));
+  }
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(pos);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), edge);
+  edges.position.copy(pos);
+  return [mesh, edges];
+}
+
+export default function Bed3D({ scene, layers, playedLine, mesh }: { scene: BedScene; layers: Record<LayerId, boolean>; playedLine: number | undefined; mesh: MeshData | undefined }) {
   const host = useRef<HTMLDivElement>(null);
   const ctx = useRef<Ctx | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -121,14 +162,16 @@ export default function Bed3D({ scene, layers, playedLine }: { scene: BedScene; 
     sun.position.set(100, -200, 300);
     s3.add(sun);
     const env = new THREE.Group(), toolpath = new THREE.Group(), plan = new THREE.Group(), marks = new THREE.Group(), tool = new THREE.Group();
-    s3.add(env, toolpath, plan, marks, tool);
+    const rotary = new THREE.Group(), jaws = new THREE.Group(), model = new THREE.Group();
+    // the model and the stock-like rotary parts draw before the (transparent) model so lines read through
+    s3.add(env, rotary, jaws, toolpath, plan, marks, model, tool);
     let raf = 0;
     const render = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => renderer.render(s3, camera));
     };
     controls.addEventListener("change", render);
-    ctx.current = { renderer, scene: s3, camera, controls, env, toolpath, plan, marks, tool, render };
+    ctx.current = { renderer, scene: s3, camera, controls, env, toolpath, plan, marks, tool, rotary, jaws, model, render };
     const ro = new ResizeObserver(() => {
       const w = el.clientWidth, h = el.clientHeight;
       if (w === 0 || h === 0) return;
@@ -142,7 +185,7 @@ export default function Bed3D({ scene, layers, playedLine }: { scene: BedScene; 
       ro.disconnect();
       cancelAnimationFrame(raf);
       controls.dispose();
-      for (const g of [env, toolpath, plan, marks, tool]) disposeGroup(g);
+      for (const g of [env, toolpath, plan, marks, tool, rotary, jaws, model]) disposeGroup(g);
       renderer.dispose();
       renderer.domElement.remove();
       ctx.current = undefined;
@@ -239,6 +282,69 @@ export default function Bed3D({ scene, layers, playedLine }: { scene: BedScene; 
     }
     c.render();
   }, [tp, split, colors, layers.toolpath, layers.limits]);
+
+  // --- rotary module: static parts rebuilt on geometry change; jaws, model and a wrapped toolpath turn by matrix ---
+  const rs = scene.rotary;
+  const rKey = rs ? JSON.stringify([rs.resolved.headX, rs.resolved.axisY, rs.resolved.axisZ, rs.resolved.stock?.diameter, rs.dims]) : "";
+  useEffect(() => {
+    const c = ctx.current;
+    if (!c) return;
+    disposeGroup(c.rotary);
+    disposeGroup(c.jaws);
+    if (rs) {
+      const body = new THREE.MeshStandardMaterial({ color: colors.rotary, metalness: 0.45, roughness: 0.6, transparent: true, opacity: colors.dark ? 0.9 : 0.85 });
+      const jawMat = new THREE.MeshStandardMaterial({ color: colors.rotary2, metalness: 0.6, roughness: 0.4 });
+      const edge = new THREE.LineBasicMaterial({ color: colors.rotary2, transparent: true, opacity: 0.8 });
+      const { axisY, axisZ } = rs.resolved;
+      // jaws built at machine A = 0; the group turns them (see the transform effect below)
+      const at0 = buildRotaryScene(rs.resolved, rs.dims, 0, 0).prims;
+      for (const p of at0) for (const o of rotaryMesh(p, axisY, axisZ, p.kind === "jaw" ? jawMat : body, edge)) (p.kind === "jaw" ? c.jaws : c.rotary).add(o);
+      const ax = rs.axis;
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([v3({ x: ax.x0 - 10, y: ax.y, z: ax.z }), v3({ x: ax.x1 + 10, y: ax.y, z: ax.z })]),
+        new THREE.LineDashedMaterial({ color: colors.accent, dashSize: 6, gapSize: 3, transparent: true, opacity: 0.8 }),
+      );
+      line.computeLineDistances();
+      c.rotary.add(line);
+    }
+    c.render();
+  }, [rKey, colors]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // --- part model ---
+  const md = scene.model;
+  useEffect(() => {
+    const c = ctx.current;
+    if (!c) return;
+    disposeGroup(c.model);
+    if (md && mesh && layers.model) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+      g.setIndex(new THREE.BufferAttribute(mesh.index, 1));
+      g.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({ color: colors.model, metalness: 0.35, roughness: 0.55, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+      const m = new THREE.Mesh(g, mat);
+      setMatrix(m, md.matrix);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 35), new THREE.LineBasicMaterial({ color: colors.model, transparent: true, opacity: 0.7 }));
+      setMatrix(edges, md.matrix);
+      c.model.add(m, edges);
+    }
+    c.render();
+  }, [md?.matrix, mesh, colors, layers.model]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // --- live turns: jaws by machine A, the model and a wrapped toolpath by work A ---
+  const jawDeg = rs?.machineA ?? 0;
+  const ay = rs?.resolved.axisY ?? 0, az = rs?.resolved.axisZ ?? 0;
+  const modelSpin = md?.spin;
+  const tpWrap = scene.toolpath?.wrap;
+  const workDeg = rs?.workA ?? 0;
+  useEffect(() => {
+    const c = ctx.current;
+    if (!c) return;
+    setMatrix(c.jaws, rs ? aboutAxis(ay, az, jawDeg) : IDENTITY);
+    setMatrix(c.model, modelSpin ? aboutAxis(modelSpin.axisY, modelSpin.axisZ, modelSpin.deg) : IDENTITY);
+    setMatrix(c.toolpath, tpWrap ? aboutAxis(tpWrap.axisY, tpWrap.axisZ, workDeg) : IDENTITY);
+    c.render();
+  }, [rs, ay, az, jawDeg, modelSpin?.axisY, modelSpin?.axisZ, modelSpin?.deg, tpWrap?.axisY, tpWrap?.axisZ, workDeg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- plan moves ---
   useEffect(() => {

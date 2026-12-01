@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { DEFAULT_ROTARY_DIMS, type RotaryDims } from "./bed/rotary.ts";
 
 /**
  * Layout / view state of the workspace shell (not machine state). Persisted bits go through
@@ -11,7 +12,7 @@ export type OtherTab = "journal" | "console" | "files" | "probe" | "camera" | "s
 export type MobileTab = "machine" | "bed" | "copilot" | "more";
 export type ThemeChoice = "light" | "dark" | "system";
 export type BedView = "top" | "front" | "3d";
-export type LayerId = "stock" | "plan" | "toolpath" | "origins" | "probe" | "limits";
+export type LayerId = "stock" | "plan" | "toolpath" | "origins" | "probe" | "limits" | "model";
 
 export const PRESETS: readonly PresetId[] = ["run", "plan", "setup", "inspect"];
 export const PRESET_LABEL: Record<PresetId, string> = { run: "Run", plan: "Plan", setup: "Setup", inspect: "Inspect" };
@@ -81,6 +82,12 @@ export interface UiLayoutState {
   journalQuery: string;
   /** tablet width: Instrument is a peek rail unless opened this session */
   tabletInstrumentOpen: boolean;
+  /** "4th axis" chip: true/false forces the rotary on/off; undefined = automatic (persisted per browser) */
+  rotaryManual: boolean | undefined;
+  /** rotary module sizes and fallback positions (Settings → Machine, persisted per browser) */
+  rotaryDims: RotaryDims;
+  /** Part tab "show on bed": which model file the bed shows for a part (file undefined = none); undefined = automatic */
+  bedModelPick: { partId: string; file: string | undefined } | undefined;
 }
 
 const KEY = "z1.ui.v1";
@@ -91,9 +98,21 @@ interface Persisted {
   layouts: Record<PresetId, Layout>;
   bedView: BedView;
   layers: Record<LayerId, boolean>;
+  rotaryManual: boolean | undefined;
+  rotaryDims: RotaryDims;
 }
 
-const DEFAULT_LAYERS: Record<LayerId, boolean> = { stock: true, plan: true, toolpath: true, origins: true, probe: true, limits: true };
+const DEFAULT_LAYERS: Record<LayerId, boolean> = { stock: true, plan: true, toolpath: true, origins: true, probe: true, limits: true, model: true };
+
+function mergeDims(saved: Partial<RotaryDims> | undefined): RotaryDims {
+  const out = { ...DEFAULT_ROTARY_DIMS };
+  if (!saved || typeof saved !== "object") return out;
+  for (const k of Object.keys(out) as (keyof RotaryDims)[]) {
+    const v = saved[k];
+    if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+  }
+  return out;
+}
 
 function load(): Partial<Persisted> {
   try {
@@ -133,12 +152,24 @@ export const useUi = create<UiLayoutState>(() => ({
   copilotUnread: false,
   journalQuery: "",
   tabletInstrumentOpen: false,
+  rotaryManual: typeof saved.rotaryManual === "boolean" ? saved.rotaryManual : undefined,
+  rotaryDims: mergeDims(saved.rotaryDims),
+  bedModelPick: undefined,
 }));
 
 useUi.subscribe((s, prev) => {
-  if (s.theme === prev.theme && s.preset === prev.preset && s.layouts === prev.layouts && s.bedView === prev.bedView && s.layers === prev.layers) return;
+  if (
+    s.theme === prev.theme &&
+    s.preset === prev.preset &&
+    s.layouts === prev.layouts &&
+    s.bedView === prev.bedView &&
+    s.layers === prev.layers &&
+    s.rotaryManual === prev.rotaryManual &&
+    s.rotaryDims === prev.rotaryDims
+  )
+    return;
   try {
-    const p: Persisted = { theme: s.theme, preset: s.preset, layouts: s.layouts, bedView: s.bedView, layers: s.layers };
+    const p: Persisted = { theme: s.theme, preset: s.preset, layouts: s.layouts, bedView: s.bedView, layers: s.layers, rotaryManual: s.rotaryManual, rotaryDims: s.rotaryDims };
     localStorage.setItem(KEY, JSON.stringify(p));
   } catch {
     /* storage unavailable: layout just isn't remembered */

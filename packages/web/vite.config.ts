@@ -11,4 +11,6 @@ export default defineConfig({
     },
   },
   build: { outDir: "dist", emptyOutDir: true },
+  // module workers: the model worker lazy-loads loaders and the STEP reader (code-split)
+  worker: { format: "es" },
 });

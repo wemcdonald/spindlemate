@@ -237,3 +237,14 @@ select.rn-in { width: auto; max-width: 100%; }
   .rn-panel { padding: 12px; }
   .rn-vec { grid-column: 1 / -1; }
 }
+
+/* 3D models in the Part tab */
+.rn-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.rn-model-card { border: 1px solid var(--line); border-radius: var(--r); padding: 8px; min-width: 0; background: var(--bedbg); }
+.rn-model-head { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 6px; min-width: 0; }
+.rn-model-head .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rn-model-head .check { flex: none; font-size: 12px; }
+.rn-model-view { position: relative; height: 180px; border-radius: 6px; overflow: hidden; touch-action: none; }
+.rn-model-view canvas { display: block; }
+.rn-model-msg { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; padding: 8px; text-align: center; }
+.rn-model-meta { font-size: 11px; margin-top: 4px; }

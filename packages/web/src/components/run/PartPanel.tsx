@@ -1,6 +1,8 @@
-import { useState } from "react";
-import type { PartDetail, PartUpdates } from "@mc/protocol";
-import { useProjectStore } from "../../projectStore.ts";
+import { Component, lazy, Suspense, useState, type ReactNode } from "react";
+import { MODEL_EXT, type PartDetail, type PartUpdates } from "@mc/protocol";
+import { useActiveRun, useProjectStore } from "../../projectStore.ts";
+import { useUi } from "../../ui.ts";
+import { chooseModel, setupForRun } from "../../bed/partContext.ts";
 import { send } from "../../ws.ts";
 import { Markdown } from "../copilot/Markdown.tsx";
 import { fmtTime } from "./runUtil.ts";
@@ -142,6 +144,79 @@ function FactsSection({ part }: { part: PartDetail }) {
   );
 }
 
+const ModelViewer = lazy(() => import("./ModelViewer.tsx"));
+
+class ViewerBoundary extends Component<{ children: ReactNode }, { error: string | undefined }> {
+  override state = { error: undefined as string | undefined };
+  static getDerivedStateFromError(e: unknown) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  override render() {
+    return this.state.error ? <div className="rn-faint bad">Viewer failed: {this.state.error}</div> : this.props.children;
+  }
+}
+
+/** Viewers start open for the first few files; the rest open on click (each is a WebGL context). */
+const OPEN_VIEWERS = 3;
+
+function ModelsSection({ part }: { part: PartDetail }) {
+  const models = part.files.filter((f) => MODEL_EXT.test(f.path));
+  const pick = useUi((s) => s.bedModelPick);
+  const run = useActiveRun();
+  const processes = useProjectStore((s) => s.processes);
+  const setup = run && run.partId === part.id ? setupForRun(run, processes[run.processId]) : undefined;
+  const onBed = chooseModel(part.id, part.manifest, setup, pick)?.placement.file;
+  const auto = !pick || pick.partId !== part.id;
+  const [opened, setOpened] = useState<Set<string>>(() => new Set(models.slice(0, OPEN_VIEWERS).map((f) => f.path)));
+  if (models.length === 0) return null;
+  return (
+    <Section
+      title={`3D models · ${models.length}`}
+      aside={
+        !auto && (
+          <button className="link" onClick={() => useUi.setState({ bedModelPick: undefined })} title="Show the setup's (or the part's default) model on the bed again">
+            bed: automatic
+          </button>
+        )
+      }
+    >
+      <div className="rn-models">
+        {models.map((f) => {
+          const shown = onBed === f.path;
+          return (
+            <div key={f.path} className="rn-model-card">
+              <div className="rn-model-head">
+                <span className="mono">{f.path}</span>
+                <span className="rn-sp" />
+                <label className="check" title={shown ? "Shown on the bed" : "Show this model on the bed"}>
+                  <input
+                    type="checkbox"
+                    checked={shown}
+                    onChange={() => useUi.setState({ bedModelPick: { partId: part.id, file: shown ? undefined : f.path } })}
+                  />
+                  show on bed
+                </label>
+              </div>
+              {opened.has(f.path) ? (
+                <ViewerBoundary>
+                  <Suspense fallback={<div className="rn-model-view rn-faint">Loading viewer…</div>}>
+                    <ModelViewer partId={part.id} file={f.path} version={part.head} />
+                  </Suspense>
+                </ViewerBoundary>
+              ) : (
+                <button onClick={() => setOpened(new Set([...opened, f.path]))}>View {sizeStr(f.size)}</button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="rn-faint small">
+        Placement comes from <span className="mono">model:</span> in part.yaml or a setup in process.yaml{auto ? "" : "; the bed is showing your pick"}.
+      </div>
+    </Section>
+  );
+}
+
 export function PartPanel() {
   const part = useProjectStore((s) => s.part);
   const openPartId = useProjectStore((s) => s.openPartId);
@@ -168,6 +243,8 @@ export function PartPanel() {
       <Section title="Decisions">
         {part.decisionsMarkdown ? <Markdown text={part.decisionsMarkdown} /> : <div className="rn-faint">No decisions logged.</div>}
       </Section>
+
+      <ModelsSection part={part} />
 
       <FactsSection part={part} />
 

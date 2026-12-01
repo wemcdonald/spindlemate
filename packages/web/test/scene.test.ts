@@ -49,6 +49,8 @@ const base: BedInput = {
   probeHits: [],
   plans: [],
   toolpath: undefined,
+  rotary: undefined,
+  model: undefined,
 };
 
 describe("bed scene", () => {
@@ -103,7 +105,7 @@ describe("bed scene", () => {
   });
 
   it("places a work-coordinate toolpath at the active origin and counts out-of-travel segments", () => {
-    const tp = { positions: new Float32Array([0, 0, 0, 10, 0, 0, 10, 0, 0, 200, 0, 0]), kinds: new Uint8Array([1, 1]), lines: new Uint32Array([1, 2]) };
+    const tp = { positions: new Float32Array([0, 0, 0, 10, 0, 0, 10, 0, 0, 200, 0, 0]), kinds: new Uint8Array([1, 1]), lines: new Uint32Array([1, 2]), angles: undefined };
     const placed = placeToolpath(tp, { x: -160, y: -123, z: -33 }, DEFAULT_SAFETY_CONFIG.travel);
     expect(Array.from(placed.positions.slice(0, 3))).toEqual([-160, -123, -33]);
     expect(placed.outSegments).toBe(1);

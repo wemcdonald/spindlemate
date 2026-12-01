@@ -8,6 +8,7 @@ import type {
   PartUpdates,
   ProbeState,
   Process,
+  RotaryState,
   Run,
   ServerMessage,
   ToolState,
@@ -34,6 +35,8 @@ export interface ProjectState {
   aiLock: AiLock | undefined;
   tool: ToolState | undefined;
   probe: ProbeState | undefined;
+  /** What the firmware says about the rotary (FuncSetting, coordinate.* config). */
+  rotary: RotaryState | undefined;
   offsetChanges: OffsetChange[];
   /** Selected piece in the run board / traveler. */
   selected: PieceSelection | undefined;
@@ -53,6 +56,7 @@ export const useProjectStore = create<ProjectState>((set) => ({
   aiLock: undefined,
   tool: undefined,
   probe: undefined,
+  rotary: undefined,
   offsetChanges: [],
   selected: undefined,
   selectRun: (runId) => set({ selectedRunId: runId, selected: undefined }),
@@ -120,6 +124,9 @@ export function handleProjectMessage(m: ServerMessage): boolean {
       return true;
     case "toolState":
       set({ tool: m.tool, probe: m.probe });
+      return true;
+    case "rotary":
+      set({ rotary: m.rotary });
       return true;
     case "offsetChange":
       set((s) => ({ offsetChanges: [m.change, ...s.offsetChanges.filter((c) => c.id !== m.change.id)].slice(0, 100) }));

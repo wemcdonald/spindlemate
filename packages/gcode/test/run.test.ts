@@ -72,6 +72,17 @@ describe("run", () => {
     expect(p.positions[last + 1]).toBeCloseTo(1);
   });
 
+  it("toPolyline: work A per segment endpoint for rotary files, undefined for 3-axis files", () => {
+    expect(toPolyline(run("G0 X1 Y1\nG1 X2 F100\n").moves).angles).toBeUndefined();
+    const r = run("G0 X5 Z20\nG1 Z10 F300\nG1 X-30 A360 F800\nG0 A0\n", { mpos: { x: -60, y: -100, z: -50 }, wcsOffsets: { G54: { x: -60, y: -100, z: -56 } } });
+    const p = toPolyline(r.moves);
+    expect(p.angles).toBeDefined();
+    expect(p.angles!.length).toBe(p.kinds.length * 2);
+    const i = r.moves.findIndex((m) => m.to.a === 360);
+    expect([p.angles![i * 2], p.angles![i * 2 + 1]]).toEqual([0, 360]);
+    expect([...p.positions.slice(i * 6, i * 6 + 6)]).toEqual([5, 0, 10, -30, 0, 10]);
+  });
+
   it("perf: ~3 MB / 200k-line file in < 2 s", () => {
     const lines: string[] = ["G21 G90 G54", "M3 S12000", "G0 Z5", "G1 Z-1 F800"];
     let i = 0;

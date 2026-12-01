@@ -3,7 +3,9 @@ import type { Plan, Vec3 } from "@mc/protocol";
 import { MOVE_KIND_INDEX } from "@mc/gcode";
 import { useStore } from "../../store.ts";
 import { sameStep, selectStep, setHover, useUi, type LayerId, type StepRef } from "../../ui.ts";
-import { playedSplit, stockBox, type BedScene, type PlacedToolpath, type PlanMove } from "../../bed/scene.ts";
+import { playedSplit, stockBox, type BedScene, type ModelScene, type PlacedToolpath, type PlanMove } from "../../bed/scene.ts";
+import { jawFacesViewer, primExtent, rotatePositions, type RotaryPrim, type RotaryScene } from "../../bed/rotary.ts";
+import { aboutAxis, mul, silhouette, type MeshData } from "../../bed/model.ts";
 
 export type FlatView = "top" | "front";
 
@@ -178,6 +180,71 @@ function PlanLayer({ moves, view, hover, labels }: { moves: PlanMove[]; view: Fl
 }
 
 // ---------------------------------------------------------------------------
+// rotary module and part model
+// ---------------------------------------------------------------------------
+
+/** A primitive as an SVG polygon in the view (u = x, v = -y or -z). */
+function primPoints(p: RotaryPrim, view: FlatView, ay: number, az: number): string {
+  const ax = view === "top" ? "y" : "z";
+  if (p.kind === "cyl") {
+    const c = view === "top" ? ay : az;
+    const pts: [number, number][] = [[p.x0, c - p.r0], [p.x1, c - p.r1], [p.x1, c + p.r1], [p.x0, c + p.r0]];
+    return pts.map(([u, v]) => `${f(u)},${f(-v)}`).join(" ");
+  }
+  const e = primExtent(p, ax, ay, az);
+  return [[e.x0, e.v0], [e.x1, e.v0], [e.x1, e.v1], [e.x0, e.v1]].map(([u, v]) => `${f(u!)},${f(-v!)}`).join(" ");
+}
+
+const RotaryLayer = memo(function RotaryLayer({ r, view }: { r: RotaryScene; view: FlatView }) {
+  const { axisY: ay, axisZ: az } = r.resolved;
+  const ax = view === "top" ? "y" : "z";
+  const body = r.prims.filter((p) => p.kind !== "jaw");
+  const jaws = r.prims.filter((p): p is Extract<RotaryPrim, { kind: "jaw" }> => p.kind === "jaw");
+  const far = jaws.filter((j) => !jawFacesViewer(j, ax));
+  const near = jaws.filter((j) => jawFacesViewer(j, ax));
+  const v = -(view === "top" ? ay : az);
+  const head = r.prims.find((p) => p.role === "head");
+  const label = head && head.kind === "box" ? { u: head.min.x + 2, v: -(view === "top" ? head.max.y : head.max.z) - 1.5 } : undefined;
+  return (
+    <g className="rotary" aria-label="Rotary module (schematic)">
+      {body.map((p, i) => (
+        <polygon key={i} className={`rot-${p.role}`} points={primPoints(p, view, ay, az)} />
+      ))}
+      {far.map((p, i) => (
+        <polygon key={`f${i}`} className="rot-jaw far" points={primPoints(p, view, ay, az)} />
+      ))}
+      {near.map((p, i) => (
+        <polygon key={`n${i}`} className="rot-jaw" points={primPoints(p, view, ay, az)} />
+      ))}
+      <line className="rot-axis" x1={f(r.axis.x0 - 10)} y1={f(v)} x2={f(r.axis.x1 + 10)} y2={f(v)} />
+      {label && (
+        <text className="rot-label" x={f(label.u)} y={f(label.v)}>
+          4th axis
+        </text>
+      )}
+    </g>
+  );
+});
+
+function ModelOutline({ model, mesh, view }: { model: ModelScene; mesh: MeshData; view: FlatView }) {
+  // half-degree steps: a turning part redraws its outline a few hundred times a revolution, not every report
+  const spin = model.spin;
+  const deg = spin ? Math.round(spin.deg * 2) / 2 : 0;
+  const pts = useMemo(() => {
+    const m = spin ? mul(aboutAxis(spin.axisY, spin.axisZ, deg), model.matrix) : model.matrix;
+    return silhouette(mesh, m, view)
+      .map(([u, v]) => `${f(u)},${f(-v)}`)
+      .join(" ");
+  }, [mesh, model.matrix, spin?.axisY, spin?.axisZ, deg, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <g className="model-sil">
+      <polygon points={pts} />
+      <title>{`${model.file} (${model.why})`}</title>
+    </g>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // view
 // ---------------------------------------------------------------------------
 
@@ -192,7 +259,7 @@ function Grid({ fr }: { fr: Frame }) {
   return <g className="grid">{lines}</g>;
 }
 
-export function Bed2D({ scene, view, layers, playedLine }: { scene: BedScene; view: FlatView; layers: Record<LayerId, boolean>; playedLine: number | undefined }) {
+export function Bed2D({ scene, view, layers, playedLine, mesh }: { scene: BedScene; view: FlatView; layers: Record<LayerId, boolean>; playedLine: number | undefined; mesh: MeshData | undefined }) {
   const hover = useUi((s) => s.hover);
   const fr = frameOf(scene, view);
   const pr = proj(view);
@@ -217,7 +284,13 @@ export function Bed2D({ scene, view, layers, playedLine }: { scene: BedScene; vi
     return () => ro.disconnect();
   }, [vbW, vbH]);
   const fontStyle = { "--fs": `${(11 / ppu).toFixed(3)}px` } as CSSProperties;
-  const tp = scene.toolpath;
+  // a rotary toolpath is stored in the part's frame: turn it with the part (1° steps)
+  const placed = scene.toolpath;
+  const wrapDeg = placed?.wrap ? Math.round(scene.rotary?.workA ?? 0) : 0;
+  const tp = useMemo(
+    () => (placed?.wrap && wrapDeg !== 0 ? { ...placed, positions: rotatePositions(placed.positions, placed.wrap.axisY, placed.wrap.axisZ, wrapDeg) } : placed),
+    [placed, wrapDeg],
+  );
   // quantize the played split so a running job re-renders the path ~200 times, not every report
   const split = useMemo(() => {
     if (!tp || playedLine === undefined) return 0;
@@ -244,6 +317,8 @@ export function Bed2D({ scene, view, layers, playedLine }: { scene: BedScene; vi
         </g>
       )}
 
+      {scene.rotary && <RotaryLayer r={scene.rotary} view={view} />}
+
       {layers.stock && scene.stock && (() => {
         const b = stockBox(scene.stock.model);
         const [u0, v0] = pr(b.min);
@@ -256,6 +331,8 @@ export function Bed2D({ scene, view, layers, playedLine }: { scene: BedScene; vi
           </g>
         );
       })()}
+
+      {layers.model && scene.model && mesh && <ModelOutline model={scene.model} mesh={mesh} view={view} />}
 
       {layers.toolpath && tp && <Toolpath tp={tp} view={view} split={split} limits={layers.limits} />}
 

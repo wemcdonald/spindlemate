@@ -172,6 +172,12 @@ export interface Polyline {
   kinds: Uint8Array;
   /** Per segment: source line number. */
   lines: Uint32Array;
+  /**
+   * Work A (degrees) at each segment's two endpoints [a0, a1, ...], when any move has A ≠ 0 (a
+   * rotary file). undefined for 3-axis files. Positions are the linear axes only; a viewer that
+   * knows the rotary axis wraps them around it.
+   */
+  angles: Float32Array | undefined;
 }
 
 /** Flattens moves (arcs expanded) into typed arrays for a 3D preview. Work coordinates of each move's offset. */
@@ -181,7 +187,14 @@ export function toPolyline(moves: readonly Move[]): Polyline {
   const positions = new Float32Array(n * 6);
   const kinds = new Uint8Array(n);
   const lines = new Uint32Array(n);
+  const hasA = moves.some((m) => Math.abs(m.from.a - m.offset.a) > 1e-9 || Math.abs(m.to.a - m.offset.a) > 1e-9);
+  const angles = hasA ? new Float32Array(n * 2) : undefined;
   let s = 0;
+  const putA = (o: Vec4, a0: number, a1: number): void => {
+    if (!angles) return;
+    angles[s * 2] = a0 - o.a;
+    angles[s * 2 + 1] = a1 - o.a;
+  };
   const put = (o: Vec4, ax: number, ay: number, az: number, bx: number, by: number, bz: number, k: number, line: number): void => {
     const b = s * 6;
     positions[b] = ax - o.x;
@@ -198,15 +211,17 @@ export function toPolyline(moves: readonly Move[]): Polyline {
     const k = MOVE_KIND_INDEX[m.kind];
     const o = m.offset;
     if (m.path) {
-      let px = m.from.x, py = m.from.y, pz = m.from.z;
+      let px = m.from.x, py = m.from.y, pz = m.from.z, pa = m.from.a;
       const p = m.path;
       for (let i = 0; i < p.length; i += 4) {
+        putA(o, pa, p[i + 3]!);
         put(o, px, py, pz, p[i]!, p[i + 1]!, p[i + 2]!, k, m.line);
-        px = p[i]!; py = p[i + 1]!; pz = p[i + 2]!;
+        px = p[i]!; py = p[i + 1]!; pz = p[i + 2]!; pa = p[i + 3]!;
       }
     } else {
+      putA(o, m.from.a, m.to.a);
       put(o, m.from.x, m.from.y, m.from.z, m.to.x, m.to.y, m.to.z, k, m.line);
     }
   }
-  return { positions, kinds, lines };
+  return { positions, kinds, lines, angles };
 }

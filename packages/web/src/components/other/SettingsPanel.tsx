@@ -5,6 +5,9 @@ import { addToast, useStore } from "../../store.ts";
 import { setPassword, logout } from "../../session.ts";
 import { send } from "../../ws.ts";
 import { NotifyButton } from "../Toasts.tsx";
+import { useProjectStore } from "../../projectStore.ts";
+import { useUi } from "../../ui.ts";
+import { DEFAULT_ROTARY_DIMS, type RotaryDims } from "../../bed/rotary.ts";
 
 type WritableKey = "safety" | "approvalMode" | "ai" | "camera";
 
@@ -408,10 +411,86 @@ function SettingsBody() {
   );
 }
 
+const DIM_FIELDS: { k: keyof RotaryDims; label: string; hint?: string }[] = [
+  { k: "axisY", label: "Axis Y (machine mm)", hint: "used when the setup, its WCS and the machine config don't say" },
+  { k: "axisZ", label: "Axis Z (machine mm)", hint: "used when the setup and its WCS don't say (the config can't)" },
+  { k: "headX", label: "Chuck back face X (machine mm)", hint: "used when the machine config can't be read" },
+  { k: "axisHeight", label: "Axis above base bottom" },
+  { k: "baseLength", label: "Base length (X)" },
+  { k: "baseWidth", label: "Base width (Y)" },
+  { k: "headLength", label: "Headstock length (X)" },
+  { k: "chuckDiameter", label: "Chuck Ø" },
+  { k: "chuckLength", label: "Chuck length" },
+  { k: "tailLength", label: "Tailstock length" },
+];
+
+const fmt = (n: number | undefined) => (n === undefined ? "—" : String(Math.round(n * 1000) / 1000));
+
+/** Rotary (4th axis): what the machine reports, and the drawing's sizes (this browser). */
+function RotarySection() {
+  const fw = useProjectStore((s) => s.rotary);
+  const dims = useUi((s) => s.rotaryDims);
+  const manual = useUi((s) => s.rotaryManual);
+  const [d, setD] = useState<Record<keyof RotaryDims, string>>(() => Object.fromEntries(DIM_FIELDS.map((f) => [f.k, String(dims[f.k])])) as Record<keyof RotaryDims, string>);
+  const parsed = DIM_FIELDS.map((f) => [f.k, Number(d[f.k])] as const);
+  const ok = parsed.every(([k, v]) => d[k].trim() !== "" && Number.isFinite(v));
+  const apply = () => useUi.setState({ rotaryDims: { ...dims, ...Object.fromEntries(parsed) } });
+  const reset = () => {
+    useUi.setState({ rotaryDims: { ...DEFAULT_ROTARY_DIMS } });
+    setD(Object.fromEntries(DIM_FIELDS.map((f) => [f.k, String(DEFAULT_ROTARY_DIMS[f.k])])) as Record<keyof RotaryDims, string>);
+  };
+  return (
+    <fieldset className="settings-section">
+      <legend>Rotary (4th axis)</legend>
+      <div className="small dim">
+        The firmware can't report whether the module is mounted. The bed shows it when the current setup uses the rotary, the toolpath has A moves, or you turn on the
+        "4th axis" chip ({manual === undefined ? "automatic now" : manual ? "forced on in this browser" : "forced off in this browser"}).
+      </div>
+      <table className="kv" style={{ marginTop: 8 }}>
+        <tbody>
+          <tr>
+            <th>A homing (FuncSetting bit 0)</th>
+            <td className="mono">{fw?.capable === undefined ? "unknown" : fw.capable ? `yes (${fw.funcSetting})` : `no (${fw.funcSetting})`}</td>
+          </tr>
+          <tr>
+            <th>Axis Y · chuck X (config)</th>
+            <td className="mono">
+              {fmt(fw?.axisY)} · {fmt(fw?.headX)}
+            </td>
+          </tr>
+          <tr>
+            <th>Probe surface above axis</th>
+            <td className="mono">{fmt(fw?.probeAboveAxis)}</td>
+          </tr>
+          <tr>
+            <th>Config read</th>
+            <td className="mono">{fw?.readAt ? new Date(fw.readAt).toLocaleTimeString() : "not yet"}{fw?.error ? ` · ${fw.error}` : ""}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="dim small" style={{ marginTop: 8 }}>
+        Drawing sizes and fallback positions (mm, approximate; saved in this browser). The module is drawn schematically, not to Makera's dimensions.
+      </div>
+      <div className="grid2">
+        {DIM_FIELDS.map((f) => (
+          <Field key={f.k} label={f.label} {...(f.hint ? { hint: f.hint } : {})}>
+            <NumInput value={d[f.k]} onChange={(v) => setD({ ...d, [f.k]: v })} />
+          </Field>
+        ))}
+      </div>
+      <div className="btnrow" style={{ marginTop: 8 }}>
+        <button disabled={!ok} onClick={apply}>Apply</button>
+        <button onClick={reset}>Defaults</button>
+      </div>
+    </fieldset>
+  );
+}
+
 export function SettingsPanel() {
   return (
     <div className="tab-pad settings">
       <MachineSection />
+      <RotarySection />
       <SettingsBody />
     </div>
   );

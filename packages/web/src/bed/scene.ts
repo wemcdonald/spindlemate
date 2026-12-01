@@ -7,9 +7,13 @@
  * setup when one exists, else inferred from probe contacts), the moves of pending/active plans
  * (each step's G-code run through @mc/gcode from the live position), probe hits, the loaded file's
  * toolpath (work coords, placed at the active origin) and anything outside the travel envelope.
+ * Plus, when they apply: the rotary module (bed/rotary.ts; a rotary file's toolpath is wrapped
+ * around its axis) and the part's 3D model placement (bed/model.ts).
  */
 import { Interpreter, type InitialState, type Move, type WcsName as GWcsName } from "@mc/gcode";
 import type { CapturedValue, Plan, StockModel, Verdict, Vec3, WcsName, WcsOffset } from "@mc/protocol";
+import { wrapSegments, type RotaryScene } from "./rotary.ts";
+import type { Mat4 } from "./model.ts";
 
 export interface Envelope {
   min: Vec3;
@@ -21,6 +25,8 @@ export interface Polyline3 {
   positions: Float32Array;
   kinds: Uint8Array;
   lines: Uint32Array;
+  /** work A at each segment endpoint (rotary files), see @mc/gcode Polyline */
+  angles: Float32Array | undefined;
 }
 
 export type MoveClass = "rapid" | "feed" | "probe";
@@ -75,6 +81,25 @@ export interface PlacedToolpath {
   /** indices of segments outside the envelope (capped) */
   outIndex: Uint32Array;
   bounds: Envelope | undefined;
+  /**
+   * A rotary file wrapped around the axis: positions are in the part's frame at work A = 0 (views
+   * turn them by the live work A). The envelope check above uses the unwrapped tool positions.
+   */
+  wrap: { axisY: number; axisZ: number } | undefined;
+}
+
+/** The part's 3D model on the bed (the mesh itself loads asynchronously, see model/load.ts). */
+export interface ModelScene {
+  partId: string;
+  file: string;
+  /** part HEAD, so a new commit re-fetches */
+  version: string | undefined;
+  /** model → machine at work A = 0 */
+  matrix: Mat4;
+  /** turn by `deg` about the rotary axis (rotary setups) */
+  spin: { axisY: number; axisZ: number; deg: number } | undefined;
+  /** why this model (setup / part default / picked in the Part tab) */
+  why: string;
 }
 
 export type ZTone = "path" | "tool" | "warn" | "stock" | "faint" | "bad";
@@ -102,6 +127,8 @@ export interface BedScene {
   toolpath: PlacedToolpath | undefined;
   violations: { plan: number; toolpath: number };
   zMarks: ZMark[];
+  rotary: RotaryScene | undefined;
+  model: ModelScene | undefined;
 }
 
 export interface BedInput {
@@ -118,6 +145,9 @@ export interface BedInput {
   probeHits: readonly { x: number; y: number; z: number; at: number }[];
   plans: readonly Plan[];
   toolpath: Polyline3 | undefined;
+  /** the rotary module when 4th-axis mode is on */
+  rotary: RotaryScene | undefined;
+  model: ModelScene | undefined;
 }
 
 const EPS = 1e-3;
@@ -338,7 +368,7 @@ export function stockBox(s: StockModel): Envelope {
 
 const MAX_OUT_INDEX = 5000;
 
-export function placeToolpath(tp: Polyline3, offset: Vec3 | undefined, travel: Envelope): PlacedToolpath {
+export function placeToolpath(tp: Polyline3, offset: Vec3 | undefined, travel: Envelope, wrapAxis?: { axisY: number; axisZ: number }): PlacedToolpath {
   const o = offset ?? { x: 0, y: 0, z: 0 };
   const src = tp.positions;
   const positions = new Float32Array(src.length);
@@ -365,7 +395,28 @@ export function placeToolpath(tp: Polyline3, offset: Vec3 | undefined, travel: E
     }
   }
   const bounds = Number.isFinite(minX) ? { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } } : undefined;
-  return { positions, kinds: tp.kinds, lines: tp.lines, offset: o, unplaced: offset === undefined, outSegments, outIndex: Uint32Array.from(outIdx), bounds };
+  const placed: PlacedToolpath = { positions, kinds: tp.kinds, lines: tp.lines, offset: o, unplaced: offset === undefined, outSegments, outIndex: Uint32Array.from(outIdx), bounds, wrap: undefined };
+  return tp.angles && wrapAxis ? wrapPlaced(placed, tp.angles, wrapAxis) : placed;
+}
+
+/** Wrap a placed rotary toolpath around the axis (segments split by angle); out-of-travel stays from the real tool positions. */
+function wrapPlaced(tp: PlacedToolpath, angles: Float32Array, axis: { axisY: number; axisZ: number }): PlacedToolpath {
+  const w = wrapSegments(tp.positions, tp.kinds, tp.lines, angles, axis.axisY, axis.axisZ);
+  const out = new Set(tp.outIndex);
+  const outIdx: number[] = [];
+  for (let s = 0; s < w.source.length && outIdx.length < MAX_OUT_INDEX; s++) if (out.has(w.source[s]!)) outIdx.push(s);
+  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  const p = w.positions;
+  for (let i = 0; i < p.length; i += 3) {
+    minX = Math.min(minX, p[i]!);
+    maxX = Math.max(maxX, p[i]!);
+    minY = Math.min(minY, p[i + 1]!);
+    maxY = Math.max(maxY, p[i + 1]!);
+    minZ = Math.min(minZ, p[i + 2]!);
+    maxZ = Math.max(maxZ, p[i + 2]!);
+  }
+  const bounds = Number.isFinite(minX) ? { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } } : tp.bounds;
+  return { ...tp, positions: p, kinds: w.kinds, lines: w.lines, outIndex: Uint32Array.from(outIdx), bounds, wrap: axis };
 }
 
 /** Index of the first segment whose source line is beyond `playedLine` (segments are in file order). */
@@ -407,8 +458,9 @@ export function buildScene(input: BedInput): BedScene {
   const planMoves = buildPlanMoves(input);
   const probes = buildProbes(input);
   const stock = inferStock(input, probes);
-  const toolpath = input.toolpath ? placeToolpath(input.toolpath, activeOffset(input), input.travel) : undefined;
-  const base = { travel: input.travel, clearanceZ: input.clearanceZ, tool, origins, stock, planMoves, probes, toolpath };
+  const wrap = input.rotary ? { axisY: input.rotary.resolved.axisY, axisZ: input.rotary.resolved.axisZ } : undefined;
+  const toolpath = input.toolpath ? placeToolpath(input.toolpath, activeOffset(input), input.travel, wrap) : undefined;
+  const base = { travel: input.travel, clearanceZ: input.clearanceZ, tool, origins, stock, planMoves, probes, toolpath, rotary: input.rotary, model: input.model };
   return {
     ...base,
     violations: { plan: planMoves.filter((m) => m.out).length, toolpath: toolpath?.outSegments ?? 0 },

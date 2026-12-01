@@ -53,6 +53,9 @@
   --path: #38bdf8;
   --feedpath: #3ecf8e;
   --stock: #9aa3ae;
+  --rotary: #59626f;
+  --rotary-2: #8f99a8;
+  --model: #d4a95e;
   --tool: #ece9e2;
   --shadow: 0 12px 40px -20px #000;
   --focus: #ffb070;
@@ -96,6 +99,9 @@
   --path: #0b7fb5;
   --feedpath: #1f8f5a;
   --stock: #7d776c;
+  --rotary: #aaa397;
+  --rotary-2: #6c665b;
+  --model: #9c6a1f;
   --tool: #1c1b18;
   --shadow: 0 12px 30px -22px #3b2f1f80;
   --focus: #b3470c;
