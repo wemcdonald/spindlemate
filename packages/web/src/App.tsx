@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { LoginScreen } from "./components/Login.tsx";
 import { PasswordBanner } from "./components/PasswordBanner.tsx";
 import { AttentionArea } from "./components/shell/Attention.tsx";
+import { ConceptHost } from "./components/shell/Overlays.tsx";
 import { Palette } from "./components/shell/Palette.tsx";
 import { PhoneMain } from "./components/shell/Phone.tsx";
 import { TopBar } from "./components/shell/TopBar.tsx";
@@ -56,6 +57,7 @@ export function App() {
       <PasswordBanner />
       <AttentionArea phone={phone} />
       {phone ? <PhoneMain /> : <Workspace mode={mode} />}
+      <ConceptHost />
       <Toasts />
       <Palette />
     </div>

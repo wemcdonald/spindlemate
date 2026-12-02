@@ -1,0 +1,388 @@
+/* Job strip above the bed (plain file / open Part), the Part drawer under it, the phone job card. */
+
+.centre {
+  --strip-h: 46px;
+  --strip-part-h: 52px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  background: var(--s1);
+  container-type: inline-size;
+  container-name: centre;
+}
+.centre > .pane {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- strip ---------- */
+.job-strip {
+  flex: none;
+  height: var(--strip-h);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 14px;
+  background: var(--s1);
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  position: relative;
+  white-space: nowrap;
+}
+.job-strip > * {
+  flex: none;
+}
+.job-strip > .sp {
+  flex: 1;
+  min-width: 4px;
+}
+.job-file-ico {
+  color: var(--dim);
+}
+.job-name {
+  flex: 0 1 auto !important;
+  min-width: 60px;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job-strip .chip {
+  font-size: 12px;
+  padding: 3px 9px;
+  background: var(--s2);
+  color: var(--dim);
+}
+.job-strip .chip.ok {
+  color: var(--ok);
+  border-color: transparent;
+  background: var(--ok-soft);
+}
+.job-strip .chip.warn {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+.job-strip .chip.bad {
+  color: var(--bad);
+  border-color: var(--bad-line);
+  background: var(--bad-soft);
+}
+.job-strip .chip.run {
+  color: var(--run);
+  border-color: transparent;
+  background: var(--run-soft);
+}
+.job-strip .chip.travel.bad::before,
+.job-strip .chip.travel.warn::before {
+  content: "!";
+  font-weight: 700;
+}
+.job-strip button.primary {
+  padding: 7px 14px;
+}
+.job-strip .run-anyway {
+  flex-wrap: nowrap;
+}
+.job-pct {
+  font-size: 13px;
+}
+.job-bar {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--run);
+  transition: width 0.4s;
+}
+.job-strip button .ico {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+  margin-right: 2px;
+}
+
+/* nothing loaded */
+.job-strip.empty .job-none {
+  font-weight: 600;
+  font-size: 13px;
+}
+.job-strip.empty .dim .link {
+  color: var(--accent);
+  font-size: inherit;
+}
+.job-strip.empty .dim .link:hover {
+  text-decoration: underline;
+}
+.part-menu-btn.ghost {
+  color: var(--dim);
+  border-color: var(--line);
+  background: transparent;
+}
+.part-menu-btn.ghost:hover:not(:disabled) {
+  color: var(--text);
+}
+.part-menu-btn .caret {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--faint);
+}
+
+/* ---------- Part mode (M2) ---------- */
+.job-strip.part {
+  height: var(--strip-part-h);
+  gap: 12px;
+  padding-left: 6px;
+}
+.job-expand,
+.job-close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--dim);
+}
+.job-expand:hover,
+.job-close:hover {
+  color: var(--text);
+  background: var(--s2);
+}
+.job-expand .ico {
+  transition: transform 0.15s;
+}
+.job-expand[aria-expanded="true"] .ico {
+  transform: rotate(180deg);
+}
+.job-close .ico {
+  width: 14px;
+  height: 14px;
+}
+.job-pname {
+  flex: 0 0 auto !important;
+  max-width: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+}
+.job-pname b {
+  font-size: 13.5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job-pname span {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.job-pname:hover b {
+  color: var(--accent);
+}
+.job-piece {
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.job-piece small {
+  font-size: 12px;
+  color: var(--faint);
+  font-weight: 500;
+}
+.job-setups {
+  flex: 0 1 auto !important;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow: hidden;
+}
+.setpill {
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--dim);
+  background: var(--s2);
+}
+.setpill.done {
+  flex-shrink: 4;
+  background: var(--ok-soft);
+  border-color: transparent;
+  color: var(--ok);
+}
+.setpill.current {
+  flex-shrink: 1;
+  max-width: 220px;
+  border-color: var(--run);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--run) inset;
+  background: var(--run-soft);
+}
+.job-next {
+  flex: 0 1 auto !important;
+  min-width: 140px;
+  max-width: 260px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.2;
+}
+.job-next small {
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--warn);
+  font-weight: 600;
+}
+.job-next b {
+  font-size: 13px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job-next.now small {
+  color: var(--accent);
+}
+
+/* narrow bed column: drop the less important bits first */
+@container centre (max-width: 600px) {
+  .job-strip .chip.wcs-chip,
+  .setpill.done {
+    display: none;
+  }
+}
+@container centre (max-width: 480px) {
+  .job-strip .chip:not(.travel):not(.run):not(.warn),
+  .job-file-ico,
+  .job-piece small {
+    display: none;
+  }
+  .job-next {
+    max-width: 150px;
+  }
+}
+
+/* ---------- drawer (M2 expanded) ---------- */
+.part-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--strip-part-h);
+  z-index: 12;
+  max-height: 60%;
+  display: flex;
+  flex-direction: column;
+  background: var(--s1);
+  border-bottom: 1px solid var(--line2);
+  box-shadow: 0 30px 50px -30px #000c;
+}
+.drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* the drawer's own close: a handle along its bottom edge (the strip's × closes the Part itself) */
+.drawer-close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--s1);
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.drawer-close:hover {
+  color: var(--text);
+  background: var(--s2);
+}
+.drawer-close .ico {
+  width: 14px;
+  height: 14px;
+  transform: rotate(180deg);
+}
+
+/* ---------- phone card ---------- */
+.job-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 1px;
+  margin: 8px 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: var(--s2);
+  text-align: left;
+  overflow: hidden;
+  flex: none;
+  width: auto;
+}
+button.job-card {
+  display: grid;
+  width: calc(100% - 20px);
+  font: inherit;
+}
+.job-card .jc-main,
+.job-card .jc-sub {
+  grid-column: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-card .jc-main b {
+  font-size: 13px;
+}
+.job-card .jc-sub {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.job-card .jc-sub.now {
+  color: var(--accent);
+  font-weight: 600;
+}
+.jc-travel.ok {
+  color: var(--ok);
+}
+.jc-travel.warn {
+  color: var(--warn);
+}
+.jc-travel.bad {
+  color: var(--bad);
+}
+.job-card .jc-run {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.job-card.part::after,
+.job-card.empty::after {
+  content: "›";
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  color: var(--faint);
+  font-size: 18px;
+}
+.job-card.empty .jc-main b {
+  color: var(--dim);
+}

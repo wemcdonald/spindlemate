@@ -5,6 +5,7 @@ import { useUi } from "../../ui.ts";
 import { send } from "../../ws.ts";
 import { useRunBlock } from "../../gate.ts";
 import { fmtSize, hm, RO_TIP } from "../../util.ts";
+import { RunFileButton } from "../job/RunFile.tsx";
 
 const ROOT = "/sd/gcodes";
 const ACCEPT = ".nc,.gcode,.ngc,.tap,.cnc,.txt";
@@ -93,8 +94,7 @@ export function showOnBed(id: string): void {
 }
 
 function LibraryTab() {
-  const { library, readOnly, previewId } = useStore();
-  const block = useRunBlock();
+  const { library, previewId } = useStore();
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -114,10 +114,12 @@ function LibraryTab() {
     }
   };
 
+  // first run: the drop zone itself explains what the library is for
+  const empty = library.length === 0 && uploads.length === 0;
   return (
     <>
       <div
-        className={`dropzone ${drag ? "over" : ""}`}
+        className={`dropzone ${drag ? "over" : ""} ${empty ? "teach" : ""}`}
         onDragOver={(e) => {
           e.preventDefault();
           setDrag(true);
@@ -129,8 +131,20 @@ function LibraryTab() {
           void upload(e.dataTransfer.files);
         }}
       >
-        <span className="dim">Drop G-code here or</span>
-        <button title="Pick G-code files to add to the library" onClick={() => input.current?.click()}>Choose files</button>
+        {empty ? (
+          <>
+            <b>No files yet</b>
+            <p>Drag G-code files here, or choose them. They stay on this controller: show one on the bed to check its toolpath, then Run it.</p>
+            <button className="primary small" title="Pick G-code files to add to the library" onClick={() => input.current?.click()}>
+              Choose files
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="dim">Drop G-code here or</span>
+            <button title="Pick G-code files to add to the library" onClick={() => input.current?.click()}>Choose files</button>
+          </>
+        )}
         <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => {
           if (e.target.files) void upload(e.target.files);
           e.target.value = "";
@@ -144,7 +158,6 @@ function LibraryTab() {
         </div>
       ))}
       <div className="filelist">
-        {library.length === 0 && <div className="dim">Library is empty</div>}
         {library.map((f) => (
           <div key={f.id} className={`fileitem ${previewId === f.id ? "sel" : ""}`}>
             <div className="fi-head">
@@ -154,7 +167,7 @@ function LibraryTab() {
             {statsView(f)}
             <div className="btnrow tight">
               <button className={previewId === f.id ? "on" : ""} title="Draw this file's toolpath on the bed (does not run it)" onClick={() => showOnBed(f.id)}>{previewId === f.id ? "On bed" : "Show on bed"}</button>
-              <button className="primary" disabled={block !== undefined} title={block ?? "Run this library file on the machine"} onClick={() => send({ type: "runLibraryFile", id: f.id })}>Run</button>
+              <RunFileButton file={f} />
               <ConfirmButton
                 label="Delete"
                 id={f.id}

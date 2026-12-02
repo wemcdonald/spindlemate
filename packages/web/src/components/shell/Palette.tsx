@@ -3,9 +3,11 @@ import { useRunBlock } from "../../gate.ts";
 import { useCommandBlock, useMotionBlock } from "../../live.ts";
 import { feedHold, stopAll } from "../../machine.ts";
 import { useStore } from "../../store.ts";
-import { applyPreset, openTab, OTHER_TABS, PRESET_LABEL, PRESETS, resetPreset, revealPane, setTheme, TAB_LABEL, toggleFocus, useUi, type PaneId } from "../../ui.ts";
+import { useProjectStore } from "../../projectStore.ts";
+import { applyPreset, availableTabs, openTab, PRESET_LABEL, PRESETS, resetPreset, revealPane, setTheme, TAB_LABEL, toggleFocus, useUi, type PaneId } from "../../ui.ts";
 import { send } from "../../ws.ts";
 import { sendToCopilot } from "../copilot/CopilotPanel.tsx";
+import { checkFile, isClearlyOut, runLibraryFile, useTravelContext } from "../job/RunFile.tsx";
 import { showOnBed } from "../other/FilesPanel.tsx";
 import { useResolvedTheme } from "../../theme.ts";
 
@@ -43,6 +45,10 @@ function useCommands(): Cmd[] {
   const cmd = useCommandBlock();
   const run = useRunBlock();
   const library = useStore((s) => s.library);
+  const off = useStore((s) => (s.link !== "open" ? "Not connected" : undefined));
+  const parts = useProjectStore((s) => s.parts);
+  const openPartId = useProjectStore((s) => s.openPartId);
+  const travel = useTravelContext();
   const activeWcs = useStore((s) => s.activeWcs) ?? "G54";
   const theme = useResolvedTheme();
   return useMemo(() => {
@@ -71,7 +77,7 @@ function useCommands(): Cmd[] {
       ...["G54", "G55", "G56", "G57", "G58", "G59"].map((w) => ({ id: `wcs-${w}`, group: "Machine" as const, label: `Use ${w}`, disabled: cmd, run: () => { send({ type: "command", line: w }); send({ type: "command", line: "$G" }); } })),
       ...PRESETS.map((p) => ({ id: `preset-${p}`, group: "Layout" as const, label: `Preset: ${PRESET_LABEL[p]}`, run: () => applyPreset(p) })),
       ...PANES.map(([p, l]) => ({ id: `focus-${p}`, group: "Layout" as const, label: `Focus ${l}`, hint: "double-click header", run: () => toggleFocus(p) })),
-      ...OTHER_TABS.map((t) => ({ id: `tab-${t}`, group: "Layout" as const, label: `Open ${TAB_LABEL[t]}`, run: () => openTab(t) })),
+      ...availableTabs(openPartId !== undefined).map((t) => ({ id: `tab-${t}`, group: "Layout" as const, label: `Open ${TAB_LABEL[t]}`, run: () => openTab(t) })),
       { id: "bed-top", group: "Layout", label: "Bed: top view", run: () => { useUi.setState({ bedView: "top" }); revealPane("bed"); } },
       { id: "bed-front", group: "Layout", label: "Bed: front view", run: () => { useUi.setState({ bedView: "front" }); revealPane("bed"); } },
       { id: "bed-3d", group: "Layout", label: "Bed: 3D view", run: () => { useUi.setState({ bedView: "3d" }); revealPane("bed"); } },
@@ -81,10 +87,19 @@ function useCommands(): Cmd[] {
     ];
     for (const f of library.slice(0, 50)) {
       c.push({ id: `show-${f.id}`, group: "Files", label: `Show on bed: ${f.name}`, run: () => { showOnBed(f.id); revealPane("bed"); } });
-      c.push({ id: `run-${f.id}`, group: "Files", label: `Run: ${f.name}`, disabled: run, run: () => send({ type: "runLibraryFile", id: f.id }) });
+      // a toolpath clearly past travel needs the "Run anyway?" step, which lives on the Run buttons
+      const out = isClearlyOut(checkFile(f, travel)) ? "Outside travel: use Run in the job strip or Files to confirm" : undefined;
+      c.push({ id: `run-${f.id}`, group: "Files", label: `Run: ${f.name}`, disabled: run ?? out, run: () => runLibraryFile(f.id) });
+    }
+    for (const p of parts.slice(0, 30)) {
+      if (p.id === openPartId) continue;
+      c.push({ id: `part-${p.id}`, group: "Files", label: `Switch to Part: ${p.name}`, disabled: off, run: () => send({ type: "partOpen", partId: p.id }) });
+    }
+    if (openPartId !== undefined) {
+      c.push({ id: "part-close", group: "Files", label: "Close the Part", hint: "back to plain files", disabled: off, run: () => send({ type: "partOpen", partId: undefined }) });
     }
     return c;
-  }, [motion, cmd, run, library, activeWcs, theme]);
+  }, [motion, cmd, run, library, activeWcs, theme, parts, openPartId, off, travel]);
 }
 
 /** ⌘K: machine, layout and file actions; anything else goes to the copilot. */

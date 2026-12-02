@@ -6,7 +6,9 @@ import { BedCanvas } from "../bed/BedCanvas.tsx";
 import { BedControls } from "../bed/BedControls.tsx";
 import { CopilotBody, CopilotHeader } from "../copilot/CopilotPanel.tsx";
 import { InstrumentBody } from "../instrument/Instrument.tsx";
-import { OtherBody, OtherTabsHeader, OtherTools, SPLIT_MIN } from "../other/OtherPane.tsx";
+import { JobStrip, PartDrawer } from "../job/JobStrip.tsx";
+import { OtherBody, OtherTabsHeader, OtherTools, SPLIT_MIN, useShownTabs } from "../other/OtherPane.tsx";
+import { SheetHost } from "./Overlays.tsx";
 import { Pane } from "./Pane.tsx";
 import { Splitter } from "./Splitter.tsx";
 import type { ViewportMode } from "./useViewport.ts";
@@ -77,9 +79,11 @@ function effective(l: Layout, focus: ReturnType<typeof useUi.getState>["focus"],
 export function Workspace({ mode }: { mode: ViewportMode }) {
   const preset = useUi((s) => s.preset);
   const l = useUi((s) => s.layouts[s.preset]);
-  const focus = useUi((s) => s.focus);
+  const sheet = useUi((s) => s.sheet !== undefined);
+  // while a draft sheet covers Instrument + Bed, ignore focus (it would turn them into rails)
+  const focus = useUi((s) => (sheet ? undefined : s.focus));
   const tabletOpen = useUi((s) => s.tabletInstrumentOpen);
-  const tab = l.tab;
+  const { tab } = useShownTabs();
   const ws = useRef<HTMLElement>(null);
   const right = useRef<HTMLDivElement>(null);
   const [wsWidth, setWsWidth] = useState(1400);
@@ -239,11 +243,22 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
         <InstrumentBody />
       </Pane>
       {canDragI ? splitterI : <div className="split-gap" />}
-      <Pane id="bed" title="Bed" extra={<BedControls />} rail={e.railBed ? "v" : undefined} railContent={<BedRail />} onOpenRail={unfocus} bodyClass="bed-body">
-        <BedCanvas />
-      </Pane>
+      {e.railBed ? (
+        <Pane id="bed" title="Bed" rail="v" railContent={<BedRail />} onOpenRail={unfocus}>
+          {null}
+        </Pane>
+      ) : (
+        <div className="centre">
+          <JobStrip />
+          <Pane id="bed" title="Bed" extra={<BedControls />} bodyClass="bed-body">
+            <BedCanvas />
+          </Pane>
+          <PartDrawer />
+        </div>
+      )}
       {canDragR ? splitterR : <div className="split-gap" />}
       {rightCol}
+      <SheetHost right={wr + splitW} phone={false} />
     </main>
   );
 }

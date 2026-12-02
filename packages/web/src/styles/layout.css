@@ -148,6 +148,35 @@ body.resizing-y * {
   color: var(--text);
   box-shadow: 0 0 0 1px var(--line2);
 }
+
+/* suggestions lightbulb */
+.iconbtn.bulb {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  overflow: visible;
+}
+.iconbtn.bulb.has {
+  border-color: var(--line2);
+}
+.iconbtn.bulb .badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 700 10.5px/17px var(--sans);
+  text-align: center;
+  padding: 0 4px;
+  box-shadow: 0 0 0 2px var(--s1);
+}
+.iconbtn.bulb[aria-expanded="true"] {
+  background: var(--s3);
+}
 .kbar {
   display: flex;
   align-items: center;
@@ -267,6 +296,30 @@ body.resizing-y * {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   background: var(--bg);
+  position: relative;
+}
+
+/* draft sheet over Instrument + Bed; the Copilot column stays visible (M3/M4) */
+.sheet-host {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+  background: var(--s1);
+  border-right: 1px solid var(--line2);
+  box-shadow: 30px 0 60px -30px #000c;
+}
+.sheet-host:focus {
+  outline: none;
+}
+.sheet-host .sheet-empty {
+  margin: auto;
+  color: var(--dim);
 }
 .pane {
   display: flex;

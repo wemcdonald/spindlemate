@@ -265,6 +265,22 @@
   grid-template-columns: 1fr;
 }
 
+/* draft sheet: the whole screen under the top bar; the floating STOP (z 70) stays above it */
+.sheet-host.phone {
+  position: fixed;
+  inset: var(--top-h) 0 0 0;
+  z-index: 60;
+  border-right: 0;
+  box-shadow: none;
+  padding-bottom: 96px;
+}
+.popover.full {
+  width: auto;
+}
+.app.is-phone .pane-bed > .job-card {
+  margin-bottom: 0;
+}
+
 /* Let scrolled content clear the floating STOP so it never permanently covers a control. */
 .app.is-phone .phone-main .body:not(.bed-body) {
   padding-bottom: 96px;
