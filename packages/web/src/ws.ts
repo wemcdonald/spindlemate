@@ -188,6 +188,7 @@ export function connectSocket(): void {
     send({ type: "listFiles", dir: useStore.getState().filesDir });
     send({ type: "plansList" });
     send({ type: "copilotList" });
+    send({ type: "suggestionsList" });
   };
   ws.onmessage = (ev) => {
     try {

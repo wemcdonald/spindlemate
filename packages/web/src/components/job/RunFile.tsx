@@ -1,0 +1,90 @@
+import { useMemo, useState } from "react";
+import { DEFAULT_SAFETY_CONFIG, type LibraryFile } from "@mc/protocol";
+import { useRunBlock } from "../../gate.ts";
+import { useStore } from "../../store.ts";
+import { send } from "../../ws.ts";
+import { overrunText, travelCheck, type TravelCheck, type TravelInput } from "./travel.ts";
+
+/** Start a library file on the machine (the Files panel and the job strip both go through here). */
+export function runLibraryFile(id: string): void {
+  send({ type: "runLibraryFile", id });
+}
+
+export type TravelContext = Omit<TravelInput, "bounds" | "fileWcs">;
+
+/** Everything the travel check needs besides the file: offsets, TLO, live position, travel limits. */
+export function useTravelContext(): TravelContext {
+  const travel = useStore((s) => s.settings?.safety.travel) ?? DEFAULT_SAFETY_CONFIG.travel;
+  const wcsOffsets = useStore((s) => s.wcsOffsets);
+  const activeWcs = useStore((s) => s.activeWcs);
+  const tlo = useStore((s) => s.toolState?.tlo ?? s.status?.tool?.tlo);
+  // mpos − wpos only changes with the offset: rounding keeps jogs from recomputing on every report
+  const d = (m: number | undefined, w: number | undefined) => (m !== undefined && w !== undefined ? Math.round((m - w) * 1000) : undefined);
+  const dx = useStore((s) => d(s.status?.mpos.x, s.status?.wpos.x));
+  const dy = useStore((s) => d(s.status?.mpos.y, s.status?.wpos.y));
+  const dz = useStore((s) => d(s.status?.mpos.z, s.status?.wpos.z));
+  return useMemo(
+    () => ({
+      activeWcs,
+      wcsOffsets,
+      tlo,
+      live: dx !== undefined && dy !== undefined && dz !== undefined ? { x: dx / 1000, y: dy / 1000, z: dz / 1000 } : undefined,
+      travel,
+    }),
+    [activeWcs, wcsOffsets, tlo, dx, dy, dz, travel],
+  );
+}
+
+export function checkFile(file: LibraryFile | undefined, ctx: TravelContext): TravelCheck {
+  return travelCheck({ ...ctx, bounds: file?.stats?.bounds, fileWcs: file?.stats?.wcs ?? [] });
+}
+
+/** Travel check for a library file against the live offsets and the safety travel limits. */
+export function useTravelCheck(file: LibraryFile | undefined): TravelCheck {
+  const ctx = useTravelContext();
+  return useMemo(() => checkFile(file, ctx), [file, ctx]);
+}
+
+export const isClearlyOut = (c: TravelCheck): boolean => c.kind === "outside" && c.clearly;
+
+/**
+ * Run with the same disabled reasons everywhere (useRunBlock). Information only, except when the
+ * toolpath is clearly outside travel: then it asks "Run anyway?" first.
+ */
+export function RunFileButton({ file, label = "Run", className }: { file: LibraryFile; label?: string; className?: string | undefined }) {
+  const block = useRunBlock();
+  const check = useTravelCheck(file);
+  const [asking, setAsking] = useState(false);
+  const out = check.kind === "outside" && check.clearly ? check : undefined;
+  if (asking && block === undefined) {
+    return (
+      <span className="confirm run-anyway" role="group" aria-label="Confirm run">
+        <span className="small warnx" title={out ? overrunText(out.over) : undefined}>
+          Outside travel. Run anyway?
+        </span>
+        <button
+          className="danger small"
+          onClick={() => {
+            setAsking(false);
+            runLibraryFile(file.id);
+          }}
+        >
+          Run anyway
+        </button>
+        <button className="small" onClick={() => setAsking(false)}>
+          Cancel
+        </button>
+      </span>
+    );
+  }
+  return (
+    <button
+      className={`primary ${className ?? ""}`}
+      disabled={block !== undefined}
+      title={block ?? (out ? `The toolpath goes past machine travel (${overrunText(out.over)}). You'll be asked first.` : `Run ${file.name} on the machine`)}
+      onClick={() => (out ? setAsking(true) : runLibraryFile(file.id))}
+    >
+      {label}
+    </button>
+  );
+}

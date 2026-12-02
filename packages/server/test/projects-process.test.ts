@@ -38,7 +38,7 @@ describe("process.yaml", () => {
     [
       "two setups on one WCS (incident 11)",
       "name: x\nsetups: [{ id: s1, name: Vise, wcs: G54 }, { id: s2, wcs: G54 }]\nops: [{ id: op10, title: a, kind: manual, checklist: [a] }]",
-      /Setup 2 \(s2\): It uses G54, and so does setup 1 "Vise"\. Give each setup its own WCS slot/,
+      /- setups: s2 shares G54 with Vise but never zeroes it\. Add a probe step, or give s2 its own WCS\./,
     ],
     ["bad gate expression", "name: x\nops: [{ id: op10, title: a, kind: manual, checklist: [a], passIf: ['1 +'] }]", /The pass-if check "1 \+" isn't a valid expression \(.*end of expression.*\)/],
     [

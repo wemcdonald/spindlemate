@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { RECOVERY_TEXT, alarmInfo, type HumanRequest } from "@mc/protocol";
 import { isPlanActive, planActions } from "../../plans.ts";
-import { isRunActive, useStore, type UiState } from "../../store.ts";
-import { openTab, revealPane, selectStep } from "../../ui.ts";
+import { useStore, type UiState } from "../../store.ts";
+import { openPartView, revealPane, selectStep } from "../../ui.ts";
 import { hms } from "../../util.ts";
 import { send } from "../../ws.ts";
-import { ProcessBar } from "../run/ProcessBar.tsx";
 
 interface Action {
   label: string;
@@ -19,7 +18,7 @@ interface Action {
 export interface AttentionItem {
   key: string;
   level: "bad" | "warn" | "info";
-  /** run/process requests yield to the ProcessBar while a run is active */
+  /** comes from a Part run's human request */
   fromRun: boolean;
   title: string;
   detail: string | undefined;
@@ -37,7 +36,7 @@ function jobProgress(s: UiState): AttentionItem["progress"] {
 
 function humanItem(r: HumanRequest, i: number): AttentionItem {
   const at = { runId: r.runId, piece: r.piece, opId: r.opId };
-  const openRun = { label: "Open run", kind: "plain" as const, run: () => openTab("run") };
+  const openRun = { label: "Open Part", kind: "plain" as const, run: openPartView };
   const base = { key: `hr-${i}-${r.kind}-${r.opId}`, fromRun: true, progress: undefined };
   switch (r.kind) {
     case "start_op":
@@ -51,7 +50,7 @@ function humanItem(r: HumanRequest, i: number): AttentionItem {
     case "checklist":
       return { ...base, level: "warn", title: `Piece ${r.piece}: checklist`, detail: r.items.join(" · "), actions: [{ label: "Done", kind: "primary", run: () => send({ type: "opChecklistDone", ...at }) }, openRun] };
     case "measure":
-      return { ...base, level: "warn", title: `Piece ${r.piece}: enter measurements`, detail: r.features.map((f) => f.name).join(", "), actions: [{ label: "Measure…", kind: "primary", run: () => openTab("run") }] };
+      return { ...base, level: "warn", title: `Piece ${r.piece}: enter measurements`, detail: r.features.map((f) => f.name).join(", "), actions: [{ label: "Measure…", kind: "primary", run: openPartView }] };
     case "approve_adjust":
       return {
         ...base,
@@ -231,15 +230,11 @@ function Strip({ items, phone }: { items: AttentionItem[]; phone: boolean }) {
   );
 }
 
-/** Under the top bar: the single most urgent open request (non-modal). A run's ProcessBar takes over its spot. */
+/**
+ * Under the top bar: the single most urgent open request (non-modal). A Part run's progress lives
+ * in the job strip above the bed; its requests (start, checklist, measure…) still show here.
+ */
 export function AttentionArea({ phone }: { phone: boolean }) {
   const s = useStore();
-  const runActive = isRunActive(s);
-  const items = attentionItems(s).filter((i) => !(runActive && i.fromRun));
-  return (
-    <>
-      {runActive && <ProcessBar />}
-      <Strip items={items} phone={phone} />
-    </>
-  );
+  return <Strip items={attentionItems(s)} phone={phone} />;
 }

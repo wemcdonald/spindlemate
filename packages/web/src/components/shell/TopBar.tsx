@@ -4,11 +4,11 @@ import { fmtAge, useLive, useNow } from "../../live.ts";
 import { stateBand, stopAll } from "../../machine.ts";
 import { useStore } from "../../store.ts";
 import { useResolvedTheme } from "../../theme.ts";
-import { applyPreset, PRESET_LABEL, PRESETS, setTheme, useUi } from "../../ui.ts";
+import { applyPreset, PRESET_HINT, PRESET_LABEL, PRESETS, setTheme, useUi } from "../../ui.ts";
 import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
-import { PartPicker } from "../run/PartPicker.tsx";
 import { Icon } from "./icons.tsx";
+import { SuggestionsBulb } from "./Suggestions.tsx";
 
 export function StopButton({ className }: { className?: string | undefined }) {
   return (
@@ -89,7 +89,7 @@ function Presets() {
   return (
     <div className="presets" role="tablist" aria-label="Layout preset" title="Pane layout preset">
       {PRESETS.map((p) => (
-        <button key={p} role="tab" aria-selected={preset === p} className={preset === p ? "on" : ""} title={`Switch to the ${PRESET_LABEL[p]} layout`} onClick={() => applyPreset(p)}>
+        <button key={p} role="tab" aria-selected={preset === p} className={preset === p ? "on" : ""} title={`${PRESET_LABEL[p]} layout: ${PRESET_HINT[p]}`} onClick={() => applyPreset(p)}>
           {PRESET_LABEL[p]}
         </button>
       ))}
@@ -119,10 +119,10 @@ export function TopBar({ phone }: { phone: boolean }) {
           Read-only
         </span>
       )}
-      {!phone && <PartPicker />}
       <AiLockPill />
       <div className="sp" />
       {!phone && <Presets />}
+      <SuggestionsBulb />
       {!phone && (
         <button className="kbar" onClick={() => useUi.setState({ paletteOpen: true })} aria-label="Open command palette" aria-keyshortcuts="Meta+K Control+K" title="Command palette: run commands, open files, ask the copilot (Cmd/Ctrl+K)">
           <Icon.search />

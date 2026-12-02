@@ -23,6 +23,7 @@ import { MachineStateService } from "./machineState.js";
 import { registerMachineState } from "./machineStatePlugin.js";
 import { createProjects } from "./projects/index.js";
 import { registerProjects } from "./projects/register.js";
+import { createOnboarding } from "./onboarding/plugin.js";
 import { copilotAgentHooks, copilotProjectTools, mcpHolder, mcpProjectTools, ProjectViews } from "./projects/tools.js";
 import type { WcsSlot } from "@mc/protocol";
 
@@ -123,6 +124,9 @@ const copilot = new Copilot({
   extraTools: copilotProjectTools(projects, projectViews),
 });
 copilotRef = copilot;
+// Drafts and suggestions; the copilot pass on repo drafts runs only when an AI key is configured.
+const refineProvider = providerFromSettings(aiSettings);
+const onboarding = createOnboarding({ store, settings, library, jobs, projects, provider: () => (aiSettings().apiKey || env["ANTHROPIC_API_KEY"] || env["ANTHROPIC_AUTH_TOKEN"] ? refineProvider() : undefined) });
 const app = await buildApp({
   driver,
   store,
@@ -165,6 +169,7 @@ const app = await buildApp({
     },
     async (a, { broadcast }) =>
       registerProjects(a, projects, { broadcast, log: (src, type, p) => store.log(src, type, p), conversation: (id) => copilot.summary(id), library: () => library.list() }),
+    onboarding.plugin,
   ],
 });
 

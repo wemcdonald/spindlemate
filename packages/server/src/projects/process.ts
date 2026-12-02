@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
 import YAML from "yaml";
 import { z } from "zod";
-import type { ExpectedFeature, Gate, Op, Process, ProcessSummary, Requirement, Setup, WcsSlot } from "@mc/protocol";
+import type { ExpectedFeature, Gate, Op, PlanInput, Process, ProcessSummary, Requirement, Setup, WcsSlot } from "@mc/protocol";
 import { planInputSchema, toPlanInput } from "../copilot/tools.js";
 import { parseExpr, refsOf, templateExprs } from "./expr.js";
 import { fromModelPlacement, modelPlacementSchema, toModelPlacement } from "./model.js";
@@ -498,21 +498,94 @@ function exprField(field: string): string {
   return field;
 }
 
-/** Cross-field checks: unique ids, setup refs, one WCS per setup, expressions that parse and refer to earlier ops. */
+const WCS_ORDER: WcsSlot[] = ["G54", "G55", "G56", "G57", "G58", "G59"];
+
+/** An inline plan stores into `slot` (G10 L20 P0 while it is active, or G10 L20 Pn naming it). */
+function planWritesWcs(plan: PlanInput, slot: WcsSlot, setupSlot: WcsSlot): boolean {
+  let active: string = setupSlot;
+  for (const step of plan.steps)
+    for (const line of step.gcode) {
+      const code = line.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();
+      const sel = /\bG\s*0*(5[4-9])(?![.\d])/.exec(code);
+      if (/\bG\s*0*10(?![.\d])/.test(code) && /\bL\s*20(?![.\d])/.test(code)) {
+        const n = Number(/\bP\s*(\d+)/.exec(code)?.[1] ?? 0);
+        if ((n === 0 ? active : WCS_ORDER[n - 1]) === slot) return true;
+      } else if (sel) active = `G${sel[1]}`;
+    }
+  return false;
+}
+
+/** A probe or adjust op writes `slot` (its setup uses `setupSlot`, which "wcs" refers to). */
+function opWritesWcs(op: Op, slot: WcsSlot, setupSlot: WcsSlot): boolean {
+  if (op.kind === "probe") {
+    const z = op.params?.["zeroWcs"];
+    if (typeof z === "string" && (z.toUpperCase() === slot || (z.toLowerCase() === "wcs" && setupSlot === slot))) return true;
+    return op.plan !== undefined && planWritesWcs(op.plan, slot, setupSlot);
+  }
+  if (op.kind === "adjust")
+    return op.changes.some((c) => {
+      const m = /^(?:set:)?(G5[4-9]|wcs)\.[XYZ]$/i.exec(c.target.trim());
+      return m !== null && (m[1]!.toLowerCase() === "wcs" ? setupSlot === slot : m[1]!.toUpperCase() === slot);
+    });
+  return false;
+}
+
+/**
+ * Setups may share a WCS slot only if every later setup on that slot zeroes it itself (a probe or
+ * adjust op of that setup writes the slot) before its first cut op; otherwise it would cut on the
+ * earlier setup's zero.
+ */
+export function sharedWcsIssues(p: Process): string[] {
+  return sharedWcsProblems(p).map(issueLine);
+}
+
+/**
+ * The same, structured: the setup each problem is in (for the editor). The line reads on its own
+ * ("setups: Setup 2 shares G54 with Setup 1 but never zeroes it before 'Face'. …").
+ */
+export function sharedWcsProblems(p: Process): ProcessIssue[] {
+  const issues: ProcessIssue[] = [];
+  const first = new Map<WcsSlot, Setup>();
+  for (const s of p.setups) {
+    const owner = first.get(s.wcs);
+    if (!owner) {
+      first.set(s.wcs, s);
+      continue;
+    }
+    let zeroed = false;
+    let cut: Op | undefined;
+    for (const op of p.ops) {
+      if (op.setupId !== s.id) continue;
+      if (op.kind === "cut") {
+        cut = op;
+        break;
+      }
+      if (opWritesWcs(op, s.wcs, s.wcs)) {
+        zeroed = true;
+        break;
+      }
+    }
+    if (!zeroed)
+      issues.push({
+        where: "setups",
+        opId: undefined,
+        setupId: s.id,
+        field: "wcs",
+        text: `${s.name} shares ${s.wcs} with ${owner.name} but never zeroes it${cut ? ` before '${cut.title}'` : ""}. Add a probe step, or give ${s.name} its own WCS.`,
+      });
+  }
+  return issues;
+}
+
+/** Cross-field checks: unique ids, setup refs, shared WCS slots, expressions that parse and refer to earlier ops. */
 export function validateProcess(p: Process): void {
   const issues: ProcessIssue[] = [];
   const setupIds = new Set<string>();
-  const wcsOwner = new Map<WcsSlot, { i: number; s: Setup }>();
   for (const [i, s] of p.setups.entries()) {
-    const where = setupWhere(i, s.id, s.name);
-    const add = (field: string | undefined, text: string) => issues.push({ where, opId: undefined, setupId: s.id, field, text });
-    if (setupIds.has(s.id)) add("id", `Another setup already has the id "${s.id}". Give each setup its own id.`);
+    if (setupIds.has(s.id)) issues.push({ where: setupWhere(i, s.id, s.name), opId: undefined, setupId: s.id, field: "id", text: `Another setup already has the id "${s.id}". Give each setup its own id.` });
     setupIds.add(s.id);
-    const other = wcsOwner.get(s.wcs);
-    if (other)
-      add("wcs", `It uses ${s.wcs}, and so does setup ${other.i + 1} "${short(other.s.name)}". Give each setup its own WCS slot (G54–G59) so one setup can't overwrite the other's zero.`);
-    else wcsOwner.set(s.wcs, { i, s });
   }
+  issues.push(...sharedWcsProblems(p));
   const allOps = new Map(p.ops.map((o, i) => [o.id, i] as const));
   const seen = new Set<string>();
   for (const [i, op] of p.ops.entries()) {

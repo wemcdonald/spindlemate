@@ -800,6 +800,23 @@
   color: var(--text);
   border-bottom-color: var(--line2);
 }
+.tab .caret {
+  margin-left: 5px;
+  font-size: 10px;
+  color: var(--faint);
+}
+.more-tab {
+  flex: none;
+  margin-right: 2px;
+}
+.tab.part-tab::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--run);
+  margin-right: 6px;
+}
 .other-body {
   display: flex;
   flex-direction: column;
@@ -1224,4 +1241,255 @@
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   padding: 22px;
+}
+
+/* ============ chip tones ============ */
+.chip.ok {
+  color: var(--ok);
+  border-color: transparent;
+  background: var(--ok-soft);
+}
+.chip.warn {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+.chip.bad {
+  color: var(--bad);
+  border-color: var(--bad-line);
+  background: var(--bad-soft);
+}
+.chip.faint {
+  color: var(--faint);
+}
+
+/* ============ popovers and menus (portal, fixed) ============ */
+.popover {
+  position: fixed;
+  z-index: 45;
+  max-width: calc(100vw - 16px);
+  background: var(--s2);
+  border: 1px solid var(--line2);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow), 0 24px 60px -20px #0009;
+  color: var(--text);
+  animation: pop-in 0.12s ease-out;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .popover {
+    animation: none;
+  }
+}
+.popover.has-arrow::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  width: 12px;
+  height: 12px;
+  background: var(--s2);
+  border-left: 1px solid var(--line2);
+  border-top: 1px solid var(--line2);
+  transform: rotate(45deg);
+}
+.popover.arrow-end::before {
+  right: calc(var(--arrow) - 6px);
+}
+.popover.arrow-start::before {
+  left: calc(var(--arrow) - 6px);
+}
+.popover.menu {
+  min-width: 190px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+}
+.menu-h {
+  padding: 8px 10px 6px;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
+  background: var(--s3);
+  outline: none;
+}
+.menu-item.cur {
+  color: var(--accent);
+}
+.menu-item.cur::after {
+  content: "✓";
+  font-size: 12px;
+}
+.menu-item.faint {
+  color: var(--dim);
+}
+.menu-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 4px 6px;
+}
+.menu-empty {
+  padding: 2px 10px 8px;
+  max-width: 260px;
+  color: var(--faint);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.menu-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 6px 6px;
+  width: 280px;
+  max-width: 100%;
+}
+.menu-form .menu-h {
+  padding: 4px 0 0;
+}
+
+/* suggestion (top-bar lightbulb) */
+.suggest-pop {
+  width: 390px;
+  padding: 14px 16px 12px;
+}
+.suggest .suggest-k {
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+.suggest h4 {
+  margin: 0 0 4px;
+  font-size: 14.5px;
+}
+.suggest p {
+  margin: 0 0 12px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.suggest p .mono {
+  color: var(--text);
+  font-size: 12.5px;
+}
+.suggest-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.suggest-acts .ghost {
+  color: var(--dim);
+}
+.suggest-acts .ghost:hover {
+  color: var(--text);
+}
+.suggest-acts .concept-link {
+  margin-left: auto;
+}
+
+/* ============ teaching empty states ============ */
+.teach {
+  margin: 12px 14px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line2);
+  border-radius: var(--r-lg);
+  text-align: left;
+}
+.teach b {
+  display: block;
+  font-size: 13.5px;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.teach p {
+  margin: 0 0 10px;
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 1.5;
+  max-width: 52ch;
+}
+.teach code {
+  color: var(--text);
+}
+.dropzone.teach {
+  display: block;
+  margin: 0 0 10px;
+  padding: 18px 18px 16px;
+}
+.dropzone.teach.over {
+  border-color: var(--accent);
+}
+
+/* ============ Settings → Features ============ */
+.features p {
+  margin: 0 0 8px;
+}
+.feat-toggle {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 0 8px;
+  cursor: pointer;
+}
+.feat-toggle input {
+  margin-top: 3px;
+}
+.feat-toggle > span,
+.feat > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.never {
+  margin: 0 0 8px 24px;
+}
+.never ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.never li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 12.5px;
+}
+.feats {
+  list-style: none;
+  margin: 6px 0 10px;
+  padding: 0;
+}
+.feat {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.feat b {
+  font-size: 13px;
+}
+.feat .chip {
+  flex: none;
+  margin-top: 1px;
 }

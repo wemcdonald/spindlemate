@@ -1,10 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
- * Smoke: every preset in both themes, tablet and phone widths, the 3D bed, focus and the palette.
- * Screenshots go to packages/web/test-results/. STOP must be visible and on top everywhere.
+ * Smoke: every preset in both themes, tablet and phone widths, the 3D bed, focus and the palette,
+ * the job strip (plain file and Part), the suggestions lightbulb, the draft sheet host and
+ * Settings → Features. Screenshots go to packages/web/test-results/. STOP must be visible and on
+ * top everywhere.
  */
 
 const OUT = fileURLToPath(new URL("../test-results/", import.meta.url));
@@ -15,7 +17,8 @@ const base = (): string => {
   return u;
 };
 
-const PRESETS = ["run", "plan", "setup", "inspect"] as const;
+const PRESETS = ["operate", "prepare", "review"] as const;
+const PRESET_LABEL: Record<(typeof PRESETS)[number], string> = { operate: "Operate", prepare: "Prepare", review: "Review" };
 const THEMES = ["dark", "light"] as const;
 
 const GCODE = `G21 G90 G54
@@ -54,7 +57,7 @@ test.beforeAll(async () => {
 });
 
 async function open(page: Page, opts: { theme: "dark" | "light"; preset?: string; ui?: Record<string, unknown> }): Promise<void> {
-  const saved = { theme: opts.theme, preset: opts.preset ?? "plan", ...(opts.ui ?? {}) };
+  const saved = { theme: opts.theme, preset: opts.preset ?? "operate", ...(opts.ui ?? {}) };
   await page.addInitScript((v) => {
     try {
       localStorage.setItem("z1.ui.v1", JSON.stringify(v));
@@ -89,11 +92,44 @@ async function noHorizontalScroll(page: Page): Promise<void> {
   expect(over).toBeLessThanOrEqual(0);
 }
 
-async function showFileOnBed(page: Page): Promise<void> {
+async function showOnBed(page: Page, name: string): Promise<void> {
   await page.keyboard.press("ControlOrMeta+k");
-  await page.locator(".palette input").fill("show on bed pocket");
+  await page.locator(".palette input").fill(`show on bed ${name}`);
   await page.keyboard.press("Enter");
 }
+const showFileOnBed = (page: Page): Promise<void> => showOnBed(page, "pocket");
+
+const strip = (page: Page) => page.getByRole("region", { name: "Job" });
+const partStrip = (page: Page) => page.getByRole("region", { name: "Part", exact: true });
+
+type WsMsg = { type: string; [k: string]: unknown };
+
+/** Route the app's socket through the test: record what the client sends, and allow injecting server messages. */
+async function tapSocket(page: Page): Promise<{ sent: WsMsg[]; inject: (m: object) => void; ready: Promise<void> }> {
+  const sent: WsMsg[] = [];
+  let route: WebSocketRoute | undefined;
+  let ready!: () => void;
+  const isReady = new Promise<void>((r) => (ready = r));
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    route = ws;
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      try {
+        sent.push(JSON.parse(String(m)) as WsMsg);
+      } catch {
+        /* binary */
+      }
+      server.send(m);
+    });
+    server.onMessage((m) => ws.send(m));
+    ready();
+  });
+  return { sent, inject: (m) => route?.send(JSON.stringify(m)), ready: isReady };
+}
+
+// ---------------------------------------------------------------------------
+// presets, themes, layout
+// ---------------------------------------------------------------------------
 
 for (const theme of THEMES) {
   for (const preset of PRESETS) {
@@ -101,6 +137,7 @@ for (const theme of THEMES) {
       await open(page, { theme, preset });
       await showFileOnBed(page);
       await page.waitForTimeout(900);
+      await expect(page.getByRole("tab", { name: PRESET_LABEL[preset] })).toHaveAttribute("aria-selected", "true");
       await stopReachable(page, ".top .stop");
       await noHorizontalScroll(page);
       await page.screenshot({ path: `${OUT}desktop-${preset}-${theme}.png` });
@@ -108,23 +145,57 @@ for (const theme of THEMES) {
   }
 }
 
-test("desktop 3D bed (run, light)", async ({ page }) => {
-  await open(page, { theme: "light", preset: "run", ui: { bedView: "3d" } });
+test("a layout saved before the rename opens in its new preset, old tabs folded in", async ({ page }) => {
+  // run → Operate (its saved Camera tab kept), setup → Prepare (its old "setup" tab → Part → Files with no Part open)
+  await open(page, {
+    theme: "dark",
+    preset: "setup",
+    ui: { layouts: { setup: { wi: 400, wr: 420, rc: 0.5, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "setup" }, run: { wi: 330, wr: 420, rc: 0.45, tab: "camera" } } },
+  });
+  await expect(page.getByRole("tab", { name: "Prepare" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Operate" }).click();
+  await expect(page.locator(".more-tab")).toHaveText(/Camera/);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("z1.ui.v1") ?? "{}") as { preset: string; layouts: Record<string, unknown> });
+  expect(saved.preset).toBe("operate");
+  expect(Object.keys(saved.layouts).sort()).toEqual(["operate", "prepare", "review"]);
+});
+
+test("side tabs: Files, Console, Journal, and Probe / Camera / Settings under More", async ({ page }) => {
+  await open(page, { theme: "dark" });
+  const tabs = page.getByRole("tablist", { name: "Tools" });
+  await expect(tabs.getByRole("tab")).toHaveText(["Files", "Console", "Journal"]);
+  await page.getByRole("button", { name: /^More/ }).click();
+  const menu = page.getByRole("menu", { name: "More tools" });
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Probe", "Camera", "Settings"]);
+  await page.screenshot({ path: `${OUT}desktop-more-menu-dark.png`, animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  // Escape closed the menu; it must not have sent a feed hold
+  await expect(page.locator(".stateband")).toContainText(/IDLE/);
+  await page.getByRole("button", { name: /^More/ }).click();
+  await menu.getByRole("menuitemradio", { name: "Probe" }).click();
+  await expect(page.locator(".more-tab")).toHaveText(/Probe/);
+  await expect(page.locator(".more-tab")).toHaveClass(/\bon\b/);
+});
+
+test("desktop 3D bed (operate, light)", async ({ page }) => {
+  await open(page, { theme: "light", preset: "operate", ui: { bedView: "3d" } });
   await showFileOnBed(page);
   await page.waitForTimeout(2500);
   await stopReachable(page, ".top .stop");
-  await page.screenshot({ path: `${OUT}desktop-run-light-3d.png` });
+  await page.screenshot({ path: `${OUT}desktop-operate-light-3d.png` });
 });
 
-test("desktop 3D bed (run, dark)", async ({ page }) => {
-  await open(page, { theme: "dark", preset: "run", ui: { bedView: "3d" } });
+test("desktop 3D bed (operate, dark)", async ({ page }) => {
+  await open(page, { theme: "dark", preset: "operate", ui: { bedView: "3d" } });
   await showFileOnBed(page);
   await page.waitForTimeout(2500);
-  await page.screenshot({ path: `${OUT}desktop-run-dark-3d.png` });
+  await page.screenshot({ path: `${OUT}desktop-operate-dark-3d.png` });
 });
 
 test("focus bed + front view", async ({ page }) => {
-  await open(page, { theme: "dark", preset: "plan", ui: { bedView: "front" } });
+  await open(page, { theme: "dark", preset: "operate", ui: { bedView: "front" } });
   await page.getByRole("button", { name: "Focus Bed" }).click();
   await page.waitForTimeout(500);
   await stopReachable(page, ".top .stop");
@@ -134,7 +205,7 @@ test("focus bed + front view", async ({ page }) => {
 });
 
 test("explain popover + palette keep STOP reachable", async ({ page }) => {
-  await open(page, { theme: "dark", preset: "setup" });
+  await open(page, { theme: "dark", preset: "prepare" });
   await page.getByRole("button", { name: /^Z work .* Explain$/ }).click();
   await expect(page.getByRole("dialog", { name: /Why Z reads/ })).toBeVisible();
   await page.screenshot({ path: `${OUT}desktop-explain-dark.png` });
@@ -154,7 +225,7 @@ test("stale then lost link: motion disabled, STOP still reachable", async ({ pag
       if (!drop) ws.send(m);
     });
   });
-  await open(page, { theme: "dark", preset: "setup" });
+  await open(page, { theme: "dark", preset: "prepare" });
   drop = true;
   await expect(page.locator(".live-pill")).toContainText(/Stale/, { timeout: 5000 });
   await expect(page.getByRole("button", { name: "Jog X+" })).toBeDisabled();
@@ -167,20 +238,233 @@ test("stale then lost link: motion disabled, STOP still reachable", async ({ pag
   await page.screenshot({ path: `${OUT}desktop-lost-dark.png` });
 });
 
-test("split other tabs (inspect, wide)", async ({ page }) => {
-  await open(page, { theme: "light", preset: "inspect" });
+test("split other tabs (review, wide)", async ({ page }) => {
+  await open(page, { theme: "light", preset: "review" });
   await page.getByRole("button", { name: /Split: show two tools/ }).click();
+  await expect(page.locator(".splitbody")).toBeVisible();
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `${OUT}desktop-inspect-split-light.png` });
+  await page.screenshot({ path: `${OUT}desktop-review-split-light.png` });
 });
 
-test("tablet plan dark", async ({ page }) => {
+test("tablet operate dark", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
-  await open(page, { theme: "dark", preset: "plan" });
+  await open(page, { theme: "dark", preset: "operate" });
+  await showFileOnBed(page);
+  await expect(strip(page)).toContainText("pocket-e2e.nc");
   await stopReachable(page, ".top .stop");
   await noHorizontalScroll(page);
-  await page.screenshot({ path: `${OUT}tablet-plan-dark.png` });
+  await page.screenshot({ path: `${OUT}tablet-operate-dark.png` });
 });
+
+// ---------------------------------------------------------------------------
+// job strip (plain file), suggestions, sheet host, Features
+// ---------------------------------------------------------------------------
+
+test("job strip: no file loaded, and the Open a Part menu", async ({ page }) => {
+  await open(page, { theme: "dark" });
+  await expect(strip(page)).toContainText("No file loaded");
+  await strip(page).getByRole("button", { name: /Open a Part/ }).click();
+  const menu = page.getByRole("menu", { name: "Parts" });
+  await expect(menu.getByRole("menuitem", { name: /Menorah insert/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "New Part…" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Import from git…" })).toBeVisible();
+  await page.screenshot({ path: `${OUT}desktop-strip-empty-menu-dark.png`, animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+});
+
+for (const theme of THEMES) {
+  test(`job strip: a loaded file shows tools, WCS, time and the travel check (${theme})`, async ({ page }) => {
+    await open(page, { theme });
+    await showFileOnBed(page);
+    const s = strip(page);
+    await expect(s).toContainText("pocket-e2e.nc");
+    await expect(s.locator(".chip", { hasText: "current tool" })).toBeVisible();
+    await expect(s.locator(".chip", { hasText: /^G54$/ })).toBeVisible();
+    await expect(s.locator(".chip", { hasText: /min/ })).toBeVisible();
+    // G54 is mid-bed (beforeAll), so the 40 × 30 pocket is well inside travel
+    await expect(s.locator(".chip.travel")).toHaveText("✓ inside travel", { timeout: 10000 });
+    await expect(s.getByRole("button", { name: /^Run/ })).toBeEnabled();
+    await stopReachable(page, ".top .stop");
+    await page.screenshot({ path: `${OUT}desktop-strip-file-${theme}.png` });
+    await s.screenshot({ path: `${OUT}strip-file-${theme}.png` });
+  });
+}
+
+test("job strip: a file past the travel limits warns, and Run asks first", async ({ page }) => {
+  // the same pocket, 300 mm further in X: clearly outside the 205 mm envelope
+  const far = GCODE.replace(/X40/g, "X340").replace("X20 Y15 I10", "X320 Y15 I10");
+  const up = await fetch(`${base()}/api/files`, { method: "POST", headers: { "content-type": "application/octet-stream", "x-filename": "far-e2e.nc" }, body: far });
+  expect(up.ok).toBeTruthy();
+  await open(page, { theme: "dark" });
+  await showOnBed(page, "far-e2e");
+  const s = strip(page);
+  await expect(s).toContainText("far-e2e.nc");
+  await expect(s.locator(".chip.travel")).toHaveText(/outside travel/, { timeout: 10000 });
+  await s.getByRole("button", { name: /^Run/ }).click();
+  await expect(s.getByText("Outside travel. Run anyway?")).toBeVisible();
+  await s.screenshot({ path: `${OUT}strip-file-outside-dark.png` });
+  await s.getByRole("button", { name: "Cancel" }).click();
+  await expect(s.getByRole("button", { name: /^Run/ })).toBeVisible();
+  // tidy up: later tests expect only the pocket in the library
+  const files = (await (await fetch(`${base()}/api/files`)).json()) as { id: string; name: string }[];
+  const id = files.find((f) => f.name === "far-e2e.nc")?.id;
+  if (id) {
+    const ws = new WebSocket(`${base().replace("http", "ws")}/ws`);
+    await new Promise<void>((res) => (ws.onopen = () => res()));
+    ws.send(JSON.stringify({ type: "deleteLibraryFile", id }));
+    await new Promise((r) => setTimeout(r, 300));
+    ws.close();
+  }
+});
+
+const SUGGESTION = {
+  id: "sg-e2e-1",
+  trigger: "file_repeat",
+  title: "Running this file again?",
+  body: "You ran `pocket-e2e.nc` at 10:12 and 11:05. Save it as a Part and I'll keep the file, the setup and the steps between runs together, and count pieces.",
+  actions: [
+    { id: "make", label: "Make a Part from today", kind: "draft_session", primary: true },
+    { id: "later", label: "Not now", kind: "dismiss", primary: false },
+    { id: "never", label: "Don't suggest this", kind: "never", primary: false },
+  ],
+  context: { from: 1700000000000, to: 1700000600000 },
+  createdAt: 1700000600000,
+};
+
+test("suggestions: sent on connect, the bulb shows the newest, a button reports the choice", async ({ page }) => {
+  const tap = await tapSocket(page);
+  await open(page, { theme: "dark" });
+  await tap.ready;
+  await expect.poll(() => tap.sent.some((m) => m.type === "suggestionsList")).toBeTruthy();
+  await expect(page.getByRole("button", { name: "Suggestions (none)" })).toBeVisible();
+  tap.inject({ type: "suggestions", suggestions: [SUGGESTION] });
+  const bulb = page.getByRole("button", { name: "Suggestions (1)" });
+  await expect(bulb).toBeVisible();
+  await bulb.click();
+  const pop = page.getByRole("dialog", { name: "Suggestion" });
+  await expect(pop.getByRole("heading", { name: "Running this file again?" })).toBeVisible();
+  await expect(pop.getByRole("button", { name: "Make a Part from today" })).toHaveClass(/primary/);
+  await expect(pop.getByRole("button", { name: "What's a Part?" })).toBeVisible();
+  await stopReachable(page, ".top .stop");
+  await page.screenshot({ path: `${OUT}desktop-suggestion-dark.png`, animations: "disabled" });
+  await pop.getByRole("button", { name: "Not now" }).click();
+  await expect(pop).toBeHidden();
+  await expect.poll(() => tap.sent.find((m) => m.type === "suggestionAct")).toMatchObject({ id: "sg-e2e-1", actionId: "later" });
+  await expect(page.getByRole("button", { name: "Suggestions (none)" })).toBeVisible();
+});
+
+test("suggestions: light theme, closes on outside click", async ({ page }) => {
+  const tap = await tapSocket(page);
+  await open(page, { theme: "light" });
+  await tap.ready;
+  await showFileOnBed(page);
+  tap.inject({ type: "suggestions", suggestions: [SUGGESTION] });
+  await page.getByRole("button", { name: "Suggestions (1)" }).click();
+  const pop = page.getByRole("dialog", { name: "Suggestion" });
+  await expect(pop).toBeVisible();
+  await page.screenshot({ path: `${OUT}desktop-suggestion-light.png`, animations: "disabled" });
+  await page.mouse.click(700, 600);
+  await expect(pop).toBeHidden();
+});
+
+test("a draft suggestion asks for the draft and opens the sheet beside the Copilot", async ({ page }) => {
+  const tap = await tapSocket(page);
+  await open(page, { theme: "dark" });
+  await tap.ready;
+  tap.inject({ type: "suggestions", suggestions: [SUGGESTION] });
+  await page.getByRole("button", { name: "Suggestions (1)" }).click();
+  await page.getByRole("dialog", { name: "Suggestion" }).getByRole("button", { name: "Make a Part from today" }).click();
+  await expect.poll(() => tap.sent.find((m) => m.type === "draftFromSession")).toMatchObject({ from: 1700000000000, to: 1700000600000 });
+  expect(tap.sent.find((m) => m.type === "suggestionAct")).toMatchObject({ id: "sg-e2e-1", actionId: "make" });
+  // the server's draft (stream C builds the real one): the sheet opens for it
+  tap.inject({
+    type: "draft",
+    draft: {
+      id: "dr-e2e-1",
+      origin: { kind: "session", from: 1700000000000, to: 1700000600000 },
+      partId: undefined,
+      name: "Pocket from today",
+      setups: [],
+      ops: [],
+      questions: [],
+      found: undefined,
+      timeline: [],
+      selection: { from: 1700000000000, to: 1700000600000 },
+      leftOut: [],
+      createdAt: 1700000600000,
+    },
+  });
+  const sheet = page.getByRole("dialog", { name: "Draft steps" });
+  await expect(sheet).toBeVisible();
+  // over Instrument + Bed only: the Copilot column stays visible and usable
+  const sb = await sheet.boundingBox();
+  const cp = await page.locator(".pane-copilot").boundingBox();
+  expect(sb && cp && sb.x + sb.width <= cp.x + 1).toBeTruthy();
+  await expect(page.locator(".pane-copilot")).toBeVisible();
+  await stopReachable(page, ".top .stop");
+  await page.screenshot({ path: `${OUT}desktop-sheet-host-dark.png` });
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(".stateband")).toContainText(/IDLE/);
+});
+
+test("Settings → Features: suggestions on/off hides the bulb, optional features listed", async ({ page }) => {
+  await open(page, { theme: "dark", preset: "operate" });
+  await page.getByRole("button", { name: /^More/ }).click();
+  await page.getByRole("menuitemradio", { name: "Settings" }).click();
+  const features = page.getByRole("group", { name: "Features" });
+  await expect(features).toBeVisible();
+  await expect(features.getByRole("list", { name: "Optional features" }).getByRole("listitem")).toHaveCount(5);
+  await expect(features).toContainText("Notifications");
+  await expect(features).toContainText("Safety features are always on");
+  await features.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}desktop-settings-features-dark.png` });
+  const toggle = features.getByRole("checkbox", { name: /Suggestions/ });
+  await expect(toggle).toBeChecked();
+  try {
+    await toggle.uncheck();
+    await expect(page.locator(".bulb")).toHaveCount(0);
+    await toggle.check();
+    await expect(page.locator(".bulb")).toHaveCount(1);
+  } finally {
+    // later tests need the bulb whatever happened here
+    await fetch(`${base()}/api/settings/features`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ suggestions: true, neverSuggest: [] }) });
+  }
+});
+
+test("teaching empty states: Files, Console, Journal", async ({ page }) => {
+  // a fresh controller: no library files, no console lines, no journal events
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => {
+      const msg = JSON.parse(String(m)) as WsMsg;
+      if (msg.type === "hello") ws.send(JSON.stringify({ ...msg, library: [], console: [] }));
+      else if (msg.type === "library") ws.send(JSON.stringify({ ...msg, files: [] }));
+      else if (msg.type !== "console" && msg.type !== "offsetChange") ws.send(m);
+    });
+  });
+  await page.route(/\/api\/events/, (r) => r.fulfill({ json: { events: [], nextBefore: undefined, types: [], sources: [] } }));
+  await open(page, { theme: "dark" });
+  const body = page.locator(".other-body");
+  await expect(body.locator(".teach")).toContainText("No files yet");
+  await expect(body.locator(".teach").getByRole("button", { name: "Choose files" })).toBeVisible();
+  await body.screenshot({ path: `${OUT}empty-files-dark.png` });
+  await page.getByRole("tablist", { name: "Tools" }).getByRole("tab", { name: "Console" }).click();
+  await expect(body.locator(".teach")).toContainText("Nothing sent yet");
+  await body.locator(".teach").getByRole("button", { name: "Type a command" }).click();
+  await expect(page.locator(".mdi input")).toBeFocused();
+  await body.screenshot({ path: `${OUT}empty-console-dark.png` });
+  await page.getByRole("tablist", { name: "Tools" }).getByRole("tab", { name: "Journal" }).click();
+  await expect(body.locator(".teach")).toContainText("The journal is empty", { timeout: 5000 });
+  await body.screenshot({ path: `${OUT}empty-journal-dark.png` });
+  await body.locator(".teach").getByRole("button", { name: "Open the Console" }).click();
+  await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab", { name: "Console" })).toHaveAttribute("aria-selected", "true");
+});
+
+// ---------------------------------------------------------------------------
+// phone
+// ---------------------------------------------------------------------------
 
 const PHONE_TABS = [
   ["machine", "Machine"],
@@ -193,9 +477,12 @@ for (const theme of THEMES) {
   test(`phone ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, { theme });
+    await showFileOnBed(page);
     for (const [id, label] of PHONE_TABS) {
       await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: label }).click();
       await page.waitForTimeout(400);
+      if (id === "machine" || id === "bed") await expect(page.locator(".job-card")).toContainText("pocket-e2e.nc");
+      if (id === "more") await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Probe", "Camera", "Settings"]);
       await stopReachable(page, ".mstop");
       await noHorizontalScroll(page);
       await page.screenshot({ path: `${OUT}phone-${id}-${theme}.png` });
@@ -208,8 +495,24 @@ for (const theme of THEMES) {
   });
 }
 
+test("phone: the suggestion popover fits the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tap = await tapSocket(page);
+  await open(page, { theme: "dark" });
+  await tap.ready;
+  tap.inject({ type: "suggestions", suggestions: [SUGGESTION] });
+  await page.getByRole("button", { name: "Suggestions (1)" }).click();
+  const pop = page.getByRole("dialog", { name: "Suggestion" });
+  await expect(pop).toBeVisible();
+  const b = await pop.boundingBox();
+  expect(b && b.x >= 0 && b.x + b.width <= 390).toBeTruthy();
+  await noHorizontalScroll(page);
+  await stopReachable(page, ".mstop");
+  await page.screenshot({ path: `${OUT}phone-suggestion-dark.png`, animations: "disabled" });
+});
+
 // ---------------------------------------------------------------------------
-// 4th axis + part model: the demo part's rotary setup 2 with its generated STL
+// Part open: the job strip's Part mode, then a run (4th axis + part model)
 // ---------------------------------------------------------------------------
 
 const ROTARY_GCODE = `( e2e: wrap around the rotary axis )
@@ -221,8 +524,6 @@ G0 Z20
 G0 A0
 M30
 `;
-
-type WsMsg = { type: string; [k: string]: unknown };
 
 async function wsSession(fn: (send: (m: object) => void, next: (pred: (m: WsMsg) => boolean) => Promise<WsMsg>) => Promise<void>): Promise<void> {
   const ws = new WebSocket(`${base().replace("http", "ws")}/ws`);
@@ -252,11 +553,31 @@ async function wsSession(fn: (send: (m: object) => void, next: (pred: (m: WsMsg)
   }
 }
 
-async function showOnBed(page: Page, name: string): Promise<void> {
-  await page.keyboard.press("ControlOrMeta+k");
-  await page.locator(".palette input").fill(`show on bed ${name}`);
-  await page.keyboard.press("Enter");
-}
+test("job strip: Part mode (no run), drawer, Part tab, close", async ({ page }) => {
+  await open(page, { theme: "dark" });
+  await strip(page).getByRole("button", { name: /Open a Part|Parts/ }).click();
+  await page.getByRole("menu", { name: "Parts" }).getByRole("menuitem", { name: /Menorah insert/ }).click();
+  const ps = partStrip(page);
+  await expect(ps).toContainText("Menorah insert", { timeout: 10000 });
+  await expect(ps).toContainText("No run yet");
+  // the Part tab appears among the side tabs while a Part is open
+  await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab", { name: "Part" })).toBeVisible();
+  await ps.getByRole("button", { name: "Expand the Part view" }).click();
+  const drawer = page.getByRole("region", { name: "Part view" });
+  await expect(drawer).toBeVisible();
+  // the drawer covers at most about 60% of the bed column
+  const d = await drawer.boundingBox();
+  const c = await page.locator(".centre").boundingBox();
+  expect(d && c && d.height <= c.height * 0.62).toBeTruthy();
+  await stopReachable(page, ".top .stop");
+  await page.screenshot({ path: `${OUT}desktop-strip-part-drawer-dark.png` });
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await ps.screenshot({ path: `${OUT}strip-part-norun-dark.png` });
+  await ps.getByRole("button", { name: "Close the Part" }).click();
+  await expect(strip(page)).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab", { name: "Part" })).toHaveCount(0);
+});
 
 test.describe.serial("4th axis and part model", () => {
   test.beforeAll(async () => {
@@ -284,6 +605,37 @@ test.describe.serial("4th axis and part model", () => {
   });
 
   for (const theme of THEMES) {
+    test(`job strip: Part run with piece, setups and the person's next step (${theme})`, async ({ page }) => {
+      await open(page, { theme });
+      const ps = partStrip(page);
+      await expect(ps).toContainText("Menorah insert", { timeout: 10000 });
+      await expect(ps).toContainText("Run · 1 piece");
+      await expect(ps.locator(".job-piece")).toContainText("1");
+      await expect(ps.locator(".setpill.done")).toContainText("Setup 1");
+      await expect(ps.locator(".setpill.done")).toBeVisible();
+      await expect(ps.locator(".setpill.current")).toContainText("Setup 2");
+      // Op 20 is a manual step, so the person is needed now
+      await expect(ps.locator(".job-next")).toContainText(/You now/);
+      await expect(ps.locator(".job-next")).toContainText("Move the bar to the rotary chuck");
+      await ps.screenshot({ path: `${OUT}strip-part-run-${theme}.png` });
+      await ps.getByRole("button", { name: "Expand the Part view" }).click();
+      await expect(page.getByRole("region", { name: "Part view" })).toBeVisible();
+      await stopReachable(page, ".top .stop");
+      await page.screenshot({ path: `${OUT}desktop-strip-part-run-${theme}.png` });
+    });
+
+    test(`phone: the Part run card (${theme})`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page, { theme });
+      const card = page.locator(".job-card.part");
+      await expect(card).toContainText("Menorah insert", { timeout: 10000 });
+      await expect(card).toContainText("piece 1/1");
+      await expect(card).toContainText("You now: Move the bar to the rotary chuck");
+      await stopReachable(page, ".mstop");
+      await noHorizontalScroll(page);
+      await page.screenshot({ path: `${OUT}phone-part-run-${theme}.png` });
+    });
+
     test(`rotary setup on the bed, 3D (${theme})`, async ({ page }) => {
       await open(page, { theme, preset: "run", ui: { bedView: "3d" } });
       await showOnBed(page, "menorah-rotary");
@@ -294,7 +646,7 @@ test.describe.serial("4th axis and part model", () => {
     });
 
     test(`rotary setup on the bed, Front + Top (${theme})`, async ({ page }) => {
-      await open(page, { theme, preset: "run", ui: { bedView: "front" } });
+      await open(page, { theme, preset: "operate", ui: { bedView: "front" } });
       await showOnBed(page, "menorah-rotary");
       await expect(page.locator(".bed-svg .rotary")).toBeVisible({ timeout: 10000 });
       await expect(page.locator(".bed-svg .model-sil polygon")).toBeVisible({ timeout: 10000 });
@@ -306,7 +658,7 @@ test.describe.serial("4th axis and part model", () => {
     });
 
     test(`part model in the Part tab (${theme})`, async ({ page }) => {
-      await open(page, { theme, preset: "inspect" });
+      await open(page, { theme, preset: "review" });
       await page.keyboard.press("ControlOrMeta+k");
       await page.locator(".palette input").fill("Open Part");
       await page.keyboard.press("Enter");

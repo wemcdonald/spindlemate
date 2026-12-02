@@ -1,0 +1,18 @@
+;@MKR|STOCK|X=80|Y=60|Z=8
+;@MKR|TOOL|T1|D=6|FLAT
+;@MKR|TOOLPATH|Face|T1
+; bracket-op2-face: face side B from +0.5 down to 0.
+G90 G21 G54
+T1 M6
+S12000 M3
+G0 Z5
+G0 X-4 Y0
+G1 Z0.5 F300
+G1 X84 F1200
+G1 Y5
+G1 X-4
+G1 Z0
+G1 X84
+G0 Z5
+M5
+M30
