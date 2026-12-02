@@ -118,7 +118,9 @@ export function sessionTimeline(events: EventRow[], opts: { from?: number | unde
   const pendingPlays = new Map<string, { at: number; libraryId: string | undefined; md5: string | undefined; name: string }>();
   let planOpen = false;
   let lastActivity: number | undefined;
+  /** The file that may still be running (for gaps), and the last file played (for its notifications). */
   let job: TimelineEntry | undefined;
+  let lastFile: TimelineEntry | undefined;
   let lastProbeLineAt = 0;
 
   const jobEnd = (j: TimelineEntry): number | undefined => {
@@ -137,8 +139,11 @@ export function sessionTimeline(events: EventRow[], opts: { from?: number | unde
       let running = false;
       if (job) {
         const end = jobEnd(job);
-        if (end === undefined) running = true;
-        else since = Math.max(since, end);
+        if (end === undefined) {
+          // A job with no recorded end or estimate: assume it ran until this row, so later gaps still show.
+          running = true;
+          job = undefined;
+        } else since = Math.max(since, end);
       }
       if (!running && e.at - since > GAP_MS) {
         const ms = e.at - since;
@@ -220,6 +225,7 @@ export function sessionTimeline(events: EventRow[], opts: { from?: number | unde
           const e = entry(ev.ts, "file", `Played ${name}${d.again ? " again" : ""}`, d);
           push(e);
           job = e;
+          lastFile = e;
           pendingPlays.delete(path);
           break;
         }
@@ -352,13 +358,14 @@ export function sessionTimeline(events: EventRow[], opts: { from?: number | unde
       }
       case "notify": {
         const title = String(p["title"] ?? "");
-        if (!job || job.data.kind !== "file") break;
+        const f = lastFile;
+        if (!f || f.data.kind !== "file" || f.data.endedAt !== undefined) break;
         if (/^Tool change needed/.test(title)) {
           const tool = Number(/(\d+)/.exec(String(p["body"] ?? ""))?.[1] ?? NaN);
-          job.data.toolChanges.push({ at: ev.ts, tool: Number.isFinite(tool) ? tool : undefined });
+          f.data.toolChanges.push({ at: ev.ts, tool: Number.isFinite(tool) ? tool : undefined });
         } else if (/^Job (finished|failed|aborted)/.test(title)) {
-          job.data.endedAt = ev.ts;
-          job.data.failed = !/finished/.test(title);
+          f.data.endedAt = ev.ts;
+          f.data.failed = !/finished/.test(title);
           touch(ev.ts);
           job = undefined;
         }

@@ -64,6 +64,9 @@ describe("sessionTimeline: the M4 story", () => {
     expect(entries.map((e) => e.kind)).toEqual(["mdi", "gap", "mdi", "file", "mdi"]);
     expect(entries[1]!.text).toBe("3 h 0 min, no commands");
     expect(defaultSpan(entries)!.from).toBe(at(10, 0));
+    // A job with no recorded end or estimate covers the time until the next row, not after it.
+    const k = new Journal().cmd(at(8, 0), "play /sd/gcodes/unknown.nc").cmd(at(8, 20), "G0 X1").cmd(at(8, 30), "G0 X2");
+    expect(sessionTimeline(k.rows).map((e) => e.kind)).toEqual(["file", "mdi", "gap", "mdi"]);
   });
 
   it("joins a typed probe with its zero (not flagged), and represents tool changes and M491", () => {
