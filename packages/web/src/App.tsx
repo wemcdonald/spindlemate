@@ -8,6 +8,7 @@ import { PhoneMain } from "./components/shell/Phone.tsx";
 import { TopBar } from "./components/shell/TopBar.tsx";
 import { useViewport } from "./components/shell/useViewport.ts";
 import { Workspace } from "./components/shell/Workspace.tsx";
+import { SettingsPage } from "./components/settings/SettingsPage.tsx";
 import { Toasts } from "./components/Toasts.tsx";
 import { feedHold } from "./machine.ts";
 import { useStore } from "./store.ts";
@@ -46,6 +47,7 @@ function useGlobalKeys(): void {
 export function App() {
   useApplyTheme();
   useGlobalKeys();
+  const settingsOpen = useUi((s) => s.settingsOpen);
   const session = useStore((s) => s.session);
   const { mode } = useViewport();
   if (!session) return <div className="login dim">Connecting…</div>;
@@ -56,7 +58,11 @@ export function App() {
       <TopBar phone={phone} />
       <PasswordBanner />
       <AttentionArea phone={phone} />
-      {phone ? <PhoneMain /> : <Workspace mode={mode} />}
+      {settingsOpen && <SettingsPage phone={phone} />}
+      {/* kept mounted under Settings so unsaved edits and the copilot's draft survive */}
+      <div className="app-body" hidden={settingsOpen}>
+        {phone ? <PhoneMain /> : <Workspace mode={mode} />}
+      </div>
       <ConceptHost />
       <Toasts />
       <Palette />

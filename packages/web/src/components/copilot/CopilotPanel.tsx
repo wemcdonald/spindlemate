@@ -3,7 +3,7 @@ import type { CopilotDisplayMessage, ProcessDraft } from "@mc/protocol";
 import { isPlanPending, planActions, usePlanBusy, usePlanList } from "../../plans.ts";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
-import { useUi } from "../../ui.ts";
+import { openSettings, useUi } from "../../ui.ts";
 import { draftStarter, unsureHead } from "../part/sheetModel.ts";
 import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
@@ -56,14 +56,15 @@ function Message({ m }: { m: CopilotDisplayMessage }) {
 function ProviderHint() {
   const ai = useStore((s) => s.settings?.ai);
   if (ai === undefined) return null;
-  if (ai.provider === "openai" && !ai.hasApiKey) {
-    return (
-      <div className="banner banner-warn small" role="status">
-        The AI provider is not configured: the OpenAI-compatible provider needs an API key. Add one under Settings → AI.
-      </div>
-    );
-  }
-  return null;
+  if (ai.keySource !== "none") return null;
+  return (
+    <div className="banner banner-warn small" role="status">
+      {ai.provider === "anthropic" ? "The copilot has no API key, so it can't answer yet. " : "No API key for the OpenAI-compatible server (a local one may not need it). "}
+      <button className="link small" onClick={() => openSettings("copilot")}>
+        Settings → Copilot
+      </button>
+    </div>
+  );
 }
 
 /** Conversation picker + New, in the Copilot pane header. */

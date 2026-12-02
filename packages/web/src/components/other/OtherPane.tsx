@@ -8,7 +8,6 @@ import { CameraPanel } from "./CameraPanel.tsx";
 import { FilesPanel } from "./FilesPanel.tsx";
 import { Journal } from "./Journal.tsx";
 import { ProbingPanel } from "./ProbingPanel.tsx";
-import { SettingsPanel } from "./SettingsPanel.tsx";
 
 /** Right-column width (px) from which Other can show two tabs side by side. */
 export const SPLIT_MIN = 600;
@@ -33,8 +32,6 @@ export function TabContent({ tab }: { tab: OtherTab }): ReactNode {
       return <CameraPanel />;
     case "part":
       return <PartTab />;
-    case "settings":
-      return <SettingsPanel />;
   }
 }
 
@@ -93,7 +90,7 @@ function MoreMenu({ current, split }: { current: OtherTab; split: OtherTab | und
 
 /**
  * Tab strip for the Other pane header: Files, Console, Journal (and Part while one is open), with
- * Probe, Camera and Settings under More. `all` lists every tab inline (phone).
+ * Probe and Camera under More. `all` lists every tab inline (phone).
  */
 export function OtherTabsHeader({ wide, all }: { wide: boolean; all?: boolean }) {
   const { tab, split: split0, partOpen } = useShownTabs();

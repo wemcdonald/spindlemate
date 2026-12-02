@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { Suggestion } from "@mc/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
-import { openConcept, openTab } from "../../ui.ts";
+import { openConcept, openSettings, openTab } from "../../ui.ts";
 import { send } from "../../ws.ts";
 import { requestDraft } from "../part/draftRequest.ts";
 import { Icon } from "./icons.tsx";
@@ -100,7 +100,7 @@ function NoSuggestions({ onDone }: { onDone: () => void }) {
         <button
           className="small ghost"
           onClick={() => {
-            openTab("settings");
+            openSettings("features");
             onDone();
           }}
         >

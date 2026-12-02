@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 /**
  * Smoke: the desktop layout in both themes, tablet and phone widths, the 3D bed, focus and the palette,
  * the job strip (plain file and Part), the suggestions lightbulb, the draft sheet host and
- * Settings → Features. Screenshots go to packages/web/test-results/. STOP must be visible and on
+ * Settings (its own page) → Features. Screenshots go to packages/web/test-results/. STOP must be visible and on
  * top everywhere.
  */
 
@@ -155,13 +155,13 @@ test("a layout saved with the old presets opens as it was; it is saved as the on
   expect(saved["layouts"]).toBeUndefined();
 });
 
-test("side tabs: Files, Console, Journal, and Probe / Camera / Settings under More", async ({ page }) => {
+test("side tabs: Files, Console, Journal, and Probe / Camera under More", async ({ page }) => {
   await open(page, { theme: "dark" });
   const tabs = page.getByRole("tablist", { name: "Tools" });
   await expect(tabs.getByRole("tab")).toHaveText(["Files", "Console", "Journal"]);
   await page.getByRole("button", { name: /^More/ }).click();
   const menu = page.getByRole("menu", { name: "More tools" });
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["Probe", "Camera", "Settings"]);
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Probe", "Camera"]);
   await page.screenshot({ path: `${OUT}desktop-more-menu-dark.png`, animations: "disabled" });
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
@@ -409,8 +409,8 @@ test("a draft suggestion asks for the draft and opens the sheet beside the Copil
 
 test("Settings → Features: suggestions on/off hides the bulb, optional features listed", async ({ page }) => {
   await open(page, { theme: "dark" });
-  await page.getByRole("button", { name: /^More/ }).click();
-  await page.getByRole("menuitemradio", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Features/ }).click();
   const features = page.getByRole("group", { name: "Features" });
   await expect(features).toBeVisible();
   await expect(features.getByRole("list", { name: "Optional features" }).getByRole("listitem")).toHaveCount(5);
@@ -480,7 +480,7 @@ for (const theme of THEMES) {
       await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: label }).click();
       await page.waitForTimeout(400);
       if (id === "machine" || id === "bed") await expect(page.locator(".job-card")).toContainText("pocket-e2e.nc");
-      if (id === "more") await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Probe", "Camera", "Settings"]);
+      if (id === "more") await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Probe", "Camera"]);
       await stopReachable(page, ".mstop");
       await noHorizontalScroll(page);
       await page.screenshot({ path: `${OUT}phone-${id}-${theme}.png` });

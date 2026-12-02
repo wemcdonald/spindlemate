@@ -132,12 +132,58 @@ export type ClientMessage =
 // --- settings, auth, events (REST under /api) ---
 
 export type AiProvider = "anthropic" | "openai";
+/** How long the model thinks before answering (Anthropic). */
+export type AiEffort = "low" | "medium" | "high" | "xhigh" | "max";
+export const AI_EFFORTS: readonly AiEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export interface AiSettings {
   provider: AiProvider;
   model: string;
   baseUrl: string | undefined;
   apiKey: string | undefined;
+  /** undefined: the server's environment (AI_EFFORT), else medium */
+  effort?: AiEffort | undefined;
+  /** Anthropic: server-side refusal fallbacks. undefined: on */
+  fallbacks?: boolean | undefined;
+  /** longest reply, tokens. undefined: the provider default */
+  maxTokens?: number | undefined;
+}
+
+/** Where the copilot's API key comes from: stored in Settings, the server's environment, or nowhere found. */
+export type AiKeySource = "stored" | "env" | "none";
+
+/** One model the provider offers (`GET /api/ai/models`). */
+export interface AiModelChoice {
+  id: string;
+  /** "Claude Opus 5.5" */
+  name: string;
+  /** model family as the provider reports it (opus, sonnet, haiku, fable…) */
+  line: string | undefined;
+  /** one line on when to pick it, for the families we know */
+  note: string | undefined;
+  /** the newest of its family: shown before "Show all" */
+  featured: boolean;
+  /** thinking levels it supports; undefined when the provider doesn't say */
+  efforts: AiEffort[] | undefined;
+}
+
+export interface AiModelList {
+  provider: AiProvider;
+  models: AiModelChoice[];
+  /** "provider": asked the provider; "builtin": the models this version knows (the provider couldn't be asked) */
+  source: "provider" | "builtin";
+  /** why the provider couldn't be asked */
+  error: string | undefined;
+}
+
+/** `POST /api/ai/test` */
+export interface AiTestResult {
+  ok: boolean;
+  model: string;
+  ms: number;
+  /** what the model answered */
+  reply: string | undefined;
+  error: string | undefined;
 }
 
 export interface CameraSettings {
@@ -149,7 +195,21 @@ export interface CameraSettings {
 export interface PublicSettings {
   safety: SafetyConfig;
   approvalMode: ApprovalMode;
-  ai: { provider: AiProvider; model: string; baseUrl: string | undefined; hasApiKey: boolean };
+  ai: {
+    provider: AiProvider;
+    model: string;
+    baseUrl: string | undefined;
+    hasApiKey: boolean;
+    /** where the key in use comes from (the key itself never leaves the server) */
+    keySource: AiKeySource;
+    /** the environment variable holding it, when keySource is "env" */
+    envKey: string | undefined;
+    /** stored value; undefined = the server default (`effortDefault`) */
+    effort: AiEffort | undefined;
+    effortDefault: AiEffort;
+    fallbacks: boolean;
+    maxTokens: number | undefined;
+  };
   auth: { hasPassword: boolean };
   mcpTokens: { id: string; name: string; createdAt: number }[];
   camera: CameraSettings;
@@ -170,6 +230,11 @@ export interface AiSettingsInput {
   model: string;
   baseUrl: string | undefined;
   apiKey?: string | undefined;
+  /** omit to keep; null to go back to the default */
+  effort?: AiEffort | null | undefined;
+  fallbacks?: boolean | undefined;
+  /** omit to keep; null for the provider default */
+  maxTokens?: number | null | undefined;
 }
 
 /** `GET /api/session` */

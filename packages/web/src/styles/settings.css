@@ -1,0 +1,390 @@
+/* Settings page (gear in the top bar): section list + one section; the Copilot section's cards. */
+
+.app-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.app-body[hidden] {
+  display: none;
+}
+.iconbtn.on {
+  background: var(--s3);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.set-page {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  background: var(--bg);
+}
+.set-side {
+  background: var(--s1);
+  border-right: 1px solid var(--line);
+  padding: 14px 10px;
+  overflow: auto;
+}
+.set-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+.set-back:hover {
+  color: var(--text);
+}
+.set-title {
+  font-size: 18px;
+  margin: 0 8px 10px;
+}
+.set-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.set-nav-i {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  padding: 7px 9px;
+  border-radius: 7px;
+  font-size: 13.5px;
+}
+.set-nav-i:hover {
+  background: var(--s2);
+  color: var(--text);
+}
+.set-nav-i.on {
+  background: var(--s3);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.set-nav-l {
+  flex: 1;
+}
+.set-nav-st {
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.set-nav-st.warn {
+  color: var(--warn);
+}
+.set-main {
+  overflow: auto;
+  padding: 22px 36px 60px;
+}
+.set-sec {
+  max-width: 760px;
+}
+.set-sec h1 {
+  font-size: 22px;
+  margin: 0 0 4px;
+}
+.set-blurb {
+  color: var(--dim);
+  margin: 0 0 18px;
+  font-size: 13.5px;
+}
+/* the old fieldsets become cards; a section's only card doesn't repeat the section's name */
+.set-sec .settings-section {
+  background: var(--s1);
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-bottom: 14px;
+}
+.set-sec.solo .settings-section > legend {
+  /* kept for screen readers (the fieldset's name), hidden on screen */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.set-sec .settings-section > legend {
+  font: 600 14px var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+  padding: 0 6px;
+}
+
+/* ---- Copilot section ---- */
+.cs-card {
+  background: var(--s1);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+.cs-card h3 {
+  margin: 0 0 3px;
+  font-size: 14px;
+}
+.cs-why {
+  color: var(--dim);
+  font-size: 12.5px;
+  margin: 0 0 12px;
+}
+.cs-radio {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line2);
+  flex: none;
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 7px;
+}
+.on > .cs-radio,
+.on > b > .cs-radio {
+  border-color: var(--accent);
+  background: radial-gradient(var(--accent) 0 3.5px, transparent 4px);
+}
+.cs-prov {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.cs-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  text-align: left;
+  white-space: normal;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  padding: 11px 13px;
+  background: var(--bg);
+}
+.cs-opt b {
+  font-size: 13.5px;
+}
+.cs-opt span {
+  color: var(--dim);
+  font-size: 12px;
+}
+.cs-opt.on,
+.cs-model.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+  background: color-mix(in oklab, var(--accent) 7%, var(--bg));
+}
+.cs-models {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cs-model {
+  display: grid;
+  grid-template-columns: 22px auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  text-align: left;
+  white-space: normal;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  background: var(--bg);
+}
+.cs-model b {
+  font-size: 13.5px;
+}
+.cs-model .codetag {
+  justify-self: end;
+}
+.cs-model-d {
+  grid-column: 2 / 4;
+  color: var(--dim);
+  font-size: 12px;
+}
+.cs-models-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.cs-typed {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cs-note.warn {
+  color: var(--warn);
+  font-size: 12.5px;
+  margin: 0 0 4px;
+}
+.cs-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.cs-seg button {
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--dim);
+  padding: 6px 13px;
+  font-size: 12.5px;
+}
+.cs-seg button:last-child {
+  border-right: 0;
+}
+.cs-seg button.on {
+  background: var(--s3);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.cs-seg small {
+  color: var(--faint);
+}
+.cs-keyline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.cs-keyline small {
+  display: block;
+  color: var(--dim);
+  font-size: 12px;
+}
+.cs-keyico {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: color-mix(in oklab, var(--ok) 16%, transparent);
+  color: var(--ok);
+}
+.cs-keyico.none {
+  background: color-mix(in oklab, var(--warn) 16%, transparent);
+  color: var(--warn);
+}
+.cs-keyentry {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  align-items: center;
+}
+.cs-keyentry input {
+  flex: 1;
+  min-width: 0;
+}
+.cs-test {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+.cs-ok {
+  color: var(--ok);
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.cs-bad {
+  color: var(--bad);
+}
+.cs-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cs-mode {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+  padding: 5px 2px;
+  font-size: 13px;
+}
+.cs-adv {
+  margin: 0 0 14px;
+}
+.cs-adv > summary {
+  cursor: pointer;
+  color: var(--dim);
+  font-size: 13px;
+  padding: 4px 2px;
+}
+.cs-adv-b {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 14px;
+  padding: 12px 2px 4px;
+}
+.cs-savebar {
+  position: sticky;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin: 0 0 14px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--s2);
+  box-shadow: 0 10px 24px -12px #0008;
+  font-size: 13px;
+}
+
+/* ---- phone ---- */
+.set-page.phone {
+  display: block;
+  overflow: auto;
+  padding: 10px 14px 100px;
+}
+.set-page.phone .set-title {
+  margin: 4px 2px 10px;
+  font-size: 20px;
+}
+.set-page.phone .set-nav-i {
+  padding: 13px 10px;
+  font-size: 14.5px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.set-page.phone .set-nav-i.on {
+  box-shadow: none;
+}
+.set-page.phone .set-sec h1 {
+  font-size: 20px;
+}
+.app.is-phone .set-page .mstop {
+  bottom: calc(14px + env(safe-area-inset-bottom));
+}
+@media (max-width: 1100px) {
+  .set-main {
+    padding: 18px 20px 60px;
+  }
+}

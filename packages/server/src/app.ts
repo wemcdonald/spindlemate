@@ -24,7 +24,9 @@ import type { Library } from "./library.js";
 import { SD_GCODE_DIR, type JobService } from "./jobs.js";
 import type { Auth } from "./auth.js";
 import type { CameraBroker } from "./camera.js";
-import { ValidationError, WRITABLE_KEYS, type Settings, type WritableKey } from "./settings.js";
+import { validateAi, ValidationError, WRITABLE_KEYS, type Settings, type WritableKey } from "./settings.js";
+import { listModels, testConnection, type AdminDeps } from "./copilot/admin.js";
+import { effectiveAiSettings } from "./copilot/factory.js";
 import { toolChangeLine, toolContinueLine, toolMeasureLine, type ToolContext } from "./toolChange.js";
 
 export interface AppOptions {
@@ -33,6 +35,8 @@ export interface AppOptions {
   library: Library;
   jobs: JobService;
   settings: Settings;
+  /** tests: stand-ins for the AI provider clients behind Settings → Copilot */
+  aiAdmin?: AdminDeps;
   auth: Auth;
   camera: CameraBroker;
   webDist: string | undefined;
@@ -241,6 +245,31 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     const view = settings.publicView();
     broadcast({ type: "settings", settings: view });
     return view;
+  });
+
+  // --- Settings → Copilot: the provider's models, and a connection test (keys stay here) ---
+  app.get<{ Querystring: { provider?: string; baseUrl?: string } }>("/api/ai/models", async (req) => {
+    const stored = settings.get("ai");
+    const provider = req.query.provider === "openai" || req.query.provider === "anthropic" ? req.query.provider : stored.provider;
+    const same = provider === stored.provider;
+    const baseUrl = req.query.baseUrl !== undefined ? req.query.baseUrl.trim() || undefined : same ? stored.baseUrl : undefined;
+    return listModels(effectiveAiSettings({ ...stored, provider, baseUrl, apiKey: same ? stored.apiKey : undefined }), o.aiAdmin);
+  });
+  app.post<{ Body: unknown }>("/api/ai/test", async (req, reply) => {
+    const stored = settings.get("ai");
+    let draft = stored;
+    const body = req.body;
+    if (typeof body === "object" && body !== null && Object.keys(body).length > 0) {
+      try {
+        draft = validateAi(body, stored);
+      } catch (e) {
+        if (e instanceof ValidationError) return reply.code(400).send({ error: e.message });
+        throw e;
+      }
+    }
+    const r = await testConnection(effectiveAiSettings(draft), o.aiAdmin);
+    store.log("ui", "ai.test", { ok: r.ok, model: r.model, ms: r.ms, error: r.error });
+    return r;
   });
 
   // --- camera viewers: binary JPEG frames, JSON text for status ---

@@ -4,7 +4,7 @@ import { fmtAge, useLive, useNow } from "../../live.ts";
 import { stateBand, stopAll } from "../../machine.ts";
 import { useStore } from "../../store.ts";
 import { useResolvedTheme } from "../../theme.ts";
-import { setTheme, useUi } from "../../ui.ts";
+import { closeSettings, openSettings, setTheme, useUi } from "../../ui.ts";
 import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
 import { Icon } from "./icons.tsx";
@@ -84,6 +84,15 @@ function AiLockPill() {
   );
 }
 
+function SettingsButton() {
+  const open = useUi((s) => s.settingsOpen);
+  return (
+    <button className={`iconbtn ${open ? "on" : ""}`} aria-pressed={open} onClick={() => (open ? closeSettings() : openSettings())} aria-label="Settings" title={open ? "Back to the machine" : "Settings"}>
+      <Icon.gear />
+    </button>
+  );
+}
+
 function ThemeToggle() {
   const t = useResolvedTheme();
   const next = t === "dark" ? "light" : "dark";
@@ -121,6 +130,7 @@ export function TopBar({ phone }: { phone: boolean }) {
           <Icon.search />
         </button>
       )}
+      <SettingsButton />
       <ThemeToggle />
       {!phone && <StopButton />}
     </header>

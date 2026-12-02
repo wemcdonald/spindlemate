@@ -1,7 +1,10 @@
 import type { HomedRecord } from "./driver.js";
 import type Database from "better-sqlite3";
 import {
+  AI_EFFORTS,
   DEFAULT_SAFETY_CONFIG,
+  type AiEffort,
+  type AiKeySource,
   type AiProvider,
   type AiSettings,
   type ApprovalMode,
@@ -152,12 +155,50 @@ export function validateAi(v: unknown, current: AiSettings): AiSettings {
       throw new ValidationError("baseUrl must be an http(s) URL");
     }
   }
-  let apiKey = current.apiKey;
+  // A stored key belongs to its provider: switching provider drops it unless a new one comes along.
+  let apiKey = provider === current.provider ? current.apiKey : undefined;
   if (v["apiKey"] !== undefined) {
     if (typeof v["apiKey"] !== "string") throw new ValidationError("apiKey must be a string");
     apiKey = v["apiKey"].trim() || undefined; // "" clears
   }
-  return { provider: provider as AiProvider, model, baseUrl, apiKey };
+  let effort = current.effort;
+  if (v["effort"] === null) effort = undefined;
+  else if (v["effort"] !== undefined) {
+    if (typeof v["effort"] !== "string" || !(AI_EFFORTS as readonly string[]).includes(v["effort"])) throw new ValidationError(`effort must be one of ${AI_EFFORTS.join(", ")}`);
+    effort = v["effort"] as AiEffort;
+  }
+  let fallbacks = current.fallbacks;
+  if (v["fallbacks"] !== undefined) {
+    if (typeof v["fallbacks"] !== "boolean") throw new ValidationError("fallbacks must be true or false");
+    fallbacks = v["fallbacks"];
+  }
+  let maxTokens = current.maxTokens;
+  if (v["maxTokens"] === null) maxTokens = undefined;
+  else if (v["maxTokens"] !== undefined) {
+    const n = v["maxTokens"];
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1024 || n > 128_000) throw new ValidationError("maxTokens must be a whole number from 1024 to 128000");
+    maxTokens = n;
+  }
+  return { provider: provider as AiProvider, model, baseUrl, apiKey, effort, fallbacks, maxTokens };
+}
+
+/** Environment variables a provider's key can come from, in the order they're used. */
+const ENV_KEYS: Record<AiProvider, readonly string[]> = {
+  anthropic: ["AI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+  openai: ["OPENAI_API_KEY"],
+};
+
+/** Where the key in use comes from, and which variable (never the key itself). */
+export function keySource(ai: AiSettings, env: NodeJS.ProcessEnv = process.env): { keySource: AiKeySource; envKey: string | undefined } {
+  if (ai.apiKey !== undefined) return { keySource: "stored", envKey: undefined };
+  const name = ENV_KEYS[ai.provider].find((k) => (env[k] ?? "") !== "");
+  return name ? { keySource: "env", envKey: name } : { keySource: "none", envKey: undefined };
+}
+
+/** The thinking level used when Settings leaves it unset: AI_EFFORT, else medium. */
+export function effortDefault(env: NodeJS.ProcessEnv = process.env): AiEffort {
+  const e = env["AI_EFFORT"];
+  return e !== undefined && (AI_EFFORTS as readonly string[]).includes(e) ? (e as AiEffort) : "medium";
 }
 
 /** Typed key/value settings (JSON values) on the Store's SQLite db. */
@@ -212,12 +253,22 @@ export class Settings {
   }
 
   /** Browser-safe view: no API key, no hashes. */
-  publicView(): PublicSettings {
+  publicView(env: NodeJS.ProcessEnv = process.env): PublicSettings {
     const ai = this.get("ai");
     return {
       safety: this.get("safety"),
       approvalMode: this.get("approvalMode"),
-      ai: { provider: ai.provider, model: ai.model, baseUrl: ai.baseUrl, hasApiKey: ai.apiKey !== undefined },
+      ai: {
+        provider: ai.provider,
+        model: ai.model,
+        baseUrl: ai.baseUrl,
+        hasApiKey: ai.apiKey !== undefined,
+        ...keySource(ai, env),
+        effort: ai.effort,
+        effortDefault: effortDefault(env),
+        fallbacks: ai.fallbacks ?? env["AI_FALLBACKS"] !== "0",
+        maxTokens: ai.maxTokens,
+      },
       auth: { hasPassword: this.get("auth").passwordHash !== undefined },
       mcpTokens: this.get("mcpTokens").map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt })),
       camera: this.get("camera"),

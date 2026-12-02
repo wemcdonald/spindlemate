@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { DEFAULT_SAFETY_CONFIG, type EventsPage, type PublicSettings, type ServerMessage, type SessionInfo } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, type AiModelList, type AiTestResult, type EventsPage, type PublicSettings, type ServerMessage, type SessionInfo } from "@mc/protocol";
+import type { AdminDeps } from "../src/copilot/admin.js";
 import { buildApp } from "../src/app.js";
 import { Auth, hashPassword, verifyPassword } from "../src/auth.js";
 import { CameraBroker, type CameraSource } from "../src/camera.js";
@@ -27,7 +28,7 @@ class NullSource implements CameraSource {
   stop(): void {}
 }
 
-async function setup() {
+async function setup(aiAdmin?: AdminDeps) {
   // The driver is never started: no machine, no sockets.
   const driver = new MachineDriver({ ...DEFAULT_DRIVER_OPTIONS, host: undefined, transport: tcpTransport, readOnly: false, discoveryPort: undefined });
   const store = new Store(":memory:");
@@ -37,7 +38,7 @@ async function setup() {
   const auth = new Auth(store.db, settings);
   const source = new NullSource();
   const camera = new CameraBroker(source);
-  const app = await buildApp({ driver, store, library, jobs, settings, auth, camera, webDist: undefined, jogHeartbeatTimeoutMs: 400, logger: false });
+  const app = await buildApp({ driver, store, library, jobs, settings, auth, camera, webDist: undefined, jogHeartbeatTimeoutMs: 400, logger: false, ...(aiAdmin ? { aiAdmin } : {}) });
   await app.listen({ host: "127.0.0.1", port: 0 });
   cleanups.push(() => app.close());
   const addr = app.server.address();
@@ -57,12 +58,29 @@ async function setup() {
 const cookieOf = (h: Record<string, unknown>): string => String(h["set-cookie"]).split(";")[0] ?? "";
 
 describe("settings", () => {
+  it("Settings → Copilot asks the chosen provider for its models and tests a draft without saving it", async () => {
+    const asked: { provider: string; key: string | undefined }[] = [];
+    const { json, settings } = await setup({
+      anthropic: (s) => ((asked.push({ provider: s.provider, key: s.apiKey }), { models: { list: () => ({ async *[Symbol.asyncIterator]() { yield { id: "claude-opus-5-5", display_name: "Claude Opus 5.5", line: "opus", created_at: "2026-09-01T00:00:00Z", lifecycle: "active", capabilities: null }; } }) } }) as never),
+      provider: (s) => ({ id: "t", userMessage: () => [], toolResults: () => [], turn: async () => ({ assistant: [], text: `OK from ${s.model}`, toolCalls: [], stop: "end_turn", stopDetail: undefined }) }),
+    });
+    await json("PUT", "/api/settings/ai", { provider: "anthropic", model: "claude-opus-5-5", baseUrl: undefined, apiKey: "sk-ant-stored" });
+    const m = await json<AiModelList>("GET", "/api/ai/models?provider=anthropic");
+    expect(m.body).toMatchObject({ source: "provider", models: [{ id: "claude-opus-5-5", featured: true }] });
+    expect(asked).toEqual([{ provider: "anthropic", key: "sk-ant-stored" }]);
+    const t = await json<AiTestResult>("POST", "/api/ai/test", { provider: "anthropic", model: "claude-sonnet-5-5", baseUrl: undefined });
+    expect(t.body).toMatchObject({ ok: true, model: "claude-sonnet-5-5", reply: "OK from claude-sonnet-5-5" });
+    expect(settings.get("ai").model).toBe("claude-opus-5-5"); // a test doesn't save
+    expect((await json("POST", "/api/ai/test", { provider: "anthropic", model: "m", effort: "huge" })).status).toBe(400);
+  });
+
   it("returns defaults and never leaks the API key", async () => {
     const { json, store } = await setup();
     const r = await json<PublicSettings>("GET", "/api/settings");
     expect(r.body.safety).toEqual(DEFAULT_SAFETY_CONFIG);
     expect(r.body.approvalMode).toBe("plan_with_checkpoints");
-    expect(r.body.ai).toEqual({ provider: "anthropic", model: "claude-opus-5-5", hasApiKey: false });
+    expect(r.body.ai).toMatchObject({ provider: "anthropic", model: "claude-opus-5-5", hasApiKey: false, fallbacks: true });
+    expect(["env", "none"]).toContain(r.body.ai.keySource);
     expect(r.body.camera).toEqual({ source: "z1" });
     expect(r.body.auth.hasPassword).toBe(false);
 

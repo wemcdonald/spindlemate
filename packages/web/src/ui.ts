@@ -8,7 +8,9 @@ import type { PartSection } from "./components/part/Overview.tsx";
  */
 
 export type PaneId = "instrument" | "bed" | "copilot" | "other";
-export type OtherTab = "files" | "console" | "journal" | "probe" | "camera" | "settings" | "part";
+export type OtherTab = "files" | "console" | "journal" | "probe" | "camera" | "part";
+/** Sections of the Settings page (its own page since 2026-12-02, from the gear in the top bar). */
+export type SettingsSection = "copilot" | "machine" | "safety" | "rotary" | "camera" | "features" | "access";
 export type MobileTab = "machine" | "bed" | "copilot" | "more";
 export type ThemeChoice = "light" | "dark" | "system";
 export type BedView = "top" | "front" | "3d";
@@ -17,7 +19,7 @@ export type LayerId = "stock" | "plan" | "toolpath" | "origins" | "probe" | "lim
 /** Side tabs always on the strip. */
 export const CORE_TABS: readonly OtherTab[] = ["files", "console", "journal"];
 /** Side tabs under "More". */
-export const MORE_TABS: readonly OtherTab[] = ["probe", "camera", "settings"];
+export const MORE_TABS: readonly OtherTab[] = ["probe", "camera"];
 /** Every side tab. "part" only shows while a Part is open. */
 export const OTHER_TABS: readonly OtherTab[] = [...CORE_TABS, "part", ...MORE_TABS];
 export const TAB_LABEL: Record<OtherTab, string> = {
@@ -26,7 +28,6 @@ export const TAB_LABEL: Record<OtherTab, string> = {
   journal: "Journal",
   probe: "Probe",
   camera: "Camera",
-  settings: "Settings",
   part: "Part",
 };
 
@@ -113,6 +114,10 @@ export interface UiLayoutState {
   sheet: SheetState | undefined;
   /** A section the Part view should show next (`n` changes on every request). */
   partSection: { section: PartSection; n: number } | undefined;
+  /** The Settings page is showing (in place of the panes; the top bar and STOP stay). */
+  settingsOpen: boolean;
+  /** Its section; undefined: the first one (desktop) or the list of sections (phone). */
+  settingsSection: SettingsSection | undefined;
 }
 
 const KEY = "z1.ui.v1";
@@ -229,6 +234,8 @@ export const useUi = create<UiLayoutState>(() => ({
   conceptOpen: false,
   sheet: undefined,
   partSection: undefined,
+  settingsOpen: false,
+  settingsSection: undefined,
 }));
 
 useUi.subscribe((s, prev) => {
@@ -300,6 +307,15 @@ export function revealPane(pane: PaneId): void {
       copilotUnread: pane === "copilot" ? false : s.copilotUnread,
     };
   });
+}
+
+/** Open the Settings page, at a section (phone: undefined shows the list). */
+export function openSettings(section?: SettingsSection): void {
+  useUi.setState({ settingsOpen: true, settingsSection: section, paletteOpen: false });
+}
+
+export function closeSettings(): void {
+  useUi.setState({ settingsOpen: false });
 }
 
 export function setTheme(theme: ThemeChoice): void {

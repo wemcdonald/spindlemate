@@ -1,5 +1,6 @@
 import { AnthropicProvider } from "./anthropic.js";
 import { OpenAICompatibleProvider } from "./openai.js";
+import type { AiSettings as StoredAi } from "@mc/protocol";
 import type { AiSettings, Provider } from "./provider.js";
 
 /** Build a provider from settings. Anthropic is the default; keys stay server-side. */
@@ -38,5 +39,24 @@ export function aiSettingsFromEnv(env: NodeJS.ProcessEnv = process.env): AiSetti
     apiKey: (provider === "openai" ? env["OPENAI_API_KEY"] : env["AI_API_KEY"]) || undefined,
     ...(effort === "low" || effort === "medium" || effort === "high" || effort === "xhigh" || effort === "max" ? { effort } : {}),
     fallbacks: env["AI_FALLBACKS"] !== "0",
+  };
+}
+
+/**
+ * The settings the copilot runs with: what's stored in Settings wins; the environment (AI_*)
+ * fills what's left unset.
+ */
+export function effectiveAiSettings(s: StoredAi, env: NodeJS.ProcessEnv = process.env): AiSettings {
+  const e = aiSettingsFromEnv(env);
+  const fromEnv = s.provider === e.provider ? e : aiSettingsFromEnv({ ...env, AI_PROVIDER: s.provider });
+  return {
+    ...fromEnv,
+    provider: s.provider,
+    model: s.model || fromEnv.model,
+    baseUrl: s.baseUrl ?? fromEnv.baseUrl,
+    apiKey: s.apiKey ?? fromEnv.apiKey,
+    ...(s.effort !== undefined ? { effort: s.effort } : {}),
+    ...(s.fallbacks !== undefined ? { fallbacks: s.fallbacks } : {}),
+    ...(s.maxTokens !== undefined ? { maxTokens: s.maxTokens } : {}),
   };
 }

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { AiProvider, AiSettingsInput, ApprovalMode, CameraSettings, ConfirmCategory, PublicSettings, SafetyConfig } from "@mc/protocol";
+import type { ApprovalMode, CameraSettings, ConfirmCategory, PublicSettings, SafetyConfig } from "@mc/protocol";
 import { api, errorMessage } from "../../api.ts";
 import { addToast, useStore } from "../../store.ts";
 import { setPassword, logout } from "../../session.ts";
@@ -11,7 +11,7 @@ import { DEFAULT_ROTARY_DIMS, type RotaryDims } from "../../bed/rotary.ts";
 
 type WritableKey = "safety" | "approvalMode" | "ai" | "camera" | "features";
 
-async function save(key: WritableKey, body: unknown, label: string): Promise<boolean> {
+export async function save(key: WritableKey, body: unknown, label: string): Promise<boolean> {
   try {
     const view = await api<PublicSettings>("PUT", `/api/settings/${key}`, body);
     useStore.setState({ settings: view });
@@ -23,7 +23,7 @@ async function save(key: WritableKey, body: unknown, label: string): Promise<boo
   }
 }
 
-function Field(props: { label: string; hint?: string; children: ReactNode }) {
+export function Field(props: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="field">
       <span className="dim small">{props.label}</span>
@@ -34,7 +34,7 @@ function Field(props: { label: string; hint?: string; children: ReactNode }) {
 }
 
 /** Number input that keeps the typed text (so "-" and "0." work) and reports the parsed value. */
-function NumInput(props: { value: string; onChange: (v: string) => void; step?: string }) {
+export function NumInput(props: { value: string; onChange: (v: string) => void; step?: string }) {
   const bad = props.value.trim() === "" || !Number.isFinite(Number(props.value));
   return (
     <input
@@ -62,7 +62,7 @@ const CONFIRM_LABELS: [ConfirmCategory, string][] = [
   ["unknown", "Lines the checker can't model"],
 ];
 
-function SafetySection({ safety }: { safety: SafetyConfig }) {
+export function SafetySection({ safety }: { safety: SafetyConfig }) {
   const [d, setD] = useState(() => ({
     clearanceZ: String(safety.clearanceZ),
     clearanceTolerance: String(safety.clearanceTolerance),
@@ -105,7 +105,7 @@ function SafetySection({ safety }: { safety: SafetyConfig }) {
 
   return (
     <fieldset className="settings-section">
-      <legend>Safety</legend>
+      <legend>Limits and what asks first</legend>
       <div className="grid2">
         <Field label="Clearance Z (machine mm)" hint="XY moves at or above this Z are safe">
           <NumInput value={d.clearanceZ} onChange={(v) => setD({ ...d, clearanceZ: v })} />
@@ -172,88 +172,13 @@ function SafetySection({ safety }: { safety: SafetyConfig }) {
   );
 }
 
-const MODES: [ApprovalMode, string, string][] = [
+export const MODES: [ApprovalMode, string, string][] = [
   ["per_step", "Per step", "Approve every step before it runs"],
   ["plan_with_checkpoints", "Plan with checkpoints", "Approve the plan once; risky steps pause for a confirm"],
   ["plan_and_chain", "Plan and chain", "Approve the plan once; only blocked steps stop it"],
 ];
 
-function ApprovalSection({ mode }: { mode: ApprovalMode }) {
-  const [busy, setBusy] = useState(false);
-  const pick = async (m: ApprovalMode) => {
-    setBusy(true);
-    await save("approvalMode", { value: m }, "Approval mode");
-    setBusy(false);
-  };
-  return (
-    <fieldset className="settings-section">
-      <legend>Approval mode</legend>
-      <div className="checks col1">
-        {MODES.map(([m, label, hint]) => (
-          <label key={m} className="check">
-            <input type="radio" name="approval" checked={mode === m} disabled={busy} onChange={() => void pick(m)} />
-            <span>
-              {label}
-              <span className="dim small"> — {hint}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
-function AiSection({ ai }: { ai: PublicSettings["ai"] }) {
-  const [provider, setProvider] = useState<AiProvider>(ai.provider);
-  const [model, setModel] = useState(ai.model);
-  const [baseUrl, setBaseUrl] = useState(ai.baseUrl ?? ""); // DOM input boundary
-  const [apiKey, setApiKey] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (clearKey: boolean) => {
-    setBusy(true);
-    const body: AiSettingsInput = { provider, model, baseUrl: baseUrl.trim() === "" ? undefined : baseUrl.trim() };
-    if (clearKey) body.apiKey = "";
-    else if (apiKey !== "") body.apiKey = apiKey; // omitted = keep the stored key
-    if (await save("ai", body, "AI")) setApiKey("");
-    setBusy(false);
-  };
-
-  return (
-    <fieldset className="settings-section">
-      <legend>AI</legend>
-      <div className="grid2">
-        <Field label="Provider">
-          <select value={provider} onChange={(e) => setProvider(e.target.value as AiProvider)}>
-            <option value="anthropic">Anthropic</option>
-            <option value="openai">OpenAI-compatible</option>
-          </select>
-        </Field>
-        <Field label="Model">
-          <input value={model} spellCheck={false} autoCapitalize="off" onChange={(e) => setModel(e.target.value)} />
-        </Field>
-        <Field label="Base URL (optional)">
-          <input value={baseUrl} placeholder="provider default" spellCheck={false} autoCapitalize="off" onChange={(e) => setBaseUrl(e.target.value)} />
-        </Field>
-        <Field label="API key" hint={ai.hasApiKey ? "A key is stored. Leave blank to keep it." : "No key stored."}>
-          <input
-            type="password"
-            autoComplete="off"
-            value={apiKey}
-            placeholder={ai.hasApiKey ? "••••••••  (stored)" : "paste key"}
-            onChange={(e) => setApiKey(e.target.value)}
-          />
-        </Field>
-      </div>
-      <div className="btnrow">
-        <button className="active" disabled={busy || model.trim() === ""} onClick={() => void submit(false)}>Save AI</button>
-        {ai.hasApiKey && <button className="danger" disabled={busy} title="Delete the stored API key" onClick={() => void submit(true)}>Clear API key</button>}
-      </div>
-    </fieldset>
-  );
-}
-
-function CameraSection({ camera }: { camera: CameraSettings }) {
+export function CameraSection({ camera }: { camera: CameraSettings }) {
   const [resolution, setResolution] = useState(camera.resolution ?? ""); // DOM input boundary
   const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -282,7 +207,7 @@ function CameraSection({ camera }: { camera: CameraSettings }) {
   );
 }
 
-function AccountSection({ hasPassword }: { hasPassword: boolean }) {
+export function AccountSection({ hasPassword }: { hasPassword: boolean }) {
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -309,7 +234,7 @@ function AccountSection({ hasPassword }: { hasPassword: boolean }) {
   );
 }
 
-function McpSection({ tokens }: { tokens: PublicSettings["mcpTokens"] }) {
+export function McpSection({ tokens }: { tokens: PublicSettings["mcpTokens"] }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState<{ name: string; token: string } | undefined>(undefined);
@@ -395,22 +320,6 @@ function McpSection({ tokens }: { tokens: PublicSettings["mcpTokens"] }) {
   );
 }
 
-function SettingsBody() {
-  const settings = useStore((s) => s.settings);
-  if (!settings) return <div className="dim">Loading settings...</div>;
-  // `key` remounts a section's draft when the saved value changes elsewhere.
-  return (
-    <>
-      <SafetySection key={JSON.stringify(settings.safety)} safety={settings.safety} />
-      <ApprovalSection mode={settings.approvalMode} />
-      <AiSection key={JSON.stringify(settings.ai)} ai={settings.ai} />
-      <CameraSection key={JSON.stringify(settings.camera)} camera={settings.camera} />
-      <McpSection tokens={settings.mcpTokens} />
-      <AccountSection hasPassword={settings.auth.hasPassword} />
-    </>
-  );
-}
-
 const DIM_FIELDS: { k: keyof RotaryDims; label: string; hint?: string }[] = [
   { k: "axisY", label: "Axis Y (machine mm)", hint: "used when the setup, its work origin and the machine config don't say" },
   { k: "axisZ", label: "Axis Z (machine mm)", hint: "used when the setup and its work origin don't say (the config can't)" },
@@ -427,7 +336,7 @@ const DIM_FIELDS: { k: keyof RotaryDims; label: string; hint?: string }[] = [
 const fmt = (n: number | undefined) => (n === undefined ? "—" : String(Math.round(n * 1000) / 1000));
 
 /** Rotary (4th axis): what the machine reports, and the drawing's sizes (this browser). */
-function RotarySection() {
+export function RotarySection() {
   const fw = useProjectStore((s) => s.rotary);
   const dims = useUi((s) => s.rotaryDims);
   const manual = useUi((s) => s.rotaryManual);
@@ -509,7 +418,7 @@ function FeatureRow(props: { name: string; what: string; status: string; on: boo
 }
 
 /** Settings → Features: the opt-in helpers, what each does, and whether it's on. */
-function FeaturesSection({ settings }: { settings: PublicSettings }) {
+export function FeaturesSection({ settings }: { settings: PublicSettings }) {
   const parts = useProjectStore((s) => s.parts.length);
   // shown at once while saving; the server's broadcast settles it (a failed save falls back)
   const [pending, setPending] = useState<PublicSettings["features"] | undefined>(undefined);
@@ -566,25 +475,8 @@ function FeaturesSection({ settings }: { settings: PublicSettings }) {
   );
 }
 
-function FeaturesBlock() {
-  const settings = useStore((s) => s.settings);
-  if (!settings) return null;
-  return <FeaturesSection settings={settings} />;
-}
-
-export function SettingsPanel() {
-  return (
-    <div className="tab-pad settings">
-      <MachineSection />
-      <FeaturesBlock />
-      <RotarySection />
-      <SettingsBody />
-    </div>
-  );
-}
-
 /** Connection controls + diagnose (formerly the top bar's Release/Reconnect and the Diagnose panel). */
-function MachineSection() {
+export function MachineSection() {
   const { diagnose, link, identity, connection } = useStore();
   const off = link !== "open";
   return (

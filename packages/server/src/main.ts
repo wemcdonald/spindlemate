@@ -14,7 +14,7 @@ import { PlanService } from "./plans.js";
 import { safetyClassifier } from "./classifier.js";
 import { liveSnapshot } from "./snapshot.js";
 import { Copilot } from "./copilot/copilot.js";
-import { aiSettingsFromEnv, providerFromSettings } from "./copilot/factory.js";
+import { effectiveAiSettings, providerFromSettings } from "./copilot/factory.js";
 import { registerCopilot } from "./copilot/register.js";
 import type { ToolDeps } from "./copilot/tools.js";
 import { registerMcp } from "./mcp/server.js";
@@ -112,11 +112,7 @@ const projects = createProjects({
 const projectViews = new ProjectViews(projects, readWcs);
 
 // AI settings: the settings store wins; env (AI_*) fills fields left unset (e.g. effort, fallbacks).
-const aiSettings = () => {
-  const env = aiSettingsFromEnv();
-  const s = settings.get("ai");
-  return { ...env, provider: s.provider, model: s.model || env.model, baseUrl: s.baseUrl ?? env.baseUrl, apiKey: s.apiKey ?? env.apiKey };
-};
+const aiSettings = () => effectiveAiSettings(settings.get("ai"));
 // Drafts and suggestions; the copilot pass on repo drafts runs only when an AI key is configured.
 const refineProvider = providerFromSettings(aiSettings);
 const onboarding = createOnboarding({ store, settings, library, jobs, projects, provider: () => (aiSettings().apiKey || env["ANTHROPIC_API_KEY"] || env["ANTHROPIC_AUTH_TOKEN"] ? refineProvider() : undefined) });

@@ -5,7 +5,8 @@ import { useCommandBlock, useMotionBlock } from "../../live.ts";
 import { feedHold, stopAll } from "../../machine.ts";
 import { useStore } from "../../store.ts";
 import { useProjectStore } from "../../projectStore.ts";
-import { availableTabs, openTab, resetLayout, revealPane, setTheme, TAB_LABEL, toggleFocus, useUi, type PaneId } from "../../ui.ts";
+import { availableTabs, openSettings, openTab, resetLayout, revealPane, setTheme, TAB_LABEL, toggleFocus, useUi, type PaneId } from "../../ui.ts";
+import { SETTINGS_SECTIONS } from "../settings/SettingsPage.tsx";
 import { send } from "../../ws.ts";
 import { sendToCopilot } from "../copilot/CopilotPanel.tsx";
 import { checkFile, isClearlyOut, runLibraryFile, useTravelContext } from "../job/RunFile.tsx";
@@ -87,6 +88,8 @@ function useCommands(): Cmd[] {
       { id: "theme", group: "Layout", label: `Switch to ${theme === "dark" ? "light" : "dark"} theme`, run: () => setTheme(theme === "dark" ? "light" : "dark") },
       { id: "theme-sys", group: "Layout", label: "Theme: follow system", run: () => setTheme("system") },
       { id: "reset-layout", group: "Layout", label: "Reset the layout (pane sizes, side tab)", run: resetLayout },
+      { id: "settings", group: "Layout", label: "Settings", run: () => openSettings() },
+      ...SETTINGS_SECTIONS.map((d) => ({ id: `settings-${d.id}`, group: "Layout" as const, label: `Settings: ${d.label}`, run: () => openSettings(d.id) })),
     ];
     for (const f of library.slice(0, 50)) {
       c.push({ id: `show-${f.id}`, group: "Files", label: `Show on bed: ${f.name}`, run: () => { showOnBed(f.id); revealPane("bed"); } });

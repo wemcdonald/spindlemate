@@ -1,0 +1,131 @@
+import { expect, test, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { PublicSettings } from "@mc/protocol";
+
+/**
+ * Settings is its own page from the gear in the top bar: section list + one section, STOP always
+ * on screen, the panes kept underneath. The e2e server has no AI key and a dead Anthropic address,
+ * so the model list falls back to the known models and the connection test fails (nothing billed).
+ */
+
+const OUT = fileURLToPath(new URL("../test-results/", import.meta.url));
+mkdirSync(OUT, { recursive: true });
+const base = (): string => {
+  const u = process.env["E2E_BASE_URL"];
+  if (!u) throw new Error("E2E_BASE_URL not set (global setup failed?)");
+  return u;
+};
+
+async function open(page: Page, theme: "dark" | "light" = "dark"): Promise<void> {
+  await page.addInitScript((t) => {
+    try {
+      localStorage.setItem("z1.ui.v1", JSON.stringify({ theme: t }));
+    } catch {
+      /* ignore */
+    }
+  }, theme);
+  await page.goto(base());
+  await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
+}
+
+const aiNow = async (page: Page) => ((await (await page.request.get(`${base()}/api/settings`)).json()) as PublicSettings).ai;
+
+test("the gear opens Settings in place of the panes; STOP stays; Back returns with the copilot draft kept", async ({ page }) => {
+  await open(page);
+  await page.getByRole("textbox", { name: "Message the copilot" }).fill("half-typed question");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("main", { name: "Settings" });
+  await expect(settings.getByRole("heading", { name: "Copilot", level: 1 })).toBeVisible();
+  const nav = settings.getByRole("navigation", { name: "Settings sections" });
+  await expect(nav.getByRole("button", { name: /^Copilot/ })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("button", { name: /^Copilot/ })).toContainText("no key");
+  await expect(nav.getByRole("button", { name: /^Access/ })).toContainText("no password");
+  await expect(page.locator(".top .stop")).toBeVisible();
+  await expect(page.locator(".top .stop")).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Settings", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // the panes are hidden, not gone
+  await expect(page.getByRole("textbox", { name: "Message the copilot" })).toBeHidden();
+  await settings.getByRole("button", { name: /Back to the machine/ }).click();
+  await expect(page.getByRole("textbox", { name: "Message the copilot" })).toHaveValue("half-typed question");
+});
+
+test("Copilot section: provider, models (the known ones offline), thinking, key source, a failed test in plain words", async ({ page }) => {
+  await open(page);
+  const before = await aiNow(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("main", { name: "Settings" });
+  await expect(settings.getByRole("radiogroup", { name: "Provider" }).getByRole("radio", { name: /^Anthropic/ })).toHaveAttribute("aria-checked", "true");
+  const models = settings.getByRole("radiogroup", { name: "Model" });
+  await expect(models).toContainText("Couldn't ask Anthropic for its models");
+  await expect(models.getByRole("radio", { name: /Claude Opus 5\.5/ })).toHaveAttribute("aria-checked", "true");
+  await expect(models.getByRole("radio")).toHaveCount(4);
+  await expect(settings.getByRole("region", { name: "API key" }).or(settings.locator("section[aria-label='API key']"))).toContainText("No key found");
+  await expect(settings.getByRole("radiogroup", { name: "Thinking" }).getByRole("radio", { name: /Medium · default/ })).toHaveAttribute("aria-checked", "true");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}settings-copilot-dark.png` });
+  await page.screenshot({ path: `${OUT}settings-copilot-full-dark.png`, fullPage: true });
+
+  await settings.getByRole("button", { name: "Test the connection" }).click();
+  await expect(settings.getByRole("status")).toContainText(/^Didn't work: /, { timeout: 20000 });
+
+  try {
+    // a draft: nothing saves until Save
+    await models.getByRole("radio", { name: /Claude Sonnet 5\.5/ }).click();
+    await settings.getByRole("radiogroup", { name: "Thinking" }).getByRole("radio", { name: /^High/ }).click();
+    const bar = settings.getByRole("region", { name: "Unsaved copilot settings" });
+    await expect(bar).toBeVisible();
+    expect((await aiNow(page)).model).toBe(before.model);
+    await page.screenshot({ path: `${OUT}settings-copilot-unsaved-dark.png` });
+    await bar.getByRole("button", { name: "Save" }).click();
+    await expect(bar).toBeHidden();
+    await expect.poll(async () => (await aiNow(page)).model).toBe("claude-sonnet-5-5");
+    expect((await aiNow(page)).effort).toBe("high");
+    // Undo drops a draft
+    await models.getByRole("radio", { name: /Claude Haiku 5\.5/ }).click();
+    await bar.getByRole("button", { name: "Undo" }).click();
+    await expect(models.getByRole("radio", { name: /Claude Sonnet 5\.5/ })).toHaveAttribute("aria-checked", "true");
+  } finally {
+    await page.request.put(`${base()}/api/settings/ai`, { data: { provider: before.provider, model: before.model, baseUrl: before.baseUrl, effort: null } });
+  }
+});
+
+test("plan approval sits under Safety, for every plan; the More menu no longer has Settings", async ({ page }) => {
+  await open(page, "light");
+  await page.getByRole("button", { name: /^More/ }).click();
+  await expect(page.getByRole("menu", { name: "More tools" }).getByRole("menuitemradio")).toHaveText(["Probe", "Camera"]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("main", { name: "Settings" });
+  await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Safety/ }).click();
+  await expect(settings.getByRole("heading", { name: "Safety", level: 1 })).toBeVisible();
+  const approve = settings.getByRole("radiogroup", { name: "Approving plans" });
+  await expect(approve.getByRole("radio")).toHaveCount(3);
+  await expect(settings).toContainText("Every plan: the copilot's, an MCP client's, routines and run steps.");
+  await expect(settings.getByRole("radiogroup", { name: "Model" })).toHaveCount(0);
+  await page.screenshot({ path: `${OUT}settings-safety-light.png` });
+  // the palette reaches sections too
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.locator(".palette input").fill("Settings: Access");
+  await page.keyboard.press("Enter");
+  await expect(settings.getByRole("heading", { name: "Access", level: 1 })).toBeVisible();
+});
+
+test("phone: the gear opens the list of sections, then a section; the floating STOP stays", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("main", { name: "Settings" });
+  await expect(settings.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.locator(".set-page .mstop")).toBeVisible();
+  await page.screenshot({ path: `${OUT}settings-phone-list-dark.png` });
+  await settings.getByRole("button", { name: /^Copilot/ }).click();
+  await expect(settings.getByRole("heading", { name: "Copilot", level: 1 })).toBeVisible();
+  await expect(page.locator(".set-page .mstop")).toBeVisible();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: `${OUT}settings-phone-copilot-dark.png` });
+  await settings.getByRole("button", { name: /^Settings$/ }).click();
+  await settings.getByRole("button", { name: /Back to the machine/ }).click();
+  await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
+});
