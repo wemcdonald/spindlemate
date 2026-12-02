@@ -106,6 +106,9 @@ const dist = (a: Vec3, b: Vec3) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - 
  * One active plan at a time. Pauses on confirm steps, alarms, probe failure, position
  * deviation, link loss and feed hold. Everything is persisted and logged.
  */
+/** After Continue from a feed hold, how long a status may still say Hold before it counts as a new hold. */
+const HOLD_GRACE_MS = 3000;
+
 export class PlanService extends EventEmitter<PlanEvents> {
   private plans = new Map<string, Plan>();
   private confirmed = new Map<string, Set<number>>();
@@ -255,6 +258,8 @@ export class PlanService extends EventEmitter<PlanEvents> {
     const pause = plan.pause;
     if (pause.kind === "confirm") this.confirmed.get(id)?.add(pause.step);
     if (pause.kind === "hold") {
+      // The next status reports can still say Hold while the resume lands: don't take that for a new hold.
+      this.holdGraceUntil = Date.now() + HOLD_GRACE_MS;
       try {
         this.deps.driver.realtime("resume", sourceOf(plan.source));
       } catch {
@@ -488,7 +493,8 @@ export class PlanService extends EventEmitter<PlanEvents> {
           const probe = step.verdict.categories.includes("probe");
           throw new Interrupt({ kind: probe ? "probe_failed" : "alarm", step: step.index, message: msg }, undefined);
         }
-        if (st.state === "Hold") throw new Interrupt({ kind: "hold", step: step.index, message: "Feed hold" }, undefined);
+        if (st.state !== "Hold") this.holdGraceUntil = 0;
+        else if (Date.now() >= this.holdGraceUntil) throw new Interrupt({ kind: "hold", step: step.index, message: "Feed hold" }, undefined);
         // A file playing (status P: field) is busy even when the status flickers to Idle between
         // moves, and it can take far longer than the timeout; so can a manual tool change (M6),
         // which waits for the person to swap the tool and press Continue.
@@ -561,8 +567,22 @@ export class PlanService extends EventEmitter<PlanEvents> {
     });
   }
 
-  private onStatus(_s: MachineStatus): void {
+  private holdGraceUntil = 0;
+
+  private onStatus(s: MachineStatus): void {
     for (const w of this.statusWaiters.splice(0)) w();
+    // Paused by a feed hold, and the machine was resumed some other way (the job strip, Studio,
+    // the button on the machine): the plan carries on too, instead of showing a stale pause.
+    const plan = this.running ? this.plans.get(this.running) : undefined;
+    // Only Run counts: STOP (hold + soft reset) leaves the machine Idle or in Alarm, never Run.
+    if (plan?.status === "paused" && plan.pause?.kind === "hold" && s.state === "Run" && !this.stopRequested) {
+      const pause = plan.pause;
+      this.deps.store.log("server", "plan.continued", { id: plan.id, pause, reason: "machine resumed" });
+      plan.status = "running";
+      plan.pause = undefined;
+      this.update(plan);
+      this.wake?.();
+    }
   }
 
   private onConnection(_c: ConnectionState): void {

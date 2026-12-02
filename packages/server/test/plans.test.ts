@@ -62,10 +62,18 @@ class ScriptedDriver extends EventEmitter implements PlanDriver {
     if (m && /G0|G1/.test(line)) this.pos = { ...this.pos, z: Number(m[1]) + this.skew };
     return ["ok"];
   }
+  /** Delay before a resume takes effect (the status keeps saying Hold meanwhile). */
+  resumeDelayMs = 0;
+  /** State a resume returns to (Run while a file plays). */
+  resumeTo = "Idle";
   realtime(action: "hold" | "resume" | "reset"): void {
     this.realtimes.push(action);
     if (action === "hold") this.state = "Hold";
-    if (action === "resume" || action === "reset") this.state = "Idle";
+    if (action === "reset") this.state = "Idle";
+    if (action === "resume") {
+      if (this.resumeDelayMs > 0) setTimeout(() => (this.state = this.resumeTo), this.resumeDelayMs);
+      else this.state = this.resumeTo;
+    }
   }
   async abortJob(): Promise<void> {
     this.sent.push("abort");
@@ -190,6 +198,51 @@ describe("PlanService", () => {
     await new Promise((r) => setTimeout(r, 2600)); // longer than the idle timeout (2 s)
     expect(p.status).toBe("running");
     driver.progress = undefined; // the file ended
+    await until(() => p.status === "done");
+  });
+
+  it("Continue after a feed hold: Hold reports while the resume lands don't pause the plan again", async () => {
+    const { svc, driver, store } = setup();
+    driver.onLine = (l) => {
+      if (l.startsWith("play ")) {
+        driver.progress = { lines: 10, percent: 5, elapsedSec: 1, extra: [] };
+        driver.state = "Run";
+      }
+    };
+    const p = await svc.submit({ title: "rough", summary: "", steps: [{ description: "Rough", gcode: ["play /sd/gcodes/rough.nc"] }] }, "copilot");
+    await svc.approve(p.id);
+    await until(() => driver.state === "Run");
+    driver.realtime("hold");
+    await until(() => p.status === "paused" && p.pause?.kind === "hold");
+    driver.resumeDelayMs = 700; // status still says Hold for a few reports
+    driver.resumeTo = "Run";
+    svc.continue(p.id);
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(p.status).toBe("running");
+    expect(store.recent().filter((e) => e.type === "plan.paused")).toHaveLength(1);
+    driver.progress = undefined;
+    driver.state = "Idle";
+    await until(() => p.status === "done");
+  });
+
+  it("paused by a feed hold, resumed from elsewhere (job strip, Studio, the machine's button): the plan carries on", async () => {
+    const { svc, driver, store } = setup();
+    driver.onLine = (l) => {
+      if (l.startsWith("play ")) {
+        driver.progress = { lines: 10, percent: 5, elapsedSec: 1, extra: [] };
+        driver.state = "Run";
+      }
+    };
+    const p = await svc.submit({ title: "rough", summary: "", steps: [{ description: "Rough", gcode: ["play /sd/gcodes/rough.nc"] }] }, "copilot");
+    await svc.approve(p.id);
+    await until(() => driver.state === "Run");
+    driver.realtime("hold");
+    await until(() => p.status === "paused" && p.pause?.kind === "hold");
+    driver.state = "Run"; // resumed without the plan's Continue
+    await until(() => p.status === "running");
+    expect(store.recent().find((e) => e.type === "plan.continued")?.source).toBe("server");
+    driver.progress = undefined;
+    driver.state = "Idle";
     await until(() => p.status === "done");
   });
 

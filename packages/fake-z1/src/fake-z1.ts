@@ -363,7 +363,7 @@ export class FakeZ1 {
         if (this.state === "Run") this.state = "Hold";
         break;
       case 0x7e: // ~
-        if (this.state === "Hold") this.state = this.motion ? "Run" : "Idle";
+        if (this.state === "Hold") this.state = this.motion || this.job ? "Run" : "Idle";
         break;
       case 0x18: // soft reset
         this.motion = undefined;

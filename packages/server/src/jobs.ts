@@ -96,6 +96,11 @@ export class JobService extends EventEmitter<JobEvents> {
       await this.driver.command("M490.2", source);
       return;
     }
+    // A feed hold (state Hold) ends with the realtime cycle start; `resume` only ends a `suspend` (Pause).
+    if (this.driver.lastStatus?.state === "Hold") {
+      this.driver.realtime("resume", source);
+      return;
+    }
     await this.driver.resumeJob(source);
   }
   async abort(source: CommandSource): Promise<void> {

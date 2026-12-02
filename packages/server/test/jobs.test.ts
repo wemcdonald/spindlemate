@@ -91,6 +91,23 @@ describe("JobService vs fake-z1", () => {
     expect(jobs.state.phase).toBe("aborted");
   });
 
+  it("Resume after a feed hold sends cycle start (resume only ends a suspend)", async () => {
+    const { driver, library, jobs, fake } = await setup();
+    await driver.home("ui");
+    await until(() => fake.homed && driver.lastStatus?.state === "Idle");
+    const f = library.add("h.nc", GCODE);
+    await jobs.runLibraryFile(f.id, "ui");
+    await until(() => jobs.state.phase === "running");
+    driver.realtime("hold", "ui");
+    await until(() => driver.lastStatus?.state === "Hold" && jobs.state.phase === "paused");
+    fake.realtimeSeen.length = 0;
+    await jobs.resume("ui");
+    await until(() => driver.lastStatus?.state === "Run" && jobs.state.phase === "running");
+    expect(fake.realtimeSeen).toContain(0x7e);
+    expect(fake.received).not.toContain("resume");
+    await jobs.abort("ui");
+  });
+
   it("refuses to start when a job is active or machine not idle", async () => {
     const { fake, driver, library, jobs } = await setup();
     fake.setState("Tool");
