@@ -71,6 +71,13 @@ async function openPartView(page: Page): Promise<ReturnType<Page["locator"]>> {
   return pv;
 }
 
+/** Scroll the open step's form to the top of the view, then screenshot the page. */
+async function shotOpenStep(page: Page, path: string): Promise<void> {
+  await page.locator(".pv-row.open").evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(150);
+  await page.screenshot({ path });
+}
+
 async function section(page: Page, name: "Overview" | "Steps" | "Setups" | "Runs"): Promise<void> {
   await page.getByRole("tablist", { name: "Part sections" }).getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 }
@@ -123,13 +130,13 @@ test.describe.serial("Part view", () => {
       // a probe step opened: routine settings, outputs read back in plain words
       await pv.getByRole("button", { name: /Probe the bar axis and X0/ }).click();
       await expect(pv.getByText("Probe moves (run in order")).toBeVisible();
-      await pv.locator(".pv-row.open").screenshot({ path: `${OUT}part-step-probe-${theme}.png` });
+      await shotOpenStep(page, `${OUT}part-step-probe-${theme}.png`);
       await pv.getByRole("button", { name: /Probe the bar axis and X0/ }).click();
       // the adjust step: the expression helper lists values from earlier steps
       await pv.getByRole("button", { name: /Set the finish allowance/ }).click();
       await expect(pv.locator(".pv-valchip", { hasText: "op60.stem_d" })).toBeVisible();
       await expect(pv.locator(".pv-ref").first()).toContainText("stem_d from step 6");
-      await pv.locator(".pv-row.open").screenshot({ path: `${OUT}part-step-adjust-${theme}.png` });
+      await shotOpenStep(page, `${OUT}part-step-adjust-${theme}.png`);
       await pv.getByRole("button", { name: /Set the finish allowance/ }).click();
       await section(page, "Setups");
       await expect(pv.getByRole("textbox", { name: "Setup name" })).toHaveCount(2);
@@ -194,7 +201,7 @@ test.describe.serial("Part view", () => {
     const problems = form.locator(".pv-problems");
     await expect(problems).toContainText("The change to G54.Z uses op60.stem_d, but op60 is step 7, which comes later. A step can only use values from steps before it.", { timeout: 10000 });
     await expect(pv.getByRole("region", { name: "Save steps" })).toContainText("1 problem to fix");
-    await pv.locator(".pv-row.open").screenshot({ path: `${OUT}part-step-problem-dark.png` });
+    await shotOpenStep(page, `${OUT}part-step-problem-dark.png`);
     await pv.getByRole("button", { name: "Revert" }).click();
     await expect(pv.locator(".pv-row")).toHaveCount(8);
     expect((await processYaml(id)).includes("op60.stem_d * 0.5")).toBe(false);
