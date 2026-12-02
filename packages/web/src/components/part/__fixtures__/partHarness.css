@@ -1,0 +1,7 @@
+/* Dev harness frame only (dev-part.html). */
+html, body, #root { height: auto; min-height: 100%; overflow: auto; }
+body { background: var(--bg); }
+.hp-sheet { width: 660px; padding: 14px 18px; background: var(--s1); border-right: 1px solid var(--line2); min-height: 100vh; }
+.hp-host { width: 1080px; max-width: 100vw; height: 100vh; overflow: auto; background: var(--s1); border-right: 1px solid var(--line2); }
+.hp-shell { height: 100vh; }
+.hp-top { height: var(--top-h); display: flex; align-items: center; justify-content: flex-end; padding: 0 16px; background: var(--s1); border-bottom: 1px solid var(--line); color: var(--faint); font-size: 12px; }
