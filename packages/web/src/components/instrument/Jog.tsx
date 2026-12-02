@@ -145,8 +145,8 @@ export function Jog({ compact }: { compact?: boolean }) {
             {s}
           </button>
         ))}
-        <button className={mode === "cont" ? "on" : ""} aria-pressed={mode === "cont"} onClick={() => setMode("cont")} title="Continuous: moves while held">
-          Hold
+        <button className={mode === "cont" ? "on" : ""} aria-pressed={mode === "cont"} onClick={() => setMode("cont")} title="Continuous: moves while the button is held">
+          Cont
         </button>
       </div>
       <div className="seg feed-seg" role="group" aria-label="Jog feed (mm/min)">

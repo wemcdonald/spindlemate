@@ -82,6 +82,7 @@ function handleCore(msg: ServerMessage): void {
     case "hello":
       set({
         readOnly: msg.readOnly,
+        homed: msg.homed,
         connection: msg.connection,
         identity: msg.identity,
         status: msg.status,
@@ -96,6 +97,9 @@ function handleCore(msg: ServerMessage): void {
       break;
     case "library":
       set({ library: msg.files });
+      break;
+    case "homed":
+      set({ homed: msg.homed });
       break;
     case "job": {
       const prev = useStore.getState().job;

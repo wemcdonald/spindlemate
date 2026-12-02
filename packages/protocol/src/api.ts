@@ -65,6 +65,8 @@ export type ServerMessage =
   | {
       type: "hello";
       readOnly: boolean;
+      /** Inferred since power-up (the Z1 has no homed query): true after a clean $H, false after alarm 2/15, undefined = not seen. */
+      homed: boolean | undefined;
       connection: ConnectionState;
       identity: MachineIdentity | undefined;
       status: MachineStatus | undefined;
@@ -74,6 +76,7 @@ export type ServerMessage =
       job: JobState;
     }
   | { type: "status"; status: MachineStatus }
+  | { type: "homed"; homed: boolean | undefined }
   | { type: "diagnose"; diagnose: Diagnose }
   | { type: "connection"; connection: ConnectionState; identity: MachineIdentity | undefined; discovered: DiscoveryInfo | undefined }
   | { type: "console"; line: ConsoleLine }

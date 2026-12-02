@@ -33,6 +33,8 @@ export interface UiState {
   /** browser <-> server socket */
   link: LinkState;
   readOnly: boolean;
+  /** Server's inference (the Z1 can't be asked): true after a clean $H this power cycle. */
+  homed: boolean | undefined;
   connection: ConnectionState;
   identity: MachineIdentity | undefined;
   status: MachineStatus | undefined;
@@ -106,6 +108,7 @@ export const IDLE_JOB: JobState = {
 export const useStore = create<UiState>(() => ({
   link: "connecting",
   readOnly: false,
+  homed: undefined,
   connection: "disconnected",
   identity: undefined,
   status: undefined,
