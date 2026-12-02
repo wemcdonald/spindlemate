@@ -3,7 +3,7 @@ import type { Op, PartDetail, Process, Run, RunOrder, Traveler } from "@mc/proto
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { send } from "../../ws.ts";
-import { RequestCard, requestForRun } from "../run/RequestCard.tsx";
+import { RequestCard, requestForRun, requestLabel } from "../run/RequestCard.tsx";
 import { fmtDur, fmtEta, keyValue, recordFor, toneOf } from "../run/runUtil.ts";
 import { TravelerView } from "../run/TravelerView.tsx";
 import { TrendChart } from "../run/TrendChart.tsx";
@@ -437,6 +437,36 @@ function RunControls({ run }: { run: Run }) {
         </span>
       )}
     </>
+  );
+}
+
+/**
+ * The open human request of this Part's run, answerable from any section (the job strip's
+ * "Measure…" may open the view on Overview). The Runs section shows it in the Now card instead.
+ */
+export function NeedsYou({ part, process, go }: { part: PartDetail; process: Process | undefined; go: (s: PartSection) => void }) {
+  const runsMap = useProjectStore((s) => s.runs);
+  const requests = useProjectStore((s) => s.humanRequests);
+  const processes = useProjectStore((s) => s.processes);
+  const runs = partRuns(runsMap, part.id, process?.id);
+  const req = requests.find((r) => runs.some((run) => run.id === r.runId));
+  if (!req) return null;
+  const run = runs.find((r) => r.id === req.runId);
+  const op = (run ? (processes[run.processId] ?? process) : process)?.ops.find((o) => o.id === req.opId);
+  return (
+    <section className="pv-needs" aria-label="Needs you">
+      <div className="pv-needs-h">
+        <span className="lbl">Needs you · piece {req.piece}</span>
+        <b>{op?.title ?? requestLabel(req)}</b>
+        <span className="sp" />
+        <button className="link small" onClick={() => go("runs")}>
+          Open the run
+        </button>
+      </div>
+      <div className="pv-ask">
+        <RequestCard request={req} />
+      </div>
+    </section>
   );
 }
 

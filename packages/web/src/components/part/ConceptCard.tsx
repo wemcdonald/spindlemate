@@ -159,21 +159,25 @@ export function ConceptCard({ onClose }: { onClose: () => void }) {
   const n = namesFrom(part?.name, process, partRuns(runsMap, part?.id, process?.id));
   const firstSetup = n.setups[0];
 
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     const prev = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     card.current?.focus();
+    // Escape closes the card. Like the palette, it's consumed here (preventDefault), so it doesn't
+    // also feed-hold the machine; STOP in the top bar stays reachable the whole time.
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
+        close.current();
       }
     };
-    document.addEventListener("keydown", key, true);
+    document.addEventListener("keydown", key);
     return () => {
-      document.removeEventListener("keydown", key, true);
+      document.removeEventListener("keydown", key);
       prev?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div

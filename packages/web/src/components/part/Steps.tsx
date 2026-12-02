@@ -19,17 +19,18 @@ function KindPicker({ onPick, label, className }: { onPick: (k: OpKind) => void;
     const down = (e: MouseEvent) => {
       if (root.current && !root.current.contains(e.target as Node)) setOpenMenu(false);
     };
+    // Escape closes the menu and is consumed (no feed hold), like the palette
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
         setOpenMenu(false);
       }
     };
     document.addEventListener("mousedown", down);
-    document.addEventListener("keydown", key, true);
+    document.addEventListener("keydown", key);
     return () => {
       document.removeEventListener("mousedown", down);
-      document.removeEventListener("keydown", key, true);
+      document.removeEventListener("keydown", key);
     };
   }, [open]);
   return (

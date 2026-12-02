@@ -275,6 +275,9 @@ select.pv-tiny { width: auto; }
 .pv-trav-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 6px; }
 .pv-trav-main { min-width: 0; }
 .pv-trav-side { min-width: 0; background: var(--s2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.pv-needs { display: flex; flex-direction: column; gap: 6px; }
+.pv-needs-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pv-needs-h .lbl { color: var(--run); }
 .pv-cv { font: 12px var(--mono); white-space: nowrap; }
 .pv-cs { color: var(--faint); font: 11px var(--mono); min-height: 14px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pv-then-t { font-weight: 600; }

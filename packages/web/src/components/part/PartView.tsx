@@ -4,7 +4,7 @@ import { openConcept } from "../../ui.ts";
 import { isDirty, syncEditor, useEditor } from "./editorStore.ts";
 import { NoPart } from "./EmptyStates.tsx";
 import { Overview, type PartSection } from "./Overview.tsx";
-import { Runs } from "./Runs.tsx";
+import { NeedsYou, Runs } from "./Runs.tsx";
 import { Setups } from "./Setups.tsx";
 import { Steps } from "./Steps.tsx";
 import { partRuns, usePartProcess } from "./usePart.ts";
@@ -87,6 +87,7 @@ export function PartView({ section, onClose }: { section?: PartSection | undefin
         </nav>
       </header>
       <div className="pv-body" id="pv-panel" role="tabpanel" aria-labelledby={`pv-tab-${cur}`}>
+        {cur !== "runs" && <NeedsYou part={part} process={saved} go={setCur} />}
         {cur === "overview" && <Overview part={part} process={saved ?? working} go={setCur} />}
         {cur === "steps" && <Steps part={part} saved={saved} />}
         {cur === "setups" && <Setups part={part} />}

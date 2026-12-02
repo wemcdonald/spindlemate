@@ -162,6 +162,29 @@ test("Runs section, measure request, narrow host", async ({ page }) => {
   await page.screenshot({ path: `${OUT}part-runs-fixture-narrow-dark.png`, fullPage: true });
 });
 
+test("Needs you: the run's open request is answerable from Overview", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await show(page, "view=overview&theme=dark&req=measure");
+  const needs = page.getByTestId("fixture").getByRole("region", { name: "Needs you" });
+  await expect(needs).toContainText("piece 4");
+  await expect(needs.getByRole("button", { name: "Submit" })).toBeVisible();
+  await page.screenshot({ path: `${OUT}part-overview-needs-you-dark.png` });
+});
+
+test("Make one from today's session opens the sheet for the draft that comes back", async ({ page }) => {
+  await show(page, "view=empty&theme=dark");
+  const fx = page.getByTestId("fixture");
+  await fx.getByRole("button", { name: "Make one from today's session" }).click();
+  await expect(fx.getByRole("status")).toContainText("Reading today's session");
+  // the server's answer arrives as a `draft` message
+  await page.evaluate(() => {
+    const pv = (window as unknown as { __pv: { message: (m: unknown) => void; drafts: { session: unknown } } }).__pv;
+    pv.message({ type: "draft", draft: pv.drafts.session });
+  });
+  await expect(page.locator(".hp-sheet-probe")).toHaveText("draft sheet: draft_session_bracket");
+  await expect(fx.getByRole("status")).toHaveCount(0);
+});
+
 test("No Part open: the teaching empty state", async ({ page }) => {
   for (const theme of THEMES) {
     await show(page, `view=empty&theme=${theme}`);

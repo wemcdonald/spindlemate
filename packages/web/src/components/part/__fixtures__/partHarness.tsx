@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProcessDraft } from "@mc/protocol";
-import { useProjectStore } from "../../../projectStore.ts";
+import { handleProjectMessage, useProjectStore } from "../../../projectStore.ts";
+import { useUi } from "../../../ui.ts";
 import { loadDemoRun } from "../../run/__fixtures__/demoRun.ts";
 import { ConceptCard } from "../ConceptCard.tsx";
 import { DraftReview } from "../DraftReview.tsx";
@@ -54,10 +55,20 @@ function Harness() {
   const section = (["overview", "steps", "setups", "runs"] as const).find((s) => s === view) as PartSection | undefined;
   return (
     <div className="hp-host" data-testid="fixture" style={width ? { width } : undefined}>
+      <SheetProbe />
       <PartView {...(section ? { section } : {})} />
     </div>
   );
 }
+
+/** Shows which draft sheet the shell would open (the shell's sheet host isn't in this page). */
+function SheetProbe() {
+  const sheet = useUi((s) => s.sheet);
+  return sheet ? <div className="hp-sheet-probe">draft sheet: {sheet.draftId}</div> : null;
+}
+
+// tests drive the store the way the socket would
+(window as unknown as { __pv: unknown }).__pv = { message: handleProjectMessage, drafts: { repo: draftRepo, session: draftSession } };
 
 const draft = DRAFTS[view];
 if (draft) useProjectStore.setState({ drafts: { [draft.id]: draft } });

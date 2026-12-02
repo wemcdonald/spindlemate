@@ -46,7 +46,7 @@ function DraftRow({ draft, dop, index, waiting }: { draft: ProcessDraft; dop: Dr
             onKeyDown={(e) => {
               if (e.key === "Enter") commit();
               if (e.key === "Escape") {
-                e.stopPropagation();
+                e.preventDefault();
                 setText(dop.op.title);
                 setEditing(false);
               }
