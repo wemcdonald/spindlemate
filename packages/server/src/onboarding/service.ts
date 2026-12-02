@@ -12,7 +12,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { LibraryFile, Process, ProcessDraft } from "@mc/protocol";
+import type { DraftErrorReason, LibraryFile, Process, ProcessDraft } from "@mc/protocol";
 import type { Provider } from "../copilot/provider.js";
 import type { PartStore } from "../projects/parts.js";
 import { parseProcessYaml, ProcessError, processToYaml, validateProcess } from "../projects/process.js";
@@ -29,6 +29,8 @@ export class DraftError extends Error {
   constructor(
     message: string,
     readonly draftId: string | undefined,
+    /** Lets the client show a state instead of an error (e.g. "run a file first"). */
+    readonly reason: DraftErrorReason | undefined = undefined,
   ) {
     super(message);
     this.name = "DraftError";
@@ -172,7 +174,7 @@ export class DraftService {
     const start = Math.min(from ?? end, end) - DAY;
     const entries = sessionTimeline(journalEvents(this.d.store, start, end + 60_000), { library: libraryLookup(this.d.library) });
     const span = from !== undefined || to !== undefined ? { from: from ?? entries[0]?.at ?? start, to: end } : defaultSpan(entries);
-    if (!span || !entries.some((e) => e.at >= span.from && e.at <= span.to && !e.minor)) throw new DraftError("Nothing in the journal for that span: no files, probes or offsets to make steps from.", undefined);
+    if (!span || !entries.some((e) => e.at >= span.from && e.at <= span.to && !e.minor)) throw new DraftError("Nothing in the journal for that span: no files, probes or offsets to make steps from.", undefined, "empty_session");
     const x = draftFromSession(entries, span);
     this.drafts.set(x.draft.id, { ...x, rev: 0, scan: undefined, entries, refining: undefined });
     this.d.log?.("server", "draft.created", { id: x.draft.id, origin: "session", from: span.from, to: span.to, ops: x.draft.ops.length, drafter: "heuristic" });

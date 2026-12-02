@@ -9,10 +9,11 @@
  * - Feeds the suggestions engine from the journal: the last 24 h on start, then new rows by polling
  *   (the store has no change feed). Opening a Part (or importing one) checks repo_without_process.
  * - Sends the live suggestions on connect and broadcasts them on every change.
+ * - Remembers which draft a sheet shows (`draftShown`) for the copilot's draft tools and context.
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { JobPhase, JobState, ServerMessage } from "@mc/protocol";
+import type { JobPhase, JobState, ProcessDraft, ServerMessage } from "@mc/protocol";
 import type { AppExtension, AppPlugin } from "../app.js";
 import type { Provider } from "../copilot/provider.js";
 import type { Projects } from "../projects/index.js";
@@ -38,6 +39,10 @@ export interface OnboardingDeps {
 export interface Onboarding {
   drafts: DraftService;
   suggestions: SuggestionEngine;
+  /** Id of the draft a client's sheet shows (`draftShown`), if any: the copilot's open draft. */
+  shown(): string | undefined;
+  /** Broadcast a draft changed outside a client's request (the copilot's draft tools). */
+  publish(d: ProcessDraft): void;
   /** Read new journal rows into the suggestions engine now (the timer does this every pollMs). */
   poll(): void;
   plugin: AppPlugin;
@@ -73,6 +78,11 @@ export function createOnboarding(o: OnboardingDeps): Onboarding {
   const { store, settings, projects } = o;
   const log = (source: string, type: string, payload: unknown) => store.log(source, type, payload);
   let broadcast: (m: ServerMessage) => void = () => undefined;
+  // The draft a sheet shows. One controller, one person: the last client to say wins.
+  let shownDraft: string | undefined;
+  const forget = (id: string) => {
+    if (shownDraft === id) shownDraft = undefined;
+  };
   const runActive = () => projects.runs.open().some((r) => r.status === "active");
   const lookup = libraryLookup(o.library);
 
@@ -156,7 +166,8 @@ export function createOnboarding(o: OnboardingDeps): Onboarding {
       },
       async handle(m, reply) {
         const draftId = "draftId" in m ? m.draftId : m.type === "draftUpdate" ? m.draft.id : undefined;
-        const fail = (e: unknown) => reply({ type: "draftError", draftId: e instanceof DraftError ? (e.draftId ?? draftId) : draftId, message: (e as Error).message });
+        const fail = (e: unknown) =>
+          reply({ type: "draftError", draftId: e instanceof DraftError ? (e.draftId ?? draftId) : draftId, message: (e as Error).message, reason: e instanceof DraftError ? e.reason : undefined });
         switch (m.type) {
           case "draftFromPart": {
             try {
@@ -196,17 +207,28 @@ export function createOnboarding(o: OnboardingDeps): Onboarding {
             return true;
           case "draftSave":
             try {
-              const name = drafts.get(m.draftId)?.name;
+              const before = drafts.get(m.draftId);
               const r = await drafts.save(m.draftId);
+              forget(m.draftId);
               reply({ type: "draftSaved", draftId: m.draftId, partId: r.partId });
-              log("server", "notify", { level: "success", title: `Saved ${name ?? r.partId}`, body: `${r.process.ops.length} steps in process.yaml (v${r.process.version}), committed on the controller branch` });
-              broadcast({ type: "notify", level: "success", title: `Saved ${name ?? r.partId}`, body: `${r.process.ops.length} steps in process.yaml (v${r.process.version}), committed on the controller branch` });
+              const n = r.process.ops.length;
+              const title = `Saved Part ${before?.name ?? r.partId} · ${n} step${n === 1 ? "" : "s"}`;
+              const body =
+                before?.origin.kind === "session"
+                  ? "A new Part with copies of the files it runs. Nothing runs until you start a run."
+                  : `process.yaml (v${r.process.version}) committed on the controller branch. Nothing runs until you start a run.`;
+              log("server", "notify", { level: "success", title, body });
+              broadcast({ type: "notify", level: "success", title, body });
             } catch (e) {
               fail(e);
             }
             return true;
           case "draftDiscard":
             drafts.discard(m.draftId);
+            forget(m.draftId);
+            return true;
+          case "draftShown":
+            shownDraft = m.draftId;
             return true;
           case "suggestionsList":
             reply({ type: "suggestions", suggestions: suggestions.list() });
@@ -222,5 +244,13 @@ export function createOnboarding(o: OnboardingDeps): Onboarding {
     return ext;
   };
 
-  return { drafts, suggestions, poll, plugin, close: () => clearInterval(timer) };
+  return {
+    drafts,
+    suggestions,
+    shown: () => (shownDraft !== undefined && drafts.get(shownDraft) ? shownDraft : undefined),
+    publish: (d) => broadcast({ type: "draft", draft: d }),
+    poll,
+    plugin,
+    close: () => clearInterval(timer),
+  };
 }

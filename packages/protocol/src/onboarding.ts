@@ -142,10 +142,16 @@ export interface Suggestion {
 // WebSocket messages (appended to ServerMessage / ClientMessage in api.ts)
 // ---------------------------------------------------------------------------
 
+export type DraftErrorReason = "empty_session";
+
 export type OnboardingServerMessage =
   | { type: "draft"; draft: ProcessDraft }
   | { type: "draftSaved"; draftId: string; partId: string }
-  | { type: "draftError"; draftId: string | undefined; message: string }
+  /**
+   * `reason` "empty_session": the journal span had nothing to make steps from (no files, probes or
+   * offsets), so the sheet says "run a file first" instead of showing an error.
+   */
+  | { type: "draftError"; draftId: string | undefined; message: string; reason: DraftErrorReason | undefined }
   /** Full list of live (not dismissed) suggestions, newest first. */
   | { type: "suggestions"; suggestions: Suggestion[] };
 
@@ -160,5 +166,10 @@ export type OnboardingClientMessage =
   /** Write process.yaml (and PART.md for new Parts) and commit; replies draftSaved or draftError. */
   | { type: "draftSave"; draftId: string }
   | { type: "draftDiscard"; draftId: string }
+  /**
+   * The draft this client's sheet is showing (undefined = no sheet). The copilot reads it: the open
+   * draft goes into its context and is what draft_get / draft_update act on by default.
+   */
+  | { type: "draftShown"; draftId: string | undefined }
   | { type: "suggestionsList" }
   | { type: "suggestionAct"; id: string; actionId: string };

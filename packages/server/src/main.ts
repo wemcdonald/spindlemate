@@ -23,6 +23,7 @@ import { MachineStateService } from "./machineState.js";
 import { registerMachineState } from "./machineStatePlugin.js";
 import { createProjects } from "./projects/index.js";
 import { registerProjects } from "./projects/register.js";
+import { copilotDraftTools, withDraftContext } from "./onboarding/copilot.js";
 import { createOnboarding } from "./onboarding/plugin.js";
 import { copilotAgentHooks, copilotProjectTools, mcpHolder, mcpProjectTools, ProjectViews } from "./projects/tools.js";
 import type { WcsSlot } from "@mc/protocol";
@@ -114,19 +115,20 @@ const aiSettings = () => {
   const s = settings.get("ai");
   return { ...env, provider: s.provider, model: s.model || env.model, baseUrl: s.baseUrl ?? env.baseUrl, apiKey: s.apiKey ?? env.apiKey };
 };
+// Drafts and suggestions; the copilot pass on repo drafts runs only when an AI key is configured.
+const refineProvider = providerFromSettings(aiSettings);
+const onboarding = createOnboarding({ store, settings, library, jobs, projects, provider: () => (aiSettings().apiKey || env["ANTHROPIC_API_KEY"] || env["ANTHROPIC_AUTH_TOKEN"] ? refineProvider() : undefined) });
 const copilot = new Copilot({
   store,
   plans,
   tools: toolDeps,
   provider: providerFromSettings(aiSettings),
   approvalMode: () => settings.get("approvalMode"),
-  agent: copilotAgentHooks(projects, projectViews),
-  extraTools: copilotProjectTools(projects, projectViews),
+  // the open draft sheet (if any) rides along in each turn's context; its tools edit the draft
+  agent: withDraftContext(copilotAgentHooks(projects, projectViews), onboarding),
+  extraTools: [...copilotProjectTools(projects, projectViews), ...copilotDraftTools(onboarding)],
 });
 copilotRef = copilot;
-// Drafts and suggestions; the copilot pass on repo drafts runs only when an AI key is configured.
-const refineProvider = providerFromSettings(aiSettings);
-const onboarding = createOnboarding({ store, settings, library, jobs, projects, provider: () => (aiSettings().apiKey || env["ANTHROPIC_API_KEY"] || env["ANTHROPIC_AUTH_TOKEN"] ? refineProvider() : undefined) });
 const app = await buildApp({
   driver,
   store,

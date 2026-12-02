@@ -12,3 +12,4 @@ export { refineDraft, type RefineResult } from "./refine.js";
 export { DraftService, DraftError, journalEvents, libraryLookup } from "./service.js";
 export { SuggestionEngine } from "./suggestions.js";
 export { createOnboarding, type Onboarding, type OnboardingDeps } from "./plugin.js";
+export { copilotDraftTools, draftView, openDraftContext, patchDraft, withDraftContext, type DraftDesk } from "./copilot.js";

@@ -5,7 +5,8 @@
  *   comments (Makera `;@MKR|…`, Fusion-style `(T1 D=6 …)` tool lines, the leading description),
  *   and whether it is a probing-only file (G38.x, no spindle start; usually G10 L20).
  * - Models (.step .stp .stl .obj .3mf .glb .gltf) and docs (README, markdown).
- * - Git LFS pointers are reported as large files that were not fetched.
+ * - Git LFS pointers are reported as large files that were not fetched; so are G-code files too big
+ *   to read (over MAX_GCODE_BYTES).
  * - The README section most likely to be the process ("Making one", "Process", "Steps", "How to",
  *   "Setup N", or the first numbered list), with its real line numbers.
  */
@@ -366,7 +367,8 @@ export function scanPart(dir: string): PartScan {
       if (b && kind === "gcode") notes.push(`Z ${fmt(b.max.z, 2)} to ${fmt(b.min.z, 2)}`);
       if (d.header.description) notes.push(d.header.description.value);
       if ((d.stats?.errors ?? 0) > 0) notes.push(`${d.stats!.errors} line(s) the interpreter could not read`);
-    } else if (kind === "model") notes.push("model · shown on the bed");
+    } else if (kind === "gcode" && !bytes) notes.push(`large file, not fetched (${(size / 1e6).toFixed(1)} MB; the scan reads up to ${MAX_GCODE_BYTES / 1024 / 1024} MB)`);
+    else if (kind === "model") notes.push("model · shown on the bed");
     details[path] = d;
     const wcs = d.selects.length ? d.selects : kind === "gcode" || kind === "probe-gcode" ? ["G54" as WcsSlot] : [];
     files.push({
