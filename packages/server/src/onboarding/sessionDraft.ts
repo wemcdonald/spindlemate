@@ -209,7 +209,12 @@ export function draftFromSession(entries: TimelineEntry[], span: { from: number;
         const qid = `q-offset-${e.id}`;
         b.questions.push({
           id: qid,
-          text: `At ${clock(e.at)} you ${dir} ${axis} by ${amt} mm by hand. Where did ${amt} come from?`,
+          // G10 L20 sets the work coordinate at the current position, so the typed number and the
+          // resulting shift only match when the readout was 0. When they differ, quote the line.
+          text:
+            d.values[axis] !== undefined && Math.abs(Math.abs(d.values[axis]!) - Math.abs(delta)) > 0.001
+              ? `At ${clock(e.at)} you sent ${d.line} by hand, which ${dir} the ${axis} zero by ${amt} mm. Where did that number come from?`
+              : `At ${clock(e.at)} you ${dir} ${axis} by ${amt} mm by hand. Where did ${amt} come from?`,
           detail: diff ? `${diff.target} ${signed(diff.before!, 2)} → ${signed(diff.after!, 2)}` : undefined,
           opIds: [id],
           options: [
