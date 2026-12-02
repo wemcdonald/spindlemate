@@ -196,3 +196,32 @@ test("No Part open: the teaching empty state", async ({ page }) => {
     await page.screenshot({ path: `${OUT}part-empty-${theme}.png` });
   }
 });
+
+test("A Part with no steps: draft them, or start from scratch", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  for (const theme of THEMES) {
+    await show(page, `view=steps&noproc=1&theme=${theme}`);
+    const fx = page.getByTestId("fixture");
+    await expect(fx.getByRole("heading", { name: "This Part has no steps yet" })).toBeVisible();
+    await expect(fx).toContainText("the 3 G-code files in this Part");
+    await expect(fx.getByRole("button", { name: "Draft steps from this Part's files" })).toBeVisible();
+    await page.screenshot({ path: `${OUT}part-nosteps-${theme}.png` });
+  }
+  const fx = page.getByTestId("fixture");
+  await fx.getByRole("button", { name: "Draft steps from this Part's files" }).click();
+  await expect(fx.getByRole("status")).toContainText("Reading the Part's files");
+  await fx.getByRole("button", { name: "Start from scratch" }).click();
+  await expect(fx.getByRole("region", { name: "Setup 1" })).toBeVisible();
+  await expect(fx.getByRole("region", { name: "Save steps" })).toContainText("New steps, not saved yet");
+  // saving with no steps is stopped before anything is sent, with the reason
+  await fx.getByRole("button", { name: "Save steps" }).click();
+  await expect(fx.getByRole("alert")).toContainText("Add at least one step before saving.");
+  // the kind picker, in plain words
+  await fx.getByRole("button", { name: "+ Add a step to Setup 1" }).click();
+  const menu = page.getByRole("menu", { name: "Kind of step" });
+  await expect(menu.getByRole("menuitem")).toHaveText([/^Run a G-code file/, /^Probe/, /^Checklist \(you do it\)/, /^Measure \(you type a value\)/, /^Change an offset/, /^Align \(iterative\)/, /^Check \(yes\/no\)/]);
+  await page.screenshot({ path: `${OUT}part-kind-picker-light.png` });
+  await menu.getByRole("menuitem", { name: /^Run a G-code file/ }).click();
+  await expect(fx.locator(".pv-row.open").getByRole("combobox").nth(2)).toHaveValue("gcode/menorah-setup1-dish-hole.nc");
+  await expect(fx.locator(".pv-row")).toHaveCount(1);
+});

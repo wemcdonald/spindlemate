@@ -73,6 +73,11 @@ function SheetProbe() {
 const draft = DRAFTS[view];
 if (draft) useProjectStore.setState({ drafts: { [draft.id]: draft } });
 if (view !== "empty" && !draft && !(view === "concept" && params.get("part") !== "1")) loadDemoRun(params.get("req") ?? undefined);
+// &noproc=1: the demo Part as if imported without a process.yaml (no steps, no runs)
+if (params.get("noproc") === "1") {
+  const s = useProjectStore.getState();
+  useProjectStore.setState({ processes: {}, runs: {}, humanRequests: [], part: s.part ? { ...s.part, processes: [] } : undefined });
+}
 
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<Harness />);
