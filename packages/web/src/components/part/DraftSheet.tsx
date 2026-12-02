@@ -295,7 +295,11 @@ export function DraftSheet({ draftId }: { draftId: string }) {
       setConfirm(false);
       return;
     }
-    if (draft && draftEdited(draft.id)) {
+    // changed here, or by the copilot on request: its edits cite it with the time they were made
+    // (the copilot's first reading of a repo cites it without one), and its answers are answers
+    const byCopilot = (d: ProcessDraft) => d.ops.some((o) => o.source.some((s) => s.kind === "copilot" && s.at !== undefined)) || d.questions.some((q) => q.answer !== undefined);
+    const changed = draft && (draftEdited(draft.id) || byCopilot(draft));
+    if (changed) {
       setConfirm(true);
       return;
     }
