@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import type { CaptureSpec, ExpectedFeature, Gate, Op, OpKind, PartDetail, PlanInput, Process, Requirement, StepInput, WcsSlot } from "@mc/protocol";
+import { workOriginName, type CaptureSpec, type ExpectedFeature, type Gate, type Op, type OpKind, type PartDetail, type PlanInput, type Process, type Requirement, type StepInput, type StoredValue, type WcsSlot } from "@mc/protocol";
 import { NumIn, NumOrExprIn, ProblemList } from "./bits.tsx";
 import { ROUTINES, routineInfo } from "./routines.ts";
 import { blankFeature, changeKind, earlierValues, exprRefs, KIND_INFO, KIND_ORDER, ownValues, WCS_SLOTS, type ValueRef } from "./stepModel.ts";
@@ -394,14 +394,58 @@ function PlanSteps({ plan, onChange }: { plan: PlanInput; onChange: (p: PlanInpu
   );
 }
 
-function NamedExprs({ entries, onChange, process, index, nameLabel, addLabel }: { entries: Record<string, string>; onChange: (v: Record<string, string>) => void; process: Process; index: number; nameLabel: string; addLabel: string }) {
+/**
+ * Named values worked out from expressions: each row is Name (what Will reads) · key (what later
+ * steps use) = expression. `labels` holds the names by key.
+ */
+function NamedExprs({
+  entries,
+  onChange,
+  labels,
+  onLabels,
+  process,
+  index,
+  nameLabel,
+  addLabel,
+}: {
+  entries: Record<string, string>;
+  onChange: (v: Record<string, string>) => void;
+  labels: Record<string, string> | undefined;
+  onLabels: (l: Record<string, string> | undefined) => void;
+  process: Process;
+  index: number;
+  nameLabel: string;
+  addLabel: string;
+}) {
   const list = Object.entries(entries);
   const rebuild = (rows: [string, string][]) => onChange(Object.fromEntries(rows));
+  const setLabel = (key: string, text: string) => {
+    const next = { ...(labels ?? {}) };
+    if (text.trim() === "") delete next[key];
+    else next[key] = text;
+    onLabels(Object.keys(next).length ? next : undefined);
+  };
+  const renameKey = (from: string, to: string) => {
+    if (!labels || labels[from] === undefined) return;
+    const next = { ...labels, [to]: labels[from]! };
+    delete next[from];
+    onLabels(next);
+  };
   return (
     <div className="pv-list">
       {list.map(([k, v], i) => (
-        <div key={i} className="pv-named">
-          <input className="pv-in mono pv-name" aria-label={nameLabel} value={k} onChange={(e) => rebuild(list.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
+        <div key={i} className="pv-named pv-named-l">
+          <input className="pv-in pv-label" aria-label={`Name of ${k}`} placeholder="What it is, e.g. Bar top Z" value={labels?.[k] ?? ""} onChange={(e) => setLabel(k, e.target.value)} />
+          <input
+            className="pv-in mono pv-name"
+            aria-label={nameLabel}
+            title="The key later steps use"
+            value={k}
+            onChange={(e) => {
+              renameKey(k, e.target.value);
+              rebuild(list.map((x, j) => (j === i ? [e.target.value, x[1]] : x)));
+            }}
+          />
           <span className="faint">=</span>
           <ExprIn label={`${k} expression`} value={v} process={process} index={index} placeholder="topZ - 16.265" onChange={(nv) => rebuild(list.map((x, j) => (j === i ? [x[0], nv] : x)))} />
           <button type="button" className="ghost small" aria-label={`Remove ${k}`} onClick={() => rebuild(list.filter((_, j) => j !== i))}>
@@ -419,6 +463,56 @@ function NamedExprs({ entries, onChange, process, index, nameLabel, addLabel }: 
         }}
       >
         {addLabel}
+      </button>
+    </div>
+  );
+}
+
+const STORE_SLOTS = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"] as const;
+const STORE_AXES = ["X", "Y", "Z", "A"] as const;
+
+/** Values a cut's file leaves in work origin slots (probe files): Name · key · slot and axis. */
+function StoredList({ stores, onChange }: { stores: Record<string, StoredValue> | undefined; onChange: (v: Record<string, StoredValue> | undefined) => void }) {
+  const list = Object.entries(stores ?? {});
+  const rebuild = (rows: [string, StoredValue][]) => onChange(rows.length ? Object.fromEntries(rows) : undefined);
+  return (
+    <div className="pv-list">
+      {list.map(([k, v], i) => {
+        const [slot = "G59", axis = "Z"] = v.from.split(".");
+        const set = (patch: Partial<StoredValue>) => rebuild(list.map((x, j) => (j === i ? [x[0], { ...x[1], ...patch }] : x)));
+        return (
+          <div key={i} className="pv-named pv-named-l">
+            <input className="pv-in pv-label" aria-label={`Name of ${k}`} placeholder="What it is, e.g. Crown height at X55" value={v.label} onChange={(e) => set({ label: e.target.value })} />
+            <input className="pv-in mono pv-name" aria-label="Stored value key" title="The key later steps use" value={k} onChange={(e) => rebuild(list.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
+            <span className="faint">in</span>
+            <select className="pv-in pv-tiny" aria-label={`Work origin ${k} is stored in`} value={slot} onChange={(e) => set({ from: `${e.target.value}.${axis}` })}>
+              {STORE_SLOTS.map((w) => (
+                <option key={w} value={w}>
+                  {workOriginName(w)} ({w})
+                </option>
+              ))}
+            </select>
+            <select className="pv-in pv-tiny mono" aria-label={`Axis ${k} is stored in`} value={axis} onChange={(e) => set({ from: `${slot}.${e.target.value}` })}>
+              {STORE_AXES.map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+            </select>
+            <button type="button" className="ghost small" aria-label={`Remove ${k}`} onClick={() => rebuild(list.filter((_, j) => j !== i))}>
+              ✕
+            </button>
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        className="small pv-add"
+        onClick={() => {
+          let n = list.length + 1;
+          while (stores?.[`stored${n}`] !== undefined) n++;
+          onChange({ ...(stores ?? {}), [`stored${n}`]: { label: "", from: "G59.Z" } });
+        }}
+      >
+        + Add a stored value
       </button>
     </div>
   );
@@ -469,11 +563,13 @@ function Requirements({ op, process, index, onChange }: { op: Op; process: Proce
         </label>
         <label className="pv-check">
           <input type="checkbox" checked={wcs !== undefined} onChange={(e) => toggle("wcs_active", e.target.checked, () => ({ kind: "wcs_active", wcs: process.setups.find((s) => s.id === op.setupId)?.wcs ?? "G54" }))} />
-          WCS active
+          Work origin active
           {wcs && (
-            <select className="pv-in pv-tiny mono" aria-label="Which WCS" value={wcs.wcs} onChange={(e) => onChange(reqs.map((r) => (r.kind === "wcs_active" ? { kind: "wcs_active", wcs: e.target.value as WcsSlot } : r)))}>
+            <select className="pv-in pv-tiny" aria-label="Which work origin" value={wcs.wcs} onChange={(e) => onChange(reqs.map((r) => (r.kind === "wcs_active" ? { kind: "wcs_active", wcs: e.target.value as WcsSlot } : r)))}>
               {WCS_SLOTS.map((w) => (
-                <option key={w}>{w}</option>
+                <option key={w} value={w}>
+                  {workOriginName(w)} ({w})
+                </option>
               ))}
             </select>
           )}
@@ -560,8 +656,11 @@ function KindFields({ op, process, index, part, onChange }: { op: Op; process: P
             </Field>
           </div>
           {files.length === 0 && <p className="pv-note warn-t">This Part has no G-code files yet. Add them to the Part's repo, then pick one here.</p>}
-          <p className="pv-note">You press Start; the controller checks travel and tools first, selects the setup's WCS, and runs the file as committed in the Part.</p>
+          <p className="pv-note">You press Start; the controller checks travel and tools first, selects the setup's work origin, and runs the file as committed in the Part.</p>
           <FeatureList title="Should hold after it (optional)" empty="Sizes this cut should leave. A Measure step after it asks for them." features={op.expect} onChange={(expect) => onChange({ ...op, expect })} />
+          <span className="lbl">Values the file stores (optional)</span>
+          <p className="pv-note">For a probe file that saves its touches in work origins: name each one. They are read back when the file ends and show on the traveler.</p>
+          <StoredList stores={op.stores} onChange={(stores) => onChange({ ...op, stores })} />
         </>
       );
     }
@@ -570,7 +669,7 @@ function KindFields({ op, process, index, part, onChange }: { op: Op; process: P
         <>
           <RoutineSpec spec={op} title={op.title} verb="probes" onChange={(s) => onChange({ ...op, routine: s.routine, params: s.params, plan: s.plan })} />
           <span className="lbl">Outputs (values later steps can use)</span>
-          <NamedExprs entries={op.outputs} process={process} index={index} nameLabel="Output name" addLabel="+ Add an output" onChange={(outputs) => onChange({ ...op, outputs })} />
+          <NamedExprs entries={op.outputs} labels={op.labels} onLabels={(labels) => onChange({ ...op, labels })} process={process} index={index} nameLabel="Output key" addLabel="+ Add an output" onChange={(outputs) => onChange({ ...op, outputs })} />
           <ValueHelp own={ownValues(op).filter((v) => !(v.ref in op.outputs))} earlier={earlier} intro="An output is worked out from what the probe recorded, e.g. axis_z = topZ - 16.265. Later steps use it as" />
           <p className="pv-note mono">{op.id}.output_name</p>
         </>

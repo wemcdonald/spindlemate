@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { LibraryFile, Process, Run } from "@mc/protocol";
+import { workOriginName, type LibraryFile, type Process, type Run, type WcsName } from "@mc/protocol";
 import { useNow } from "../../live.ts";
 import { useActiveRun, useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
@@ -29,7 +29,9 @@ function useLoaded(): Loaded | undefined {
   return loadedFile(job, previewId, library);
 }
 
-/** Tools, WCS, time and the travel check for a file. */
+const isWorkOrigin = (w: string): w is WcsName => /^G5[4-9](\.[1-3])?$/.test(w);
+
+/** Tools, work origins, time and the travel check for a file. */
 function FileChips({ file }: { file: LibraryFile }) {
   const activeWcs = useStore((s) => s.activeWcs) ?? "G54";
   const check = useTravelCheck(file);
@@ -42,14 +44,14 @@ function FileChips({ file }: { file: LibraryFile }) {
     );
   }
   const tools = toolsText(s.tools);
-  const wcs = s.wcs.length > 0 ? s.wcs.join(" · ") : activeWcs;
+  const wcs = (s.wcs.length > 0 ? s.wcs : [activeWcs]).map((w) => (isWorkOrigin(w) ? workOriginName(w) : w)).join(" · ");
   const travel = travelChip(check);
   return (
     <>
       <span className="chip" title={tools ? "Tools the file uses" : "The file doesn't change tools: it cuts with the tool in the spindle"}>
         {tools ?? "current tool"}
       </span>
-      <span className="chip wcs-chip" title={s.wcs.length > 0 ? "Work coordinate systems the file selects" : `The file doesn't select a WCS, so it runs in the active one (${activeWcs})`}>
+      <span className="chip wcs-chip" title={s.wcs.length > 0 ? `Work origins the file selects: ${s.wcs.join(", ")}` : `The file doesn't select a work origin, so it runs in the active one (${activeWcs})`}>
         {wcs}
       </span>
       {s.estimatedSec > 0 && (

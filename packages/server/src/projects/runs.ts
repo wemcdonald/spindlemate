@@ -30,6 +30,7 @@ import type {
   MachineStatus,
   OffsetChange,
   OffsetDiff,
+  Offsets,
   Op,
   OpRecord,
   PlanInput,
@@ -114,6 +115,8 @@ export interface RunEngineDeps {
   machine: EngineMachine;
   machineState: () => MachineStateView | undefined;
   readWcs: (wcs: WcsSlot) => Promise<Vec3 | undefined>;
+  /** All offsets (`$#`): a cut's stored values are read from them when its file ends. */
+  readOffsets?: () => Promise<Offsets>;
   preflight?: Preflight;
   /** Subscribe to machine status ticks (live requirement checks). */
   onStatus?: (fn: () => void) => void;
@@ -1055,9 +1058,30 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       if (c.rec.status !== "running") return;
       if (j.phase === "done") {
         this.log("run.op.job_done", this.tag(c, { path: j.path }));
-        await this.finishOp(c, {});
+        await this.finishOp(c, await this.readStores(c));
       } else this.fail(c, [{ label: "job", ok: false, detail: `Job ${j.phase}${j.message ? `: ${j.message}` : ""}` }]);
     });
+  }
+
+  /** A cut's stored values: what its file left in work origin slots, read once with `$#` at the end. */
+  private async readStores(c: Ctx): Promise<Record<string, number>> {
+    const stores = c.op.kind === "cut" ? c.op.stores : undefined;
+    if (!stores || !Object.keys(stores).length || !this.deps.readOffsets) return {};
+    let off: Offsets;
+    try {
+      off = await this.deps.readOffsets();
+    } catch (e) {
+      this.log("run.op.stores_unread", this.tag(c, { error: (e as Error).message }));
+      return {};
+    }
+    const out: Record<string, number> = {};
+    for (const [key, st] of Object.entries(stores)) {
+      const [slot, axis] = st.from.split(".");
+      const v = off.wcs[slot as keyof Offsets["wcs"]]?.[(axis ?? "").toLowerCase() as "x" | "y" | "z" | "a" | "b"];
+      if (typeof v === "number" && Number.isFinite(v)) out[key] = v;
+    }
+    this.log("run.op.stores_read", this.tag(c, { values: out }));
+    return out;
   }
 
   private async alignRound(c: Ctx, captures: Record<string, number>, by: Actor): Promise<void> {

@@ -1,47 +1,102 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRotaryOn } from "../../bed/useBedScene.ts";
-import type { OffsetChange, ReadoutExplanation, WcsName } from "@mc/protocol";
+import { codeInfo, offsetTargetName, workOriginName, type OffsetChange, type ReadoutExplanation, type WcsName } from "@mc/protocol";
 import { useLive, useCommandBlock } from "../../live.ts";
 import { usePlanRunning } from "../../plans.ts";
 import { useStore, type ReadoutAxis } from "../../store.ts";
 import { fmt3 } from "../../util.ts";
 import { send } from "../../ws.ts";
+import { originDetail, originRows, originUse, originValues } from "../../workOrigins.ts";
+import { useOpenPart, usePartProcess } from "../part/usePart.ts";
+import { Code } from "../shell/Code.tsx";
+import { Popover } from "../shell/Popover.tsx";
 
-const WCS: readonly WcsName[] = ["G54", "G55", "G56", "G57", "G58", "G59"];
 const AXES: readonly ReadoutAxis[] = ["x", "y", "z", "a"];
 
-function WcsChips() {
+/**
+ * The active work origin (G54 …) as one picker: human name first, the code as a tag. Its list
+ * shows what each slot holds (the open Part's setups, values a probe file stores) and its values.
+ */
+function WorkOriginPicker() {
   const active = useStore((s) => s.activeWcs) ?? "G54";
   const known = useStore((s) => s.activeWcs !== undefined);
+  const offsets = useStore((s) => s.wcsOffsets);
+  const process = usePartProcess(useOpenPart());
   const block = useCommandBlock();
   const planRunning = usePlanRunning();
   const off = block ?? (planRunning ? "A plan is running" : undefined);
+  const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const rows = originRows(offsets, process);
+  const cur = rows.find((r) => r.wcs === active);
+  const use = cur ? originUse(cur) : "";
+  const shown = rows.filter((r) => !r.extended || more || r.set || r.uses.length > 0 || r.wcs === active);
+  const hidden = rows.length - shown.length;
   return (
-    <div className="wcs" role="group" aria-label="Work coordinate system" title="Work coordinate system (WCS): which saved work offset the readout uses">
-      {WCS.map((w) => (
-        <button
-          key={w}
-          className={w === active ? "on" : ""}
-          aria-pressed={w === active}
-          disabled={off !== undefined && w !== active}
-          title={off ?? (w === active ? `${w} is active${known ? "" : " (assumed: $G not read yet)"}` : `Switch to ${w}`)}
-          onClick={() => {
-            if (w !== active) send({ type: "command", line: w });
-            send({ type: "command", line: "$G" });
-          }}
-        >
-          {w}
-        </button>
-      ))}
-    </div>
+    <>
+      <button
+        ref={btn}
+        className="wo-btn"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Work origin: ${cur?.name ?? active}${use ? `, ${use}` : ""} (${active}). Change`}
+        title={`The saved zero point the readout and programs use${known ? "" : " (assumed: not read from the machine yet)"}`}
+        onClick={() => setOpen(!open)}
+      >
+        {use && <span className="lbl">Work origin</span>}
+        <b>{use || cur?.name || active}</b>
+        <Code c={active} />
+        <span className="caret" aria-hidden="true">▾</span>
+      </button>
+      <Popover anchor={btn} open={open} onClose={() => setOpen(false)} label="Work origin" className="wopop" align="end" arrow>
+        <div className="wo-list" role="group" aria-label="Work origins">
+          {shown.map((r) => {
+            const u = originUse(r);
+            return (
+              <button
+                key={r.wcs}
+                className={`wo-item ${r.wcs === active ? "on" : ""} ${!r.set && !r.uses.length ? "unset" : ""}`}
+                aria-pressed={r.wcs === active}
+                disabled={off !== undefined && r.wcs !== active}
+                title={off && r.wcs !== active ? off : r.wcs === active ? `${r.name} is active` : `Use ${r.name} (${r.wcs})`}
+                onClick={() => {
+                  if (r.wcs !== active) send({ type: "command", line: r.wcs });
+                  send({ type: "command", line: "$G" });
+                  setOpen(false);
+                }}
+              >
+                <i className="dot" aria-hidden="true" />
+                <span className="wo-name">
+                  <b>{r.name}</b>
+                  {u && <span> · {u}</span>}
+                </span>
+                <span className="wo-vals mono">{originValues(r)}</span>
+                <small className="wo-detail">
+                  <Code c={r.wcs} /> {originDetail(r) ?? ""}
+                </small>
+              </button>
+            );
+          })}
+        </div>
+        {hidden > 0 && (
+          <button className="link wo-more" onClick={() => setMore(true)}>
+            Show {hidden} more (G59.1 to G59.3)
+          </button>
+        )}
+      </Popover>
+    </>
   );
 }
 
+const isWcs = (n: string): n is WcsName => /^G5[4-9](\.[1-3])?$/.test(n);
+
 function changeText(c: OffsetChange): string {
-  const d = c.diffs.map((x) => `${x.target} ${x.before?.toFixed(3) ?? "?"} → ${x.after?.toFixed(3) ?? "?"}`).join(", ");
+  const d = c.diffs.map((x) => `${offsetTargetName(x.target)} (${x.target}) ${x.before?.toFixed(3) ?? "?"} → ${x.after?.toFixed(3) ?? "?"}`).join(", ");
+  const what = c.cause.kind === "command" ? codeInfo(c.cause.line)?.name : undefined;
   const by =
     c.cause.kind === "command"
-      ? `by ${c.cause.line} (${c.cause.source})`
+      ? `by ${what ? `${what.toLowerCase()} (${c.cause.line})` : c.cause.line}, from ${c.cause.source}`
       : c.cause.kind === "plan"
         ? `by plan step ${c.cause.step + 1}`
         : c.cause.kind === "op"
@@ -89,10 +144,12 @@ function Explain({ axis, onClose }: { axis: ReadoutAxis; onClose: () => void }) 
       {ex ? (
         <>
           <div className="eq">
-            {fmt3(ex.machine)} <span className="t">machine</span> − ({fmt3(ex.wcs.value)}) <span className="t">{ex.wcs.name}</span>
+            {fmt3(ex.machine)} <span className="t">machine</span> − ({fmt3(ex.wcs.value)}) <span className="t">{isWcs(ex.wcs.name) ? workOriginName(ex.wcs.name) : ex.wcs.name}</span>
+            <Code c={ex.wcs.name} />
             {axis === "z" && (
               <>
-                {" "}− {fmt3(ex.tlo)} <span className="t">TLO</span>
+                {" "}− {fmt3(ex.tlo)} <span className="t">tool length</span>
+                <Code c="TLO" />
               </>
             )}
           </div>
@@ -110,7 +167,7 @@ function Explain({ axis, onClose }: { axis: ReadoutAxis; onClose: () => void }) 
           {!server && (
             <div className="chg faint">
               {waited ? "Server explanation unavailable; " : "Asking the server… "}
-              derived from the status report{dumpKnown ? " and the last $# read" : " (WCS term = machine − work − TLO)"}.
+              derived from the status report{dumpKnown ? " and the last offsets read ($#)" : " (work origin = machine − work − tool length)"}.
             </div>
           )}
         </>
@@ -138,14 +195,14 @@ export function Dro() {
   return (
     <div className={`dro-sec ${live.level !== "live" ? "stale" : ""}`}>
       <div className="sec-h">
-        <span className="lbl nowrap" title="Big number: work position (relative to the active WCS). Small number: machine position.">Work · machine</span>
-        <WcsChips />
+        <span className="lbl nowrap" title="Big number: work position (from the active work origin). Small number: machine position.">Work · machine</span>
+        <WorkOriginPicker />
       </div>
       <div className="dro">
         {axes.map((a) => (
           <div key={a} className="dro-row">
             <span className="ax" title={a === "a" ? "A axis (rotary), degrees" : `${a.toUpperCase()} axis, mm`}>{a.toUpperCase()}</span>
-            <button className={`w ${open === a ? "sel" : ""}`} onClick={() => toggle(a)} aria-expanded={open === a} title={`Work ${a.toUpperCase()} position. Click to see how it is derived (machine, WCS, TLO).`} aria-label={`${a.toUpperCase()} work ${fmt3(status?.wpos[a])}. Explain`}>
+            <button className={`w ${open === a ? "sel" : ""}`} onClick={() => toggle(a)} aria-expanded={open === a} title={`Work ${a.toUpperCase()} position. Click to see how it is worked out (machine position, work origin, tool length).`} aria-label={`${a.toUpperCase()} work ${fmt3(status?.wpos[a])}. Explain`}>
               {fmt3(status?.wpos[a])}
             </button>
             <span className="m" title="Machine position">{fmt3(status?.mpos[a])}</span>

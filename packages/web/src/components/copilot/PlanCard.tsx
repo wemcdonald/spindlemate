@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CapturedValue, Plan, PlanStep, Verdict } from "@mc/protocol";
+import { workOriginName, type CapturedValue, type Plan, type PlanStep, type Verdict, type WcsName } from "@mc/protocol";
 import { useLive } from "../../live.ts";
 import { useStore } from "../../store.ts";
 import { sameStep, setHover, useUi } from "../../ui.ts";
@@ -101,7 +101,7 @@ function useOffsetDiffs(plan: Plan): Map<number, DiffLine[]> {
             const actual = captured && typeof captured === "object" && ax in captured ? (captured as Record<string, number>)[ax] : undefined;
             const contact = m[1] === "20" && atContact[ax] && actual === undefined;
             const after = actual ?? (m[1] === "2" ? v : pos[ax] - v - (ax === "z" ? tloLive : 0));
-            lines.push({ target: `${wcs} ${ax.toUpperCase()}`, before, after, predicted: actual === undefined, contact: contact ? `contact ${ax.toUpperCase()}${v ? ` − ${v}` : ""}${ax === "z" ? " − TLO" : ""}` : undefined });
+            lines.push({ target: `${workOriginName(wcs as WcsName)} ${ax.toUpperCase()} (${wcs})`, before, after, predicted: actual === undefined, contact: contact ? `contact ${ax.toUpperCase()}${v ? ` − ${v}` : ""}${ax === "z" ? " − TLO" : ""}` : undefined });
           }
         }
         if (lines.length) out.set(step.index, lines);

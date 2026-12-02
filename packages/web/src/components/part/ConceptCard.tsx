@@ -207,7 +207,7 @@ export function ConceptCard({ onClose }: { onClose: () => void }) {
           <div>
             <dt>Setup</dt>
             <dd>
-              One way the stock is held{firstSetup ? ` ("${firstSetup.name}")` : ""}, with its own work zero ({firstSetup?.wcs ?? "G54"}, G55…), so one setup can't overwrite another's.
+              One way the stock is held{firstSetup ? ` ("${firstSetup.name}")` : ""}, with its own work origin ({firstSetup?.wcs ?? "G54"}, G55…), so one setup can't overwrite another's.
             </dd>
           </div>
           <div>

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HumanRequest, JobState, Plan, ProbeState, Run, ToolState, Vec3, WcsSlot } from "@mc/protocol";
+import type { HumanRequest, JobState, Plan, ProbeState, Run, ToolState, Vec3, WcsSlot, Offsets } from "@mc/protocol";
 import { IDLE_JOB } from "../../src/jobs.js";
 import { createProjects, type Projects } from "../../src/projects/index.js";
 import type { EngineJobs, EngineMachine, EnginePlans, MachineStateView } from "../../src/projects/runs.js";
@@ -73,6 +73,7 @@ export function projectsRig(o: {
   library: Library;
   machine: EngineMachine;
   readWcs?: (w: WcsSlot) => Promise<Vec3 | undefined>;
+  readOffsets?: () => Promise<Offsets>;
   aiLockIdleMs?: number;
 }): ProjectsRig {
   const dir = mkdtempSync(join(tmpdir(), "mc-parts-"));
@@ -87,6 +88,7 @@ export function projectsRig(o: {
     machine: o.machine,
     machineState: () => ms,
     readWcs: o.readWcs ?? (async (w) => (wcs[w] ? { ...wcs[w]! } : undefined)),
+    ...(o.readOffsets ? { readOffsets: o.readOffsets } : {}),
     ...(o.aiLockIdleMs !== undefined ? { aiLockIdleMs: o.aiLockIdleMs } : {}),
   });
   return {

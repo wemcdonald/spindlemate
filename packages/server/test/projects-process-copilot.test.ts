@@ -63,6 +63,21 @@ describe("copilot edits a saved process", () => {
     expect(cur.ops.some((o) => o.id === "op25")).toBe(false);
   });
 
+  it("values the copilot adds must have human names; labels and stored values are saved in process.yaml", async () => {
+    const { call, ok, git } = await setup();
+    const probe = { id: "op45", kind: "probe", title: "Probe the crown", setupId: "setup2", routine: "probeZ", params: { maxDepth: 30 }, outputs: { crown_z: "topZ + 0" }, requires: [], passIf: [] };
+    const unnamed = await call("process_update", { add: [{ after: "op40", op: probe }] });
+    expect(unnamed).toMatchObject({ ok: false, error: expect.stringMatching(/^Not saved\. Step op45 \(Probe the crown\) has values without a name: crown_z\. Give each one a label/) });
+    await ok("process_update", { add: [{ after: "op40", op: { ...probe, labels: { crown_z: "Crown height" } } }] });
+    await ok("process_update", { steps: [{ id: "op50", set: { stores: { crown_x55: { label: "Crown height at X55, A0°", from: "G59.Z" } } } }] });
+    const yaml = git("show", "HEAD:process.yaml");
+    expect(yaml).toMatch(/labels:\n\s+crown_z: Crown height/);
+    expect(yaml).toMatch(/stores:\n\s+crown_x55:\n\s+label: Crown height at X55, A0°\n\s+from: G59\.Z/);
+    // a stored value needs a work origin and axis
+    const bad = await call("process_update", { steps: [{ id: "op50", set: { stores: { x: { label: "X", from: "G59" } } } }] });
+    expect(bad).toMatchObject({ ok: false, error: expect.stringMatching(/Not saved\..*G59\.Z/) });
+  });
+
   it("refuses a change that wouldn't load, naming the step and the problem; nothing is committed", async () => {
     const { call, git } = await setup();
     const head = git("rev-parse", "HEAD").trim();

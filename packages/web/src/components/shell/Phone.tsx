@@ -1,3 +1,4 @@
+import { workOriginName } from "@mc/protocol";
 import { useRef } from "react";
 import { useLive } from "../../live.ts";
 import { useStore } from "../../store.ts";
@@ -51,7 +52,7 @@ function BedSheet() {
         </span>
         <span className="r sub">
           <span>
-            {tool !== undefined ? `T${tool}` : "T?"} · {wcs}
+            {tool !== undefined ? `T${tool}` : "T?"} · {workOriginName(wcs)}
             {live.level !== "live" ? ` · ${live.seen ?? ""}` : ""}
           </span>
           <span>{open ? "swipe down to close" : "swipe up for jog"}</span>

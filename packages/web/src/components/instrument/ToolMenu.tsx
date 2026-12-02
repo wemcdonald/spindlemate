@@ -6,6 +6,7 @@ import { PROBE_3D, ToolName, WIRED_PROBE, activeTool, changeBlock, changeExplain
 import { send } from "../../ws.ts";
 import { loadedFile } from "../job/jobInfo.ts";
 import { Popover } from "../shell/Popover.tsx";
+import { Code } from "../shell/Code.tsx";
 
 function pickLabel(t: number): string {
   if (t === WIRED_PROBE) return "Wired probe";
@@ -35,7 +36,7 @@ export function ToolMeter() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Tool: ${toolName(tool)}${waiting ? ", waiting for a tool change" : ""}. Change, measure or continue`}
-        title={toolState ? `Change or measure the tool. REFMZ ${toolState.refMz ?? "?"} · TOOLMZ ${toolState.toolMz ?? "?"}` : "Change or measure the tool"}
+        title={toolState ? `Change or measure the tool. Setter reference (REFMZ) ${toolState.refMz ?? "?"} · tool on setter (TOOLMZ) ${toolState.toolMz ?? "?"}` : "Change or measure the tool"}
         onClick={() => setOpen(!open)}
       >
         <div className="lbl">
@@ -79,7 +80,12 @@ function ToolPanel() {
     <div className="tp-h">
       <span className="lbl">In the spindle</span>
       <b>{tool === undefined ? "Unknown" : ToolName(tool)}</b>
-      {tlo !== undefined && tool !== undefined && tool >= 0 && <small className="mono">TLO {tlo.toFixed(3)}</small>}
+      {tlo !== undefined && tool !== undefined && tool >= 0 && (
+        <small>
+          tool length <span className="mono">{tlo.toFixed(3)}</span>
+          <Code c="TLO" />
+        </small>
+      )}
     </div>
   );
 
@@ -162,7 +168,7 @@ function ToolPanel() {
       <div className="tp-sec">
         <button className="tp-measure" disabled={measureBlock !== undefined} title={measureBlock ?? "M491"} onClick={() => send({ type: "toolMeasure" })}>
           <b>Measure {tool !== undefined && tool >= 0 ? toolName(tool) : "the tool"} again</b>
-          <small>Lowers it onto the tool setter and updates its length (TLO).</small>
+          <small>Lowers it onto the tool setter and updates its tool length (TLO).</small>
         </button>
         {!general && noTool && <p className="tp-block">{noTool}</p>}
       </div>

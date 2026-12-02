@@ -101,6 +101,7 @@ const projects = createProjects({
   machine: driver,
   machineState: () => ({ tool: machineState.tool, probe: machineState.probe }),
   readWcs,
+  readOffsets: () => driver.readOffsets("server"),
   onStatus: (fn) => driver.on("status", fn),
   ...(env["AI_LOCK_IDLE_MS"] ? { aiLockIdleMs: Number(env["AI_LOCK_IDLE_MS"]) } : {}),
   copilot: {

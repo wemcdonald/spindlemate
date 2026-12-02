@@ -412,8 +412,8 @@ function SettingsBody() {
 }
 
 const DIM_FIELDS: { k: keyof RotaryDims; label: string; hint?: string }[] = [
-  { k: "axisY", label: "Axis Y (machine mm)", hint: "used when the setup, its WCS and the machine config don't say" },
-  { k: "axisZ", label: "Axis Z (machine mm)", hint: "used when the setup and its WCS don't say (the config can't)" },
+  { k: "axisY", label: "Axis Y (machine mm)", hint: "used when the setup, its work origin and the machine config don't say" },
+  { k: "axisZ", label: "Axis Z (machine mm)", hint: "used when the setup and its work origin don't say (the config can't)" },
   { k: "headX", label: "Chuck back face X (machine mm)", hint: "used when the machine config can't be read" },
   { k: "axisHeight", label: "Axis above base bottom" },
   { k: "baseLength", label: "Base length (X)" },
@@ -492,7 +492,7 @@ const TRIGGER_LABEL: Record<string, string> = {
   multi_file_session: "Several files with hand work in between",
   probe_then_typed_offset: "A probe followed by an offset typed by hand",
   repo_without_process: "A repo or folder with no steps yet",
-  wcs_changed_since_last_run: "A WCS that changed since the file last ran",
+  wcs_changed_since_last_run: "A work origin that changed since the file last ran",
   manual_tool_calibrate: "Measuring the tool length by hand after a tool change",
 };
 

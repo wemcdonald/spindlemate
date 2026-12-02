@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { patchProcess, saveProcessChecked, type ProcessEditor, type ProcessPatch } from "./processSave.js";
 import { ProcessError } from "./process.js";
 import { z } from "zod";
-import type { Op, OpRecord, Run, Traveler, WcsSlot } from "@mc/protocol";
+import { unlabelledValues, type Op, type OpRecord, type Run, type Traveler, type WcsSlot } from "@mc/protocol";
 import type { CopilotAgentHooks, CopilotTool } from "../copilot/copilot.js";
 import type { ToolOutcome } from "../copilot/tools.js";
 import type { McpTool } from "../mcp/server.js";
@@ -355,6 +355,13 @@ async function updateProcess(p: Projects, partId: string, patch: ProcessPatch, b
   const cur = p.processes.forPart(partId)[0];
   if (!cur) throw new Error("This Part has no process to change yet. Make one first (Steps → Draft steps from this Part's files).");
   const next = patchProcess(cur, patch);
+  // AI edits name every value a step they touch produces (Will reads names, not keys)
+  const touched = new Set([...(patch.steps ?? []).filter((x) => !x.remove).map((x) => x.id), ...(patch.add ?? []).map((a) => String(a.op["id"]))]);
+  const unnamed = next.ops.filter((o) => touched.has(o.id)).flatMap((o) => {
+    const keys = unlabelledValues(o);
+    return keys.length ? [`Step ${o.id} (${o.title}) has values without a name: ${keys.join(", ")}. Give each one a label, e.g. labels: { ${keys[0]}: "Bar top Z" }.`] : [];
+  });
+  if (unnamed.length) throw new Error(`Not saved. ${unnamed.join(" ")}`);
   try {
     const saved = await saveProcessChecked(p, next, by);
     const behind = p.runs.open().filter((r) => r.processId === saved.id && r.processVersion < saved.version);
@@ -411,7 +418,7 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
     ),
     tool(
       "process_update",
-      "Change the open Part's saved process when Will asks: edit, add, remove or reorder steps, rename setups or change their WCS slot. Saved at once as a new version (process.yaml committed on the controller branch, same checks as the Steps editor; a change that wouldn't load is refused with the problem). Runs keep their version until Will adopts the new one. Doesn't move the machine.",
+      "Change the open Part's saved process when Will asks: edit, add, remove or reorder steps, rename setups or change their work origin (WCS slot). Every value a step produces needs a human name: labels: { top_z: \"Bar top Z\" }. A cut whose file stores probe touches in work origin slots declares them: stores: { crown_x55: { label: \"Crown height at X55, A0°\", from: \"G59.Z\" } }; they are read back when the file ends. Saved at once as a new version (process.yaml committed on the controller branch, same checks as the Steps editor; a change that wouldn't load is refused with the problem). Runs keep their version until Will adopts the new one. Doesn't move the machine.",
       z.object({ partId: z.string().optional(), ...processPatchFields }),
       async (i, conv) => {
         const id = i.partId ?? partFor(conv);
@@ -505,7 +512,7 @@ export function mcpProjectTools(p: Projects, v: ProjectViews): McpTool[] {
     tool("process_get", "A part's saved process in full (setups, every step with all its fields), for process_update.", z.object({ partId: z.string() }), async (i) => processFull(p, i.partId)),
     tool(
       "process_update",
-      "Change a part's saved process: edit, add, remove or reorder steps, rename setups or change their WCS slot. Saved as a new version (committed), with the Steps editor's checks.",
+      "Change a part's saved process: edit, add, remove or reorder steps, rename setups or change their work origin (WCS slot). Every value a step produces needs a human name (labels: { key: \"Bar top Z\" }); a cut whose file stores probe touches in work origin slots declares them (stores: { key: { label, from: \"G59.Z\" } }). Saved as a new version (committed), with the Steps editor's checks.",
       z.object({ partId: z.string(), ...processPatchFields }),
       async (i) => {
         const { partId, ...patch } = i;

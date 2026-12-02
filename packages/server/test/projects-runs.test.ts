@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { HumanRequest } from "@mc/protocol";
+import type { HumanRequest, Offsets } from "@mc/protocol";
 import { Store } from "../src/store.js";
 import { RunEngine } from "../src/projects/runs.js";
 import { fmtNum } from "../src/projects/expr.js";
@@ -61,7 +61,7 @@ interface T extends Rig, ProjectsRig {
   processId: string;
 }
 
-async function setup(opts: { process?: string; store?: Store } = {}): Promise<T> {
+async function setup(opts: { process?: string; store?: Store; readOffsets?: () => Promise<Offsets> } = {}): Promise<T> {
   const r = rig(opts.store ? { store: opts.store } : {});
   cleanups.push(r.cleanup);
   const jobs = new FakeJobs(r.library);
@@ -74,7 +74,7 @@ async function setup(opts: { process?: string; store?: Store } = {}): Promise<T>
     },
     homed: true as boolean | undefined,
   };
-  const pr = projectsRig({ store: r.store, plans: r.plans, jobs, library: r.library, machine });
+  const pr = projectsRig({ store: r.store, plans: r.plans, jobs, library: r.library, machine, ...(opts.readOffsets ? { readOffsets: opts.readOffsets } : {}) });
   cleanups.push(pr.cleanup);
   const part = await pr.projects.parts.create("unit part");
   await pr.projects.parts.commitFiles(part.id, { "process.yaml": opts.process ?? PROCESS, "gcode/finish.nc": "( finish )\nG55\nG1 X1 F100\nM2\n" }, "test process");
@@ -238,6 +238,38 @@ describe("RunEngine", () => {
     await until(() => t.projects.runs.get(run.id)!.status === "done");
     expect(t.jobs.ran).toEqual(["finish.nc", "finish.nc"]);
     expect(t.library.list()).toHaveLength(1); // same md5 + name: reused, not re-added
+  });
+
+  it("a cut's stored values are read back from the work origins when its file ends, with their names", async () => {
+    const proc = [
+      "name: Probe file",
+      "ops:",
+      "  - id: op10",
+      "    title: Chucking check",
+      "    kind: cut",
+      "    file: gcode/finish.nc",
+      "    stores:",
+      '      crown_x55: { label: "Crown height at X55, A0°", from: "g59.z" }',
+      '      face_x: { label: "Free face X", from: "G55.X" }',
+      "",
+    ].join("\n");
+    let reads = 0;
+    const t = await setup({
+      process: proc,
+      readOffsets: async () => {
+        reads++;
+        return { wcs: { G55: { x: -12.004, y: 0, z: 14.211, a: 0, b: 0 }, G59: { x: 0, y: 0, z: 14.236, a: 0, b: 0 } } };
+      },
+    });
+    const op = t.projects.processes.latest(t.processId)!.ops[0]!;
+    expect(op.kind === "cut" && op.stores).toEqual({ crown_x55: { label: "Crown height at X55, A0°", from: "G59.Z" }, face_x: { label: "Free face X", from: "G55.X" } });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    await t.projects.runs.idle(run.id);
+    await t.projects.runs.startOp(run.id, 1, "op10", "ui");
+    await until(() => t.projects.runs.get(run.id)!.status === "done");
+    expect(reads).toBe(1);
+    expect(t.projects.runs.get(run.id)!.pieces[0]!.ops[0]!.values).toEqual({ crown_x55: 14.236, face_x: -12.004 });
   });
 
   it("op-major order sends every piece through an op before the next op", async () => {

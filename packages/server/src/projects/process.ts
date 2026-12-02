@@ -141,10 +141,16 @@ const base = {
   requires: z.array(requirementSchema).default([]),
   passIf: z.array(gateSchema).default([]),
   notes: z.string().optional(),
+  labels: z.record(ident, z.string().min(1)).optional(),
 };
 
+const storedSchema = z.object({
+  label: z.string().min(1),
+  from: z.string().regex(/^G5[4-9](\.[1-3])?\.[XYZAB]$/i, { message: 'give a work origin and axis, like "G59.Z"' }),
+});
+
 const opSchema = z.discriminatedUnion("kind", [
-  z.object({ ...base, kind: z.literal("cut"), file: z.string().min(1), segment: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).optional(), expect: z.array(featureSchema).default([]) }),
+  z.object({ ...base, kind: z.literal("cut"), file: z.string().min(1), segment: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).optional(), expect: z.array(featureSchema).default([]), stores: z.record(ident, storedSchema).optional() }),
   z
     .object({ ...base, kind: z.literal("probe"), routine: z.string().optional(), params: params.optional(), plan: planInputSchema.optional(), outputs: z.record(ident, z.string().min(1)).default({}) })
     .refine((o) => (o.routine === undefined) !== (o.plan === undefined), { message: "give exactly one of routine or plan" }),
@@ -217,10 +223,18 @@ function toOp(o: OpIn): Op {
     requires: o.requires.map(toRequirement),
     passIf: o.passIf.map(toGate),
     notes: o.notes,
+    labels: o.labels,
   };
   switch (o.kind) {
     case "cut":
-      return { ...common, kind: "cut", file: o.file, segment: o.segment, expect: o.expect.map(toFeature) };
+      return {
+        ...common,
+        kind: "cut",
+        file: o.file,
+        segment: o.segment,
+        expect: o.expect.map(toFeature),
+        stores: o.stores ? Object.fromEntries(Object.entries(o.stores).map(([k, v]) => [k, { label: v.label, from: v.from.toUpperCase() }])) : undefined,
+      };
     case "probe":
       return { ...common, kind: "probe", routine: o.routine, params: o.params, plan: o.plan ? toPlanInput(o.plan) : undefined, outputs: o.outputs };
     case "manual":
@@ -284,6 +298,8 @@ const FIELD_LABEL: Record<string, string> = {
   requires: "the requirements",
   passIf: "the pass-if checks",
   notes: "the notes",
+  labels: "the value names",
+  stores: "the stored values",
   routine: "the probe routine",
   params: "the routine settings",
   plan: "the probe moves",
@@ -421,7 +437,8 @@ function schemaIssue(raw: unknown, i: ZIssue): ProcessIssue {
       else text = `${cap(label)} isn't in a form I know.`;
       break;
     case "invalid_format":
-      text = `${cap(label)} "${String(value)}" can't be used in expressions. Use letters, digits and _, starting with a letter (like stem_d).`;
+      if (last === "from" && inner.includes("stores")) text = `${cap(label)} "${String(value)}" isn't a work origin and axis. Write it like "G59.Z" (G54 to G59.3, then X, Y, Z, A or B).`;
+      else text = `${cap(label)} "${String(value)}" can't be used in expressions. Use letters, digits and _, starting with a letter (like stem_d).`;
       break;
     case "too_small":
       if (i.origin === "string") text = `${cap(label)} is empty.${emptyHint(last, isOp)}`;
@@ -694,10 +711,11 @@ function opOut(op: Op): unknown {
     requires: op.requires.map(reqOut),
     passIf: op.passIf.map((g) => (g.label === g.expr ? g.expr : { label: g.label, expr: g.expr })),
     notes: op.notes,
+    labels: op.labels && Object.keys(op.labels).length ? op.labels : undefined,
   };
   switch (op.kind) {
     case "cut":
-      return clean({ ...common, file: op.file, segment: op.segment, expect: op.expect.map(featureOut) });
+      return clean({ ...common, file: op.file, segment: op.segment, expect: op.expect.map(featureOut), stores: op.stores && Object.keys(op.stores).length ? op.stores : undefined });
     case "probe":
       return clean({ ...common, routine: op.routine, params: op.params, plan: op.plan, outputs: Object.keys(op.outputs).length ? op.outputs : undefined });
     case "manual":

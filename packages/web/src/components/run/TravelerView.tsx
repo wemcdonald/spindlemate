@@ -1,4 +1,4 @@
-import type { OpRecord, Process, Run, Traveler } from "@mc/protocol";
+import { valueLabel, type OpRecord, type Process, type Run, type Traveler } from "@mc/protocol";
 import { Spark } from "./RequestCard.tsx";
 import { fmtDur, fmtTime, num, opDuration } from "./runUtil.ts";
 import "./run.css";
@@ -29,9 +29,10 @@ function OpBlock({ rec, process }: { rec: OpRecord; process: Process | undefined
 
       {Object.keys(rec.values).length > 0 && (
         <div className="rn-kv">
-          {Object.entries(rec.values).map(([k, v]) => (
-            <Row key={k} k={k} e="" a={num(v)} ok={undefined} />
-          ))}
+          {Object.entries(rec.values).map(([k, v]) => {
+            const st = op?.kind === "cut" ? op.stores?.[k] : undefined;
+            return <Row key={k} k={valueLabel(op, k)} e={st ? `${k} · ${st.from.replace(".", " ")}` : k} a={num(v)} ok={undefined} />;
+          })}
         </div>
       )}
 

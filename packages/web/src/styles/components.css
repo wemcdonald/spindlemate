@@ -1817,3 +1817,115 @@ button.go-item code {
   gap: 8px;
   padding: 0 12px 10px;
 }
+
+/* A code after its human name ("Work origin 1 [G54]"): small, faint, mono; meaning on hover/tap */
+.codetag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 4px;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  font: 500 10.5px/1.45 var(--mono);
+  color: var(--faint);
+  vertical-align: 1px;
+  white-space: nowrap;
+  cursor: help;
+}
+.codetag:focus-visible {
+  outline: 1px solid var(--accent);
+}
+
+/* Readout: the Work origin picker (replaces the G54-G59 chips) */
+button.wo-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 8px;
+  background: transparent;
+}
+.wo-btn .lbl {
+  flex: 0 0 auto;
+}
+.wo-btn b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.wo-btn .codetag {
+  margin-left: 0;
+}
+.wo-btn .caret {
+  font-size: 9px;
+  color: var(--faint);
+}
+.popover.wopop {
+  width: 380px;
+  padding: 8px;
+}
+.wo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+button.wo-item {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  column-gap: 8px;
+  row-gap: 1px;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  font-size: 13px;
+}
+button.wo-item:hover:not(:disabled) {
+  background: var(--s3);
+}
+button.wo-item.on {
+  background: var(--s3);
+}
+button.wo-item .dot {
+  grid-row: 1;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--line2);
+}
+button.wo-item.on .dot {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.wo-name {
+  min-width: 0;
+}
+.wo-name span {
+  color: var(--dim);
+}
+.wo-vals {
+  font-size: 11.5px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.wo-detail {
+  grid-column: 2 / span 2;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.wo-detail .codetag {
+  margin-left: 0;
+  margin-right: 4px;
+}
+button.wo-item.unset .wo-name,
+button.wo-item.unset .wo-vals {
+  opacity: 0.6;
+}
+.wo-more {
+  margin: 6px 8px 2px;
+  font-size: 12px;
+}

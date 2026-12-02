@@ -19,6 +19,7 @@ export interface ProjectsDeps {
   machine: EngineMachine;
   machineState: () => MachineStateView | undefined;
   readWcs: RunEngineDeps["readWcs"];
+  readOffsets?: RunEngineDeps["readOffsets"];
   onStatus?: (fn: () => void) => void;
   preflight?: Preflight;
   aiLockIdleMs?: number;
@@ -50,6 +51,7 @@ export function createProjects(d: ProjectsDeps): Projects {
     machine: d.machine,
     machineState: d.machineState,
     readWcs: d.readWcs,
+    ...(d.readOffsets ? { readOffsets: d.readOffsets } : {}),
     ...(d.preflight ? { preflight: d.preflight } : {}),
     ...(d.onStatus ? { onStatus: d.onStatus } : {}),
   });

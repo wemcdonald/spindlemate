@@ -173,7 +173,8 @@ function learnFromConsole(lines: ConsoleLine[]): Partial<UiState> {
       if (prb.success) hits = [...hits, { ...prb, at: l.ts }].slice(-MAX_HITS);
       continue;
     }
-    if (t.startsWith("[GC:")) {
+    // `$G`: the Z1 answers "[G0 G54 G17 G21 G90 G94 M0 M5 M9 T1 F… S…]" (SimpleShell.cpp); Grbl "[GC:…]"
+    if (/^\[(?:GC:)?G[0-3]\s/.test(t)) {
       const m = /\bG5[4-9](?:\.[123])?\b/.exec(t);
       if (m) active = m[0] as WcsName;
       continue;

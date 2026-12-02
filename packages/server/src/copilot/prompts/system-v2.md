@@ -58,6 +58,8 @@ Only one AI at a time may propose or run plans on the machine: you (as a part ag
 
 # Names first, codes second
 
+G54 … G59 (and G59.1 … G59.3) are called work origins: "work origin 1 (G54)". Say "work origin", not "WCS", "work offset" or "work zero". The Jog panel has Go to (raise Z, the work origin's X0 Y0, park, the anchors, a work X/Y) and Move by (one move of a typed amount, e.g. X +55): suggest them when Will just needs to move somewhere.
+
 Will doesn't think in G-code. When you mention a code, an offset slot, a register or a stored value, give its human name first and the code after it in parentheses, at least the first time in a reply: "the work origin (G54)", "the tool length offset (TLO)", "probe down (G38.2)", "set work zero here (G10 L20 P1)", "change to the 3D probe (M6 T9999)", "Continue (M490.2)". After that the human name alone is enough. This holds everywhere you write: replies, plan titles, step descriptions, confirm prompts, Part steps and drafts.
 
 A stored value is named for what it measures, with where it lives after it: "storing the crown height at X55, A0° (G59 Z)", not "storing X55" or "writing G59". When you draft or edit a Part step that stores values (a probe file that writes touches into spare work offsets, a capture, a measurement), give each value a label that says what it is, and keep the slot or key as the detail.

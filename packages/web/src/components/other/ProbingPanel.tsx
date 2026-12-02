@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import type { RoutineRequest } from "@mc/protocol";
+import { workOriginName, type RoutineRequest } from "@mc/protocol";
 import { usePlanList } from "../../plans.ts";
 import { useStore } from "../../store.ts";
 import { RO_TIP } from "../../util.ts";
@@ -97,12 +97,12 @@ function ProbeZForm() {
     >
       {z.fields}
       <label className="field">
-        <span className="dim small">Zero WCS Z at contact</span>
-        <select title="After contact, set this work offset's Z to zero (G10 L20); blank leaves offsets unchanged" value={zeroWcs} onChange={(e) => setZeroWcs(e.target.value)}>
+        <span className="dim small">Set work origin Z to 0 at contact</span>
+        <select title="After contact, set this work origin's Z to zero (G10 L20); blank leaves offsets unchanged" value={zeroWcs} onChange={(e) => setZeroWcs(e.target.value)}>
           <option value="">Don't change offsets</option>
-          {["G54", "G55", "G56", "G57", "G58", "G59"].map((w) => (
+          {(["G54", "G55", "G56", "G57", "G58", "G59"] as const).map((w) => (
             <option key={w} value={w}>
-              {w}
+              {workOriginName(w)} ({w})
             </option>
           ))}
         </select>

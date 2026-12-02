@@ -34,7 +34,7 @@ export interface GoTargetInfo {
 
 export const GO_TARGETS: readonly GoTargetInfo[] = [
   { target: "zTop", label: "Raise Z to the top", detail: "Z only: X and Y stay where they are" },
-  { target: "workHome", label: "Work home", detail: "X0 Y0 of the active work offset" },
+  { target: "workHome", label: "Work origin", detail: "X0 Y0 of the active work origin" },
   { target: "park", label: "Park", detail: "The clearance position, clear of the work" },
   { target: "anchor1", label: "Anchor 1", detail: "The corner stop on the bed" },
   { target: "anchor2", label: "Anchor 2", detail: "The second anchor (offset from anchor 1)" },

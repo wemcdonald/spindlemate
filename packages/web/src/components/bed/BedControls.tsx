@@ -13,7 +13,7 @@ const LAYERS: { id: LayerId; label: string; swatch: string; tip: string }[] = [
   { id: "toolpath", label: "Toolpath", swatch: "var(--feedpath)", tip: "Show or hide the loaded G-code toolpath" },
   { id: "stock", label: "Stock", swatch: "var(--stock)", tip: "Show or hide the stock (raw material) outline" },
   { id: "model", label: "Part", swatch: "var(--model)", tip: "Show or hide the part's 3D model" },
-  { id: "origins", label: "Origins", swatch: "var(--ok)", tip: "Show or hide work coordinate origins (G54-G59)" },
+  { id: "origins", label: "Origins", swatch: "var(--ok)", tip: "Show or hide the work origins (G54-G59)" },
   { id: "probe", label: "Probe hits", swatch: "var(--warn)", tip: "Show or hide points where the probe touched" },
   { id: "limits", label: "Limits", swatch: "var(--bad)", tip: "Show the travel envelope and highlight moves that go outside it" },
 ];

@@ -95,6 +95,9 @@ ops:
     outputs:
       axis_z: top_z - 16.265
       x0: face_x - 1
+    labels:
+      axis_z: Rotary axis height (machine Z)
+      x0: Free face X (machine X)
     passIf:
       - { label: "axis height plausible", expr: "axis_z < -20 && axis_z > -100" }
 

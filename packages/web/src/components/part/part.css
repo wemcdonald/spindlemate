@@ -193,6 +193,11 @@
 .pv-move-f { display: flex; flex-wrap: wrap; gap: 8px; }
 .pv-move-f .pv-field { flex: 0 1 auto; }
 .pv-named { display: grid; grid-template-columns: minmax(80px, 160px) auto minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+/* rows that also carry a human name: Name · key = value (or: in slot axis) */
+.pv-named.pv-named-l { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.pv-named-l .pv-label { flex: 1 1 180px; min-width: 0; }
+.pv-named-l .pv-name { flex: 0 1 120px; min-width: 70px; font-size: 12px; color: var(--dim); }
+.pv-named-l > .pv-expr, .pv-named-l > div:not(.pv-label) { flex: 1 1 160px; min-width: 0; }
 .pv-named > .faint { padding-top: 6px; font-size: 12px; white-space: nowrap; }
 .pv-expr { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pv-expr-read { display: flex; flex-wrap: wrap; gap: 4px; }

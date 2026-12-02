@@ -62,6 +62,8 @@ interface Pos {
   right: number | undefined;
   /** x of the anchor's centre, from the popover's right (or left) edge: where the arrow points */
   arrow: number;
+  /** which edge the arrow is measured from (an end-aligned panel too wide for its anchor flips to start) */
+  side: "start" | "end";
 }
 
 /**
@@ -94,15 +96,18 @@ export function Popover(props: {
       if (!r) return;
       const vw = window.innerWidth;
       const mid = r.left + r.width / 2;
+      // the panel's width once it has rendered: keep it on screen
+      const w = box.current?.offsetWidth ?? 0;
       if (vw < 560) {
         // phone: full width with an 8 px gutter
-        setPos({ top: r.bottom + 8, left: 8, right: 8, arrow: vw - 8 - mid });
+        setPos({ top: r.bottom + 8, left: 8, right: 8, arrow: vw - 8 - mid, side: "end" });
       } else if (align === "end") {
         const right = Math.max(8, vw - r.right);
-        setPos({ top: r.bottom + 8, left: undefined, right, arrow: vw - right - mid });
+        if (w > 0 && vw - right - w < 8) setPos({ top: r.bottom + 8, left: 8, right: undefined, arrow: mid - 8, side: "start" });
+        else setPos({ top: r.bottom + 8, left: undefined, right, arrow: vw - right - mid, side: "end" });
       } else {
-        const left = Math.max(8, r.left);
-        setPos({ top: r.bottom + 8, left, right: undefined, arrow: mid - left });
+        const left = Math.min(Math.max(8, r.left), w > 0 ? Math.max(8, vw - 8 - w) : Infinity);
+        setPos({ top: r.bottom + 8, left, right: undefined, arrow: mid - left, side: "start" });
       }
     };
     // Follow the anchor: a banner appearing above it shifts the layout without a resize.
@@ -110,7 +115,7 @@ export function Popover(props: {
     let raf = 0;
     const follow = () => {
       const r = anchor.current?.getBoundingClientRect();
-      const key = r ? `${r.left},${r.right},${r.bottom},${window.innerWidth}` : "";
+      const key = r ? `${r.left},${r.right},${r.bottom},${window.innerWidth},${box.current?.offsetWidth ?? 0}` : "";
       if (key !== last) {
         last = key;
         place();
@@ -131,7 +136,7 @@ export function Popover(props: {
   return createPortal(
     <div
       ref={box}
-      className={`popover ${props.arrow ? `has-arrow arrow-${pos.left !== undefined && pos.right !== undefined ? "end" : align}` : ""} ${pos.left !== undefined && pos.right !== undefined ? "full" : ""} ${props.className ?? ""}`}
+      className={`popover ${props.arrow ? `has-arrow arrow-${pos.side}` : ""} ${pos.left !== undefined && pos.right !== undefined ? "full" : ""} ${props.className ?? ""}`}
       style={style} role={props.role ?? "dialog"} aria-label={props.label}>
       {props.children}
     </div>,

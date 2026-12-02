@@ -1,4 +1,4 @@
-import type { PartDetail, Process, Setup, StockModel, Vec3, WcsSlot } from "@mc/protocol";
+import { workOriginName, type PartDetail, type Process, type Setup, type StockModel, type Vec3, type WcsSlot } from "@mc/protocol";
 import { NumIn, ProblemList } from "./bits.tsx";
 import { editProcess, useEditor } from "./editorStore.ts";
 import { NoProcess } from "./EmptyStates.tsx";
@@ -78,9 +78,11 @@ function SetupCard({ setup, index, process, problems, onChange }: { setup: Setup
       <div className="pv-setupcard-h">
         <span className="pv-n mono">{index + 1}</span>
         <input className="pv-in pv-title-in" aria-label="Setup name" value={setup.name} onChange={(e) => onChange({ ...setup, name: e.target.value })} />
-        <select className="pv-in mono pv-wcs-in" aria-label="WCS slot" title="Work offset slot this setup's zero is kept in" value={setup.wcs} onChange={(e) => onChange({ ...setup, wcs: e.target.value as WcsSlot })}>
+        <select className="pv-in mono pv-wcs-in" aria-label="Work origin" title="The work origin this setup's zero is kept in" value={setup.wcs} onChange={(e) => onChange({ ...setup, wcs: e.target.value as WcsSlot })}>
           {WCS_SLOTS.map((w) => (
-            <option key={w}>{w}</option>
+            <option key={w} value={w}>
+              {workOriginName(w)} ({w})
+            </option>
           ))}
         </select>
         <span className="sp" />
@@ -134,7 +136,7 @@ export function Setups({ part }: { part: PartDetail }) {
   return (
     <div className="pv-setups">
       <p className="pv-lede">
-        A setup is one way the stock is held, with a WCS slot for its zero; steps run in the setup they belong to. Two setups can share a slot only if the later one zeroes it again (a probe or offset step) before it cuts.
+        A setup is one way the stock is held, with its own work origin (G54, G55…) for its zero; steps run in the setup they belong to. Two setups can share a slot only if the later one zeroes it again (a probe or offset step) before it cuts.
       </p>
       {working.setups.map((s, i) => (
         <SetupCard key={i} setup={s} index={i} process={working} problems={problems.setups[s.id]} onChange={(n) => editProcess((p) => replaceSetup(p, i, n))} />

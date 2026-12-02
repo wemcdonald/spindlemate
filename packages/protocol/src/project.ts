@@ -186,6 +186,14 @@ export interface ExpectedFeature {
 
 export type OpKind = "cut" | "probe" | "manual" | "measure" | "adjust" | "align" | "check";
 
+/** A value a cut's G-code file leaves in a work origin slot (probe files do this), read back when the file ends. */
+export interface StoredValue {
+  /** what it measures, in plain words: "Crown height at X55, A0°" */
+  label: string;
+  /** where the file puts it: a work origin and axis, "G59.Z" */
+  from: string;
+}
+
 interface OpBase {
   id: string;
   /** "Op 10", "Op 20" style label shown on chips. */
@@ -196,6 +204,8 @@ interface OpBase {
   requires: Requirement[];
   passIf: Gate[];
   notes: string | undefined;
+  /** Human names for the values this step produces, by key: { top_z: "Bar top Z" }. Shown first; the key is the detail. */
+  labels?: Record<string, string> | undefined;
 }
 
 /** Run a G-code file (from the Part repo), after preflight. A human starts it. */
@@ -206,6 +216,8 @@ export interface CutOp extends OpBase {
   segment: { from: number; to: number } | undefined;
   /** Features that should hold after this op (prompted in the following measure op). */
   expect: ExpectedFeature[];
+  /** Values the file stores in work origin slots, by key; read with `$#` when the file ends. */
+  stores?: Record<string, StoredValue> | undefined;
 }
 
 /** A probing plan (classifier-gated), producing named captures. */
@@ -465,3 +477,37 @@ export type ProjectClientMessage =
   | { type: "aiLockTake"; holder: "controller_agent" | "part_agent" };
 
 export type { CaptureSpec };
+
+/** "crown_x55_a0" -> "Crown x55 a0": the fallback name for a value nobody labelled. */
+export function keyToLabel(key: string): string {
+  const t = key.replace(/[_-]+/g, " ").trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : key;
+}
+
+/** The human name of a value an op produces: its label, a stored value's label, a feature's description, or the key. */
+export function valueLabel(op: Op | undefined, key: string): string {
+  if (!op) return keyToLabel(key);
+  const l = op.labels?.[key];
+  if (l) return l;
+  if (op.kind === "cut") {
+    const st = op.stores?.[key];
+    if (st) return st.label;
+  }
+  if (op.kind === "measure") {
+    const f = op.features.find((x) => x.name === key);
+    if (f && f.where !== f.name) return f.where;
+  }
+  if (op.kind === "adjust") {
+    const c = op.changes.find((x) => x.target === key);
+    if (c && c.label !== c.target) return c.label;
+  }
+  return keyToLabel(key);
+}
+
+/** Keys of the values an op produces that have no human label (copilot edits must label them). */
+export function unlabelledValues(op: Op): string[] {
+  const keys: string[] = [];
+  if (op.kind === "probe") keys.push(...Object.keys(op.outputs));
+  const has = (k: string) => op.labels?.[k] !== undefined && op.labels[k] !== "";
+  return keys.filter((k) => !has(k));
+}

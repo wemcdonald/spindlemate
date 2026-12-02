@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { ApprovalMode, CopilotDisplayMessage, CopilotEvent, JobState, LibraryFile, Plan, PlanInput, PlanSource } from "@mc/protocol";
+import { glossaryPrompt, type ApprovalMode, type CopilotDisplayMessage, type CopilotEvent, type JobState, type LibraryFile, type Plan, type PlanInput, type PlanSource } from "@mc/protocol";
 import type { Store } from "../store.js";
 import type { SubmitOptions } from "../plans.js";
 import { ConversationStore, summaryOf, type Conversation } from "./conversations.js";
@@ -13,7 +13,16 @@ export const SYSTEM_PROMPT_VERSION = "v2";
 
 /** The versioned system prompt, read once at startup. */
 export function loadSystemPrompt(version = SYSTEM_PROMPT_VERSION): string {
-  return readFileSync(new URL(`./prompts/system-${version}.md`, import.meta.url), "utf8");
+  const text = readFileSync(new URL(`./prompts/system-${version}.md`, import.meta.url), "utf8");
+  // the same names the UI shows (protocol glossary), so the copilot and the screen agree
+  return `${text.trimEnd()}
+
+# Codes and their human names
+
+Use these names first and the code in parentheses after them.
+
+${glossaryPrompt()}
+`;
 }
 
 /** The PlanService surface the copilot uses. */

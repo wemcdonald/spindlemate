@@ -1,3 +1,4 @@
+import { workOriginName } from "@mc/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRunBlock } from "../../gate.ts";
 import { useCommandBlock, useMotionBlock } from "../../live.ts";
@@ -77,7 +78,7 @@ function useCommands(): Cmd[] {
       { id: "light-on", group: "Machine", label: "Light on", hint: "M821", disabled: cmd, run: () => send({ type: "command", line: "M821" }) },
       { id: "light-off", group: "Machine", label: "Light off", hint: "M822", disabled: cmd, run: () => send({ type: "command", line: "M822" }) },
       { id: "offsets", group: "Machine", label: "Read offsets", hint: "$# + $G", disabled: cmd, run: () => { send({ type: "command", line: "$#" }); send({ type: "command", line: "$G" }); } },
-      ...["G54", "G55", "G56", "G57", "G58", "G59"].map((w) => ({ id: `wcs-${w}`, group: "Machine" as const, label: `Use ${w}`, disabled: cmd, run: () => { send({ type: "command", line: w }); send({ type: "command", line: "$G" }); } })),
+      ...(["G54", "G55", "G56", "G57", "G58", "G59"] as const).map((w) => ({ id: `wcs-${w}`, group: "Machine" as const, label: `Use ${workOriginName(w).toLowerCase()}`, hint: w, disabled: cmd, run: () => { send({ type: "command", line: w }); send({ type: "command", line: "$G" }); } })),
       ...PRESETS.map((p) => ({ id: `preset-${p}`, group: "Layout" as const, label: `Preset: ${PRESET_LABEL[p]}`, run: () => applyPreset(p) })),
       ...PANES.map(([p, l]) => ({ id: `focus-${p}`, group: "Layout" as const, label: `Focus ${l}`, hint: "double-click header", run: () => toggleFocus(p) })),
       ...availableTabs(openPartId !== undefined).map((t) => ({ id: `tab-${t}`, group: "Layout" as const, label: `Open ${TAB_LABEL[t]}`, run: () => openTab(t) })),

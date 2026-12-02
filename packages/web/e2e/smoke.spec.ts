@@ -281,7 +281,7 @@ for (const theme of THEMES) {
     const s = strip(page);
     await expect(s).toContainText("pocket-e2e.nc");
     await expect(s.locator(".chip", { hasText: "current tool" })).toBeVisible();
-    await expect(s.locator(".chip", { hasText: /^G54$/ })).toBeVisible();
+    await expect(s.locator(".chip", { hasText: /^Work origin 1$/ })).toBeVisible();
     await expect(s.locator(".chip", { hasText: /min/ })).toBeVisible();
     // G54 is mid-bed (beforeAll), so the 40 × 30 pocket is well inside travel
     await expect(s.locator(".chip.travel")).toHaveText("✓ inside travel", { timeout: 10000 });

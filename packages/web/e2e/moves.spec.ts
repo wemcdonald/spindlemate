@@ -46,6 +46,28 @@ const machineX = async (page: Page): Promise<number> => {
   return j.status?.mpos.x ?? NaN;
 };
 
+test("the readout's work origin picker names slots and switches them", async ({ page }) => {
+  await open(page);
+  const btn = page.getByRole("button", { name: /^Work origin: / });
+  await expect(btn).toContainText("Work origin");
+  await expect(btn.locator("code")).toHaveText(/^G5[4-9]/);
+  await btn.click();
+  const list = page.getByRole("dialog", { name: "Work origin" });
+  await expect(list.getByRole("button", { name: /^Work origin 1/ })).toBeVisible();
+  await expect(list.getByRole("button", { name: /^Work origin 6/ })).toBeVisible();
+  await expect(list).toContainText("Show 3 more");
+  await page.waitForTimeout(300); // popover fade-in
+  await page.screenshot({ path: `${OUT}work-origin-picker-dark.png` });
+  const startedOn = (await btn.locator("code").textContent()) ?? "G54";
+  const other = startedOn === "G56" ? "G57" : "G56";
+  await list.getByRole("button", { name: new RegExp(`^Work origin ${other === "G56" ? 3 : 4}`) }).click();
+  await expect(btn.locator("code")).toHaveText(other, { timeout: 10000 });
+  // back to where it was, for the other specs
+  await btn.click();
+  await page.getByRole("dialog", { name: "Work origin" }).getByRole("button", { name: new RegExp(`^Work origin ${["G54", "G55", "G56", "G57", "G58", "G59"].indexOf(startedOn) + 1}\\b`) }).click();
+  await expect(btn.locator("code")).toHaveText(startedOn, { timeout: 10000 });
+});
+
 test.describe.serial("Move by and Go to", () => {
   test.beforeAll(async () => {
     await wsSend([{ type: "home" }], 1500);
@@ -56,8 +78,8 @@ test.describe.serial("Move by and Go to", () => {
     await page.getByRole("button", { name: /^Go to/ }).first().click();
     const menu = page.getByRole("dialog", { name: "Go to" });
     await expect(menu).toContainText("Z goes up to the top first");
-    const home = menu.getByRole("button", { name: /Work home/ });
-    await expect(home).toContainText("X0 Y0 of the active work offset");
+    const home = menu.getByRole("button", { name: /^Work origin/ });
+    await expect(home).toContainText("X0 Y0 of the active work origin");
     await expect(home.locator("code")).toHaveText("M496.2");
     // a work X/Y off the machine is refused before sending
     await menu.getByRole("textbox", { name: "Work X" }).fill("900");
