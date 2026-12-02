@@ -441,31 +441,43 @@ function RunControls({ run }: { run: Run }) {
 }
 
 /**
- * The open human request of this Part's run, answerable from any section (the job strip's
- * "Measure…" may open the view on Overview). The Runs section shows it in the Now card instead.
+ * The Part's live run, answerable from any section: what it's on, Pause / Resume / Stop, and the
+ * open human request (measure inputs, checklist, align, approve…). The job strip's "Measure…"
+ * opens the view on Overview, so this is where a measure request gets answered. The Runs section
+ * shows the same in its Now card instead.
  */
-export function NeedsYou({ part, process, go }: { part: PartDetail; process: Process | undefined; go: (s: PartSection) => void }) {
+export function RunNow({ part, process, go }: { part: PartDetail; process: Process | undefined; go: (s: PartSection) => void }) {
   const runsMap = useProjectStore((s) => s.runs);
   const requests = useProjectStore((s) => s.humanRequests);
   const processes = useProjectStore((s) => s.processes);
+  const selectedRunId = useProjectStore((s) => s.selectedRunId);
   const runs = partRuns(runsMap, part.id, process?.id);
   const req = requests.find((r) => runs.some((run) => run.id === r.runId));
-  if (!req) return null;
-  const run = runs.find((r) => r.id === req.runId);
-  const op = (run ? (processes[run.processId] ?? process) : process)?.ops.find((o) => o.id === req.opId);
+  const live = runs.filter((r) => r.status === "active" || r.status === "paused");
+  const run = (req ? runs.find((r) => r.id === req.runId) : undefined) ?? pickRun(live, selectedRunId);
+  if (!run || (run.status !== "active" && run.status !== "paused" && !req)) return null;
+  const proc = processes[run.processId] ?? process;
+  const curOp = run.cursor ? proc?.ops.find((o) => o.id === run.cursor?.opId) : undefined;
+  const reqOp = req ? proc?.ops.find((o) => o.id === req.opId) : undefined;
   return (
-    <section className="pv-needs" aria-label="Needs you">
+    <section className={`pv-needs${run.status === "paused" ? " paused" : ""}`} aria-label={req ? "Needs you" : "Run"}>
       <div className="pv-needs-h">
-        <span className="lbl">Needs you · piece {req.piece}</span>
-        <b>{op?.title ?? requestLabel(req)}</b>
+        <span className="lbl">{req ? `Needs you · piece ${req.piece}` : `${run.status === "paused" ? "Paused" : "Running"} · piece ${run.cursor?.piece ?? "–"}`}</span>
+        <b>{reqOp?.title ?? (req ? requestLabel(req) : (curOp?.title ?? run.name))}</b>
+        <span className="faint small">
+          {run.name} · {run.pieces.filter((p) => p.status === "done").length}/{run.quantity} done
+        </span>
         <span className="sp" />
+        <RunControls run={run} />
         <button className="link small" onClick={() => go("runs")}>
           Open the run
         </button>
       </div>
-      <div className="pv-ask">
-        <RequestCard request={req} />
-      </div>
+      {req && (
+        <div className="pv-ask">
+          <RequestCard request={req} />
+        </div>
+      )}
     </section>
   );
 }

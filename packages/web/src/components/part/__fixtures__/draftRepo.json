@@ -1,0 +1,684 @@
+{
+  "id": "draft_repo_bracket",
+  "origin": {
+    "kind": "repo",
+    "partId": "bracket"
+  },
+  "partId": "bracket",
+  "name": "Bracket",
+  "setups": [
+    {
+      "id": "setup1",
+      "name": "Setup 1 · Vise",
+      "fixtureId": "vise",
+      "wcs": "G54"
+    },
+    {
+      "id": "setup2",
+      "name": "Setup 2 · Flipped",
+      "wcs": "G54"
+    }
+  ],
+  "ops": [
+    {
+      "op": {
+        "id": "op10",
+        "label": "Op 10",
+        "title": "Clamp the blank in the vise",
+        "setupId": "setup1",
+        "requires": [],
+        "passIf": [],
+        "kind": "manual",
+        "checklist": [
+          "Clamp the blank in the vise, 5 mm above the jaws"
+        ]
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 12,
+          "text": "Clamp the blank in the vise, 5 mm above the jaws."
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op20",
+        "label": "Op 20",
+        "title": "Probe the front-left corner and top",
+        "setupId": "setup1",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "probe_registered",
+            "probe": "3d"
+          }
+        ],
+        "passIf": [],
+        "notes": "From probe-corner.nc: G54 from 3 touches. The controller checks the probe is registered first and records what it measured.",
+        "kind": "probe",
+        "plan": {
+          "title": "Probe the front-left corner and top",
+          "summary": "find the front-left corner and top of the blank, set G54 X0 Y0 Z0 there.",
+          "steps": [
+            {
+              "description": "Requirement: the probe is registered as the active tool (T9999 3D probe or T0 wired probe) and its signal check has not failed. Re-reads the tool table (M498).",
+              "gcode": [
+                "M498"
+              ],
+              "risk": "low"
+            },
+            {
+              "description": "Touch the top of the blank: Probe −Z up to 10 mm at 150 mm/min (records probe_z)",
+              "gcode": [
+                "G90 G21",
+                "G91",
+                "G38.2 Z-10 F150"
+              ],
+              "risk": "high",
+              "expect": "The probe touches the part along −Z",
+              "capture": {
+                "kind": "probe",
+                "name": "probe_z",
+                "axis": "z"
+              }
+            },
+            {
+              "description": "Select G54 so the zero goes into it (G10 L20 P0 only writes the active WCS)",
+              "gcode": [
+                "G54"
+              ],
+              "risk": "low"
+            },
+            {
+              "description": "Set G54 Z0 at the probed point (the file wrote G10 L20 P1 Z0)",
+              "gcode": [
+                "G10 L20 P0 Z0"
+              ],
+              "risk": "medium",
+              "expect": "G54 is zeroed here; the machine does not move"
+            },
+            {
+              "description": "Move up 3 mm",
+              "gcode": [
+                "G0 Z3"
+              ],
+              "risk": "low"
+            },
+            {
+              "description": "Move X−8 mm (relative)",
+              "gcode": [
+                "G0 X-8"
+              ],
+              "risk": "medium"
+            },
+            {
+              "description": "Move down 6 mm",
+              "gcode": [
+                "G0 Z-6"
+              ],
+              "risk": "high"
+            },
+            {
+              "description": "Touch the left face: Probe +X up to 10 mm at 150 mm/min (records probe_x)",
+              "gcode": [
+                "G38.2 X10 F150"
+              ],
+              "risk": "high",
+              "expect": "The probe touches the part along +X",
+              "capture": {
+                "kind": "probe",
+                "name": "probe_x",
+                "axis": "x"
+              }
+            },
+            {
+              "description": "Set G54 X1 at the probed point (the file wrote G10 L20 P1 X1)",
+              "gcode": [
+                "G10 L20 P0 X1"
+              ],
+              "risk": "medium",
+              "expect": "G54 is zeroed here; the machine does not move"
+            },
+            {
+              "description": "Move X−2 mm (relative)",
+              "gcode": [
+                "G0 X-2"
+              ],
+              "risk": "medium"
+            },
+            {
+              "description": "Move up 6 mm",
+              "gcode": [
+                "G0 Z6"
+              ],
+              "risk": "low"
+            },
+            {
+              "description": "Move X10 Y−8 mm (relative)",
+              "gcode": [
+                "G0 X10 Y-8"
+              ],
+              "risk": "medium"
+            },
+            {
+              "description": "Move down 6 mm",
+              "gcode": [
+                "G0 Z-6"
+              ],
+              "risk": "high"
+            },
+            {
+              "description": "Touch the front face: Probe +Y up to 10 mm at 150 mm/min (records probe_y)",
+              "gcode": [
+                "G38.2 Y10 F150"
+              ],
+              "risk": "high",
+              "expect": "The probe touches the part along +Y",
+              "capture": {
+                "kind": "probe",
+                "name": "probe_y",
+                "axis": "y"
+              }
+            },
+            {
+              "description": "Set G54 Y1 at the probed point (the file wrote G10 L20 P1 Y1)",
+              "gcode": [
+                "G10 L20 P0 Y1"
+              ],
+              "risk": "medium",
+              "expect": "G54 is zeroed here; the machine does not move"
+            },
+            {
+              "description": "Move Y−2 mm (relative)",
+              "gcode": [
+                "G0 Y-2"
+              ],
+              "risk": "medium"
+            },
+            {
+              "description": "Move up 10 mm",
+              "gcode": [
+                "G0 Z10",
+                "G90"
+              ],
+              "risk": "low"
+            }
+          ]
+        },
+        "outputs": {}
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 13,
+          "text": "Probe the front-left corner and top (probe-corner.nc)."
+        },
+        {
+          "kind": "file",
+          "path": "probe-corner.nc"
+        },
+        {
+          "kind": "header",
+          "path": "probe-corner.nc",
+          "line": 1,
+          "text": "; probe-corner: find the front-left corner and top of the blank, set G54 X0 Y0 Z0 there."
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op30",
+        "label": "Op 30",
+        "title": "Profile and drill",
+        "setupId": "setup1",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "op_passed",
+            "op": "op20"
+          }
+        ],
+        "passIf": [],
+        "notes": "T1 Ø6 flat, then T3 Ø3 drill at a tool-change prompt. README: Swap to the drill when it asks.",
+        "kind": "cut",
+        "file": "bracket-op1-profile.nc",
+        "expect": []
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 14,
+          "text": "Run op1. Swap to the drill when it asks."
+        },
+        {
+          "kind": "file",
+          "path": "bracket-op1-profile.nc"
+        },
+        {
+          "kind": "header",
+          "path": "bracket-op1-profile.nc",
+          "line": 5,
+          "text": ";@MKR|TOOLPATH|Profile|T1"
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op40",
+        "label": "Op 40",
+        "title": "Flip it onto the 4 mm parallels",
+        "setupId": "setup2",
+        "requires": [],
+        "passIf": [],
+        "kind": "manual",
+        "checklist": [
+          "Flip it onto the 4 mm parallels, tap it down"
+        ]
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 15,
+          "text": "Flip it onto the 4 mm parallels, tap it down."
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op50",
+        "label": "Op 50",
+        "title": "Touch off the top again",
+        "setupId": "setup2",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "probe_registered",
+            "probe": "3d"
+          }
+        ],
+        "passIf": [],
+        "notes": "Z touch at the current XY, then zeroes this setup's WCS Z. The depth (up to 80 mm from clearance) is my guess.",
+        "kind": "probe",
+        "routine": "probeZ",
+        "params": {
+          "maxDepth": 80,
+          "zeroWcs": "G54"
+        },
+        "outputs": {}
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 16,
+          "text": "Touch off the top again, run op2-face."
+        }
+      ],
+      "guess": true
+    },
+    {
+      "op": {
+        "id": "op60",
+        "label": "Op 60",
+        "title": "Face",
+        "setupId": "setup2",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "op_passed",
+            "op": "op50"
+          }
+        ],
+        "passIf": [],
+        "kind": "cut",
+        "file": "bracket-op2-face.nc",
+        "expect": []
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 16,
+          "text": "Touch off the top again, run op2-face."
+        },
+        {
+          "kind": "file",
+          "path": "bracket-op2-face.nc"
+        },
+        {
+          "kind": "header",
+          "path": "bracket-op2-face.nc",
+          "line": 3,
+          "text": ";@MKR|TOOLPATH|Face|T1"
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op70",
+        "label": "Op 70",
+        "title": "Measure thickness",
+        "setupId": "setup2",
+        "requires": [],
+        "passIf": [],
+        "notes": "Tolerance ±0.05 is my guess.",
+        "kind": "measure",
+        "features": [
+          {
+            "name": "thickness",
+            "where": "Should be 6.00",
+            "nominal": 6,
+            "tolMinus": 0.05,
+            "tolPlus": 0.05,
+            "unit": "mm"
+          }
+        ]
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 17,
+          "text": "Should be 6.00. Lower Z by half of what's over, run op2-finish."
+        }
+      ],
+      "guess": true
+    },
+    {
+      "op": {
+        "id": "op80",
+        "label": "Op 80",
+        "title": "Lower Z by half of what's over",
+        "setupId": "setup2",
+        "requires": [],
+        "passIf": [],
+        "notes": "Shown as a change before it's applied.",
+        "kind": "adjust",
+        "changes": [
+          {
+            "target": "wcs.Z",
+            "expr": "-(op70.thickness - 6) / 2",
+            "label": "Z −(thickness − 6) / 2"
+          }
+        ]
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 17,
+          "text": "Should be 6.00. Lower Z by half of what's over, run op2-finish."
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op90",
+        "label": "Op 90",
+        "title": "Finish face",
+        "setupId": "setup2",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "op_passed",
+            "op": "op50"
+          }
+        ],
+        "passIf": [],
+        "kind": "cut",
+        "file": "bracket-op2-finish.nc",
+        "expect": []
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 17,
+          "text": "Should be 6.00. Lower Z by half of what's over, run op2-finish."
+        },
+        {
+          "kind": "file",
+          "path": "bracket-op2-finish.nc"
+        },
+        {
+          "kind": "header",
+          "path": "bracket-op2-finish.nc",
+          "line": 3,
+          "text": ";@MKR|TOOLPATH|Finish face|T1"
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op100",
+        "label": "Op 100",
+        "title": "Deburr and bag",
+        "setupId": "setup2",
+        "requires": [],
+        "passIf": [],
+        "notes": "Bench work, off the machine.",
+        "kind": "manual",
+        "checklist": [
+          "Deburr",
+          "Bag"
+        ]
+      },
+      "source": [
+        {
+          "kind": "readme",
+          "path": "README.md",
+          "line": 18,
+          "text": "Deburr, bag."
+        }
+      ],
+      "guess": false
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-wcs-g54",
+      "text": "Both setups zero on G54. Shall I keep each setup's zero right when you switch setups? Then you don't re-check G54 by hand.",
+      "detail": "Setup 2 already zeroes G54 before cutting.",
+      "opIds": [
+        "op50",
+        "op60",
+        "op80",
+        "op90"
+      ],
+      "options": [
+        {
+          "id": "restore",
+          "label": "Yes, restore per setup",
+          "detail": "Each setup sets G54 itself before it cuts."
+        },
+        {
+          "id": "own_wcs",
+          "label": "Give setup 2 its own WCS (G55)",
+          "detail": "I save copies of setup 2's files that use G55 instead of G54 (code only, comments untouched), and its probe steps zero G55."
+        },
+        {
+          "id": "leave",
+          "label": "Leave G54 alone",
+          "detail": "Both stay on G54 as the files say; you check the zero yourself when you switch."
+        }
+      ],
+      "recommended": "restore"
+    }
+  ],
+  "found": {
+    "files": [
+      {
+        "path": "bracket-op1-profile.nc",
+        "kind": "gcode",
+        "tools": [
+          1,
+          3
+        ],
+        "wcs": [
+          "G54"
+        ],
+        "estimatedSec": 39,
+        "stock": "stock 80 × 60 × 8 (Makera header)",
+        "notes": [
+          "T1 Ø6 flat",
+          "T3 Ø3 drill",
+          "toolpaths: Profile, Drill",
+          "origin: top, front-left",
+          "Z 5 to -9",
+          "outside profile and two holes, side A."
+        ]
+      },
+      {
+        "path": "bracket-op2-face.nc",
+        "kind": "gcode",
+        "tools": [
+          1
+        ],
+        "wcs": [
+          "G54"
+        ],
+        "estimatedSec": 15,
+        "stock": "stock 80 × 60 × 8 (Makera header)",
+        "notes": [
+          "T1 Ø6 flat",
+          "toolpaths: Face",
+          "Z 5 to 0",
+          "face side B from +0.5 down to 0."
+        ]
+      },
+      {
+        "path": "bracket-op2-finish.nc",
+        "kind": "gcode",
+        "tools": [
+          1
+        ],
+        "wcs": [
+          "G54"
+        ],
+        "estimatedSec": 12,
+        "stock": "stock 80 × 60 × 8 (Makera header)",
+        "notes": [
+          "T1 Ø6 flat",
+          "toolpaths: Finish face",
+          "Z 5 to 0",
+          "one finishing pass at Z 0."
+        ]
+      },
+      {
+        "path": "bracket.step",
+        "kind": "model",
+        "tools": [],
+        "wcs": [],
+        "notes": [
+          "model · shown on the bed"
+        ]
+      },
+      {
+        "path": "probe-corner.nc",
+        "kind": "probe-gcode",
+        "tools": [],
+        "wcs": [
+          "G54"
+        ],
+        "estimatedSec": 13,
+        "notes": [
+          "probing only: 3 × G38.2 then G10 L20 P1",
+          "becomes a probe step",
+          "find the front-left corner and top of the blank, set G54 X0 Y0 Z0 there."
+        ]
+      },
+      {
+        "path": "README.md",
+        "kind": "doc",
+        "tools": [],
+        "wcs": [],
+        "notes": []
+      }
+    ],
+    "readme": {
+      "path": "README.md",
+      "heading": "Making one",
+      "lines": [
+        {
+          "n": 11,
+          "text": "## Making one",
+          "used": false
+        },
+        {
+          "n": 12,
+          "text": "Clamp the blank in the vise, 5 mm above the jaws.",
+          "used": true
+        },
+        {
+          "n": 13,
+          "text": "Probe the front-left corner and top (probe-corner.nc).",
+          "used": true
+        },
+        {
+          "n": 14,
+          "text": "Run op1. Swap to the drill when it asks.",
+          "used": true
+        },
+        {
+          "n": 15,
+          "text": "Flip it onto the 4 mm parallels, tap it down.",
+          "used": true
+        },
+        {
+          "n": 16,
+          "text": "Touch off the top again, run op2-face.",
+          "used": true
+        },
+        {
+          "n": 17,
+          "text": "Should be 6.00. Lower Z by half of what's over, run op2-finish.",
+          "used": true
+        },
+        {
+          "n": 18,
+          "text": "Deburr, bag.",
+          "used": true
+        }
+      ]
+    }
+  },
+  "leftOut": [],
+  "createdAt": 1796151960000
+}

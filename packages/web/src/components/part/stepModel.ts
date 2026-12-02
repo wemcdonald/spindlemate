@@ -3,7 +3,7 @@
  * setups), quick local checks before saving, and mapping the server's plain-words problems back
  * to the step they belong to. No React, no store: unit-tested in packages/web/test.
  */
-import type { ExpectedFeature, Op, OpKind, Process, Requirement, Setup, WcsSlot } from "@mc/protocol";
+import type { ExpectedFeature, Op, OpKind, PlanInput, Process, Requirement, Setup, WcsSlot } from "@mc/protocol";
 import { routineInfo } from "./routines.ts";
 
 export const WCS_SLOTS: readonly WcsSlot[] = ["G54", "G55", "G56", "G57", "G58", "G59"];
@@ -225,14 +225,75 @@ export function removeSetup(p: Process, index: number): Process {
   return { ...p, setups: p.setups.filter((_, i) => i !== index), ops: p.ops.map((o) => (o.setupId === s.id ? { ...o, setupId: undefined } : o)) };
 }
 
-/** Two setups on one WCS slot would overwrite each other's zero. */
-export function wcsClashes(setups: readonly Setup[]): { wcs: WcsSlot; names: [string, string] }[] {
-  const seen = new Map<WcsSlot, string>();
-  const out: { wcs: WcsSlot; names: [string, string] }[] = [];
-  for (const s of setups) {
-    const prev = seen.get(s.wcs);
-    if (prev !== undefined) out.push({ wcs: s.wcs, names: [prev, s.name] });
-    else seen.set(s.wcs, s.name);
+// The shared-WCS rule, as the server enforces it (server projects/process.ts sharedWcsIssues):
+// setups may share a slot only if each later setup zeroes it (a probe or offset step of that
+// setup writes the slot) before its first cut; otherwise it would cut on the earlier zero.
+
+/** An inline plan stores into `slot` (G10 L20 P0 while it is active, or G10 L20 Pn naming it). */
+function planWritesWcs(plan: PlanInput, slot: WcsSlot, setupSlot: WcsSlot): boolean {
+  let active: string = setupSlot;
+  for (const step of plan.steps)
+    for (const line of step.gcode) {
+      const code = line.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();
+      const sel = /\bG\s*0*(5[4-9])(?![.\d])/.exec(code);
+      if (/\bG\s*0*10(?![.\d])/.test(code) && /\bL\s*20(?![.\d])/.test(code)) {
+        const n = Number(/\bP\s*(\d+)/.exec(code)?.[1] ?? 0);
+        if ((n === 0 ? active : WCS_SLOTS[n - 1]) === slot) return true;
+      } else if (sel) active = `G${sel[1]}`;
+    }
+  return false;
+}
+
+/** A probe or offset step writes `slot` ("wcs" in a target means its setup's slot). */
+export function opZeroesWcs(op: Op, slot: WcsSlot): boolean {
+  if (op.kind === "probe") {
+    const z = op.params?.["zeroWcs"];
+    if (typeof z === "string" && (z.toUpperCase() === slot || z.toLowerCase() === "wcs")) return true;
+    return op.plan !== undefined && planWritesWcs(op.plan, slot, slot);
+  }
+  if (op.kind === "adjust")
+    return op.changes.some((c) => {
+      const m = /^(?:set:)?(G5[4-9]|wcs)\.[XYZ]$/i.exec(c.target.trim());
+      return m !== null && (m[1]?.toLowerCase() === "wcs" || m[1]?.toUpperCase() === slot);
+    });
+  return false;
+}
+
+export interface SharedWcs {
+  setupId: string;
+  wcs: WcsSlot;
+  /** The earlier setup on the same slot. */
+  owner: string;
+  /** This setup zeroes the slot itself before cutting (allowed). */
+  zeroed: boolean;
+  /** Its first cut, when it doesn't zero first. */
+  cut: string | undefined;
+}
+
+/** Each later setup on a slot another setup already uses, and whether it zeroes it before cutting. */
+export function sharedWcs(p: Process): SharedWcs[] {
+  const first = new Map<WcsSlot, Setup>();
+  const out: SharedWcs[] = [];
+  for (const s of p.setups) {
+    const owner = first.get(s.wcs);
+    if (!owner) {
+      first.set(s.wcs, s);
+      continue;
+    }
+    let zeroed = false;
+    let cut: string | undefined;
+    for (const op of p.ops) {
+      if (op.setupId !== s.id) continue;
+      if (op.kind === "cut") {
+        cut = op.title;
+        break;
+      }
+      if (opZeroesWcs(op, s.wcs)) {
+        zeroed = true;
+        break;
+      }
+    }
+    out.push({ setupId: s.id, wcs: s.wcs, owner: owner.name, zeroed, cut });
   }
   return out;
 }
@@ -329,10 +390,7 @@ export function localProblems(p: Process, gcodeFiles: readonly string[] | undefi
   const out: Problems = { ops: {}, setups: {}, general: [] };
   if (p.ops.length === 0) out.general.push("Add at least one step before saving.");
   if (p.name.trim() === "") out.general.push("Give the process a name.");
-  for (const c of wcsClashes(p.setups)) {
-    const s = p.setups.filter((x) => x.wcs === c.wcs)[1];
-    if (s) push(out.setups, s.id, `Uses ${c.wcs}, like "${c.names[0]}". Give each setup its own WCS slot so one can't overwrite the other's zero.`);
-  }
+  for (const c of sharedWcs(p)) if (!c.zeroed) push(out.setups, c.setupId, sharedWcsText(c));
   const files = gcodeFiles ? new Set(gcodeFiles) : undefined;
   const ids = new Set<string>();
   for (const op of p.ops) {
@@ -385,6 +443,11 @@ export function localProblems(p: Process, gcodeFiles: readonly string[] | undefi
   return out;
 }
 
+/** The server's words for a setup that cuts on another setup's zero. */
+export function sharedWcsText(c: SharedWcs): string {
+  return `Shares ${c.wcs} with ${c.owner} but never zeroes it${c.cut ? ` before '${c.cut}'` : ""}. Add a probe step in this setup before it cuts, or give it its own WCS.`;
+}
+
 const ISSUE_LINE = /^(Step|Setup) (\d+)(?: \(([^)\s]+)\))?(?: "(?:[^"\\]|\\.)*")?: (.+)$/;
 
 /**
@@ -396,6 +459,14 @@ export function parseServerProblems(body: string, p: Process): Problems {
   for (const raw of body.split("\n")) {
     const line = raw.replace(/^-\s+/, "").trim();
     if (!line) continue;
+    const shared = /^setups: (.+)$/.exec(line);
+    if (shared) {
+      const rest = shared[1] ?? "";
+      const s = [...p.setups].sort((a, b) => b.name.length - a.name.length).find((x) => rest.startsWith(`${x.name} `));
+      if (s) push(out.setups, s.id, rest);
+      else out.general.push(rest);
+      continue;
+    }
     const m = ISSUE_LINE.exec(line);
     if (!m) {
       out.general.push(line.replace(/^Process: /, ""));

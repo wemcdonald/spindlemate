@@ -2,7 +2,7 @@
  * Draft review model (M3/M4): pure edits on a ProcessDraft, the source cites, and spotting the
  * draft that answers a request. No React; unit-tested.
  */
-import type { DraftOp, Process, ProcessDraft, SourceRef } from "@mc/protocol";
+import type { DraftOp, ExpectedFeature, Op, Process, ProcessDraft, SourceRef } from "@mc/protocol";
 import { groupSteps, moveOp, type StepGroup } from "./stepModel.ts";
 
 function basename(path: string): string {
@@ -85,6 +85,39 @@ export function deleteDraftOp(d: ProcessDraft, index: number): ProcessDraft {
   const id = cur.op.id;
   const questions = d.questions.filter((q) => !(q.opIds.length > 0 && q.opIds.every((o) => o === id))).map((q) => ({ ...q, opIds: q.opIds.filter((o) => o !== id) }));
   return { ...d, ops: d.ops.filter((_, i) => i !== index), questions };
+}
+
+/**
+ * Blanks the drafter left for the person ("___" in where, an expected value of 0): the server
+ * won't save until they're filled (onboarding draftModel syncDerived).
+ */
+export function featureBlanks(f: ExpectedFeature): { where: boolean; nominal: boolean } {
+  return { where: f.where.includes("___") || f.where.trim() === "", nominal: f.nominal === 0 };
+}
+
+export function hasBlanks(op: Op): boolean {
+  return op.kind === "measure" && op.features.some((f) => {
+    const b = featureBlanks(f);
+    return b.where || b.nominal;
+  });
+}
+
+/** The drafter's hint inside a blank: "___ what you measured before…" → "what you measured before…". */
+export function blankHint(where: string): string {
+  return where.replace(/_{3,}\s*/g, "").trim();
+}
+
+/** Edit one measurement of a measure step (the server re-works the Z change that uses it). */
+export function editDraftFeature(d: ProcessDraft, index: number, featureIndex: number, patch: Partial<ExpectedFeature>): ProcessDraft {
+  const cur = d.ops[index];
+  if (!cur || cur.op.kind !== "measure" || !cur.op.features[featureIndex]) return d;
+  const op = cur.op;
+  const features = op.features.map((f, i) => (i === featureIndex ? { ...f, ...patch } : f));
+  if (JSON.stringify(features) === JSON.stringify(op.features)) return d;
+  return withOps(
+    d,
+    d.ops.map((x, i) => (i === index ? { ...x, op: { ...op, features } } : x)),
+  );
 }
 
 /** Record an answer locally (the server gets `draftAnswer` and may rework the steps). */

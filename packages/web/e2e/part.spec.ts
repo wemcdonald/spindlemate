@@ -3,12 +3,13 @@ import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
- * The Part view on the e2e stack (fake-z1 + server, the demo menorah-insert Part): the teaching
- * empty state, every section in both themes, adding a step and seeing it saved to process.yaml,
- * and a server problem shown next to the step that caused it.
+ * The Part view on the e2e stack (fake-z1 + server, the demo menorah-insert Part): every section
+ * in both themes, adding a step and seeing it saved to process.yaml, and a server problem shown
+ * next to the step that caused it. (The no-Part empty state is in part-fixtures.spec.ts: the shell
+ * only shows the Part view while a Part is open.)
  *
- * Opens the Part view the way it's reachable today (palette → "Open Part"); selectors inside the
- * view are its own (`.pv`, the "Part sections" tabs), not the shell's tab bar.
+ * Opens the demo Part, then the Part side tab (palette → "Open Part"), enlarged; selectors inside
+ * the view are its own (`.pv`, the "Part sections" tabs), not the shell's.
  */
 
 const OUT = fileURLToPath(new URL("../test-results/", import.meta.url));
@@ -51,7 +52,7 @@ async function open(page: Page, theme: "dark" | "light"): Promise<void> {
     } catch {
       /* ignore */
     }
-  }, { theme, preset: "inspect" });
+  }, { theme, preset: "review" });
   await page.goto(base());
   await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
 }
@@ -89,30 +90,11 @@ test.describe.serial("Part view", () => {
   test.beforeAll(async () => {
     id = await demoId();
     before = await processYaml(id);
-    await wsSend([{ type: "partOpen", partId: undefined }]);
+    await wsSend([{ type: "partOpen", partId: id }]);
   });
 
   test.afterAll(async () => {
     await wsSend([{ type: "partOpen", partId: undefined }]);
-  });
-
-  for (const theme of ["dark", "light"] as const) {
-    test(`no Part open: what a Part is, and the ways in (${theme})`, async ({ page }) => {
-      await open(page, theme);
-      const pv = await openPartView(page);
-      await expect(pv).toContainText("Make the same part more than once?");
-      await expect(pv.getByRole("button", { name: "Make one from today's session" })).toBeVisible();
-      await expect(pv.getByRole("button", { name: "What's a Part?" })).toBeVisible();
-      await page.waitForTimeout(300);
-      await page.screenshot({ path: `${OUT}part-none-${theme}.png` });
-    });
-  }
-
-  test("open the demo Part from the empty state", async ({ page }) => {
-    await open(page, "dark");
-    const pv = await openPartView(page);
-    await pv.getByRole("button", { name: /Menorah insert/ }).click();
-    await expect(pv.locator(".pv-title h2")).toHaveText("Menorah insert", { timeout: 10000 });
   });
 
   for (const theme of ["dark", "light"] as const) {

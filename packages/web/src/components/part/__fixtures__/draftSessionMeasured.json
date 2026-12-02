@@ -1,0 +1,632 @@
+{
+  "id": "draft_session_bracket",
+  "origin": {
+    "kind": "session",
+    "from": 1796147880000,
+    "to": 1796151780000
+  },
+  "name": "Bracket",
+  "setups": [
+    {
+      "id": "setup1",
+      "name": "Setup 1",
+      "wcs": "G54"
+    },
+    {
+      "id": "setup2",
+      "name": "Setup 2",
+      "wcs": "G54"
+    }
+  ],
+  "ops": [
+    {
+      "op": {
+        "id": "op10",
+        "label": "Op 10",
+        "title": "Load and clamp the stock",
+        "setupId": "setup1",
+        "requires": [],
+        "passIf": [],
+        "notes": "Before the first probe.",
+        "kind": "manual",
+        "checklist": [
+          "Load and clamp the stock"
+        ]
+      },
+      "source": [
+        {
+          "kind": "session",
+          "at": 1796147880000,
+          "text": "Start of the session"
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op20",
+        "label": "Op 20",
+        "title": "Corner probe, front-left + top",
+        "setupId": "setup1",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "probe_registered",
+            "probe": "3d"
+          }
+        ],
+        "passIf": [],
+        "notes": "Same moves as in the session; checks the probe first.",
+        "kind": "probe",
+        "plan": {
+          "title": "Corner probe, front-left + top",
+          "summary": "The probe plan you ran at 10:05, step for step.",
+          "steps": [
+            {
+              "description": "M498",
+              "gcode": [
+                "M498"
+              ]
+            },
+            {
+              "description": "G90 G53 G0 Z-1",
+              "gcode": [
+                "G90 G53 G0 Z-1"
+              ]
+            },
+            {
+              "description": "G90 G53 G0 X-165 Y-115",
+              "gcode": [
+                "G90 G53 G0 X-165 Y-115"
+              ]
+            },
+            {
+              "description": "G90 G53 G0 Z-8",
+              "gcode": [
+                "G90 G53 G0 Z-8"
+              ]
+            },
+            {
+              "description": "G38.2 Z-10 F150",
+              "gcode": [
+                "G38.2 Z-10 F150"
+              ],
+              "capture": {
+                "kind": "probe",
+                "name": "probe_z",
+                "axis": "z"
+              }
+            },
+            {
+              "description": "G54",
+              "gcode": [
+                "G54"
+              ]
+            },
+            {
+              "description": "G10 L20 P0 Z0",
+              "gcode": [
+                "G10 L20 P0 Z0"
+              ]
+            },
+            {
+              "description": "G91 G0 Z3 G0 X-8 G0 Z-6 G90",
+              "gcode": [
+                "G91 G0 Z3",
+                "G0 X-8",
+                "G0 Z-6",
+                "G90"
+              ]
+            },
+            {
+              "description": "G38.2 X10 F150",
+              "gcode": [
+                "G38.2 X10 F150"
+              ],
+              "capture": {
+                "kind": "probe",
+                "name": "probe_x",
+                "axis": "x"
+              }
+            },
+            {
+              "description": "G10 L20 P0 X1",
+              "gcode": [
+                "G10 L20 P0 X1"
+              ]
+            },
+            {
+              "description": "G91 G0 X-2 Z6 G0 X10 Y-8 G0 Z-6 G90",
+              "gcode": [
+                "G91 G0 X-2 Z6",
+                "G0 X10 Y-8",
+                "G0 Z-6",
+                "G90"
+              ]
+            },
+            {
+              "description": "G38.2 Y10 F150",
+              "gcode": [
+                "G38.2 Y10 F150"
+              ],
+              "capture": {
+                "kind": "probe",
+                "name": "probe_y",
+                "axis": "y"
+              }
+            },
+            {
+              "description": "G10 L20 P0 Y1",
+              "gcode": [
+                "G10 L20 P0 Y1"
+              ]
+            },
+            {
+              "description": "G90 G53 G0 Z-1",
+              "gcode": [
+                "G90 G53 G0 Z-1"
+              ]
+            }
+          ]
+        },
+        "outputs": {}
+      },
+      "source": [
+        {
+          "kind": "session",
+          "at": 1796148300000,
+          "text": "Corner probe, front-left + top · G54 X −150.00 → −160.40 Y −100.00 → −110.62 Z −10.00 → −12.75"
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op30",
+        "label": "Op 30",
+        "title": "Face and profile",
+        "setupId": "setup1",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "op_passed",
+            "op": "op20"
+          }
+        ],
+        "passIf": [],
+        "notes": "T1, then T3 at a tool-change prompt.",
+        "kind": "cut",
+        "file": "gcode/bracket-op1-face-profile.nc",
+        "expect": []
+      },
+      "source": [
+        {
+          "kind": "session",
+          "at": 1796148720000,
+          "text": "Played bracket-op1-face-profile.nc · 24 min · T1, swapped to T3 at 10:27"
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op40",
+        "label": "Op 40",
+        "title": "Flip the part",
+        "setupId": "setup2",
+        "requires": [],
+        "passIf": [],
+        "notes": "Z parked, 9 min gap, then a new zero.",
+        "kind": "manual",
+        "checklist": [
+          "Flip the part (or re-clamp it for the next side)"
+        ]
+      },
+      "source": [
+        {
+          "kind": "session",
+          "at": 1796150220000,
+          "text": "9 min, no commands"
+        }
+      ],
+      "guess": true
+    },
+    {
+      "op": {
+        "id": "op50",
+        "label": "Op 50",
+        "title": "Z probe, top",
+        "setupId": "setup2",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "probe_registered",
+            "probe": "3d"
+          }
+        ],
+        "passIf": [],
+        "notes": "Same moves as in the session; checks the probe first.",
+        "kind": "probe",
+        "plan": {
+          "title": "Z probe, top",
+          "summary": "The probe plan you ran at 10:46, step for step.",
+          "steps": [
+            {
+              "description": "M498",
+              "gcode": [
+                "M498"
+              ]
+            },
+            {
+              "description": "G90 G53 G0 Z-1",
+              "gcode": [
+                "G90 G53 G0 Z-1"
+              ]
+            },
+            {
+              "description": "G38.2 Z-20 F100",
+              "gcode": [
+                "G38.2 Z-20 F100"
+              ],
+              "capture": {
+                "kind": "probe",
+                "name": "probe_z",
+                "axis": "z"
+              }
+            },
+            {
+              "description": "G54",
+              "gcode": [
+                "G54"
+              ]
+            },
+            {
+              "description": "G10 L20 P0 Z0",
+              "gcode": [
+                "G10 L20 P0 Z0"
+              ]
+            },
+            {
+              "description": "$#",
+              "gcode": [
+                "$#"
+              ]
+            },
+            {
+              "description": "G91 G0 Z2 G90",
+              "gcode": [
+                "G91 G0 Z2",
+                "G90"
+              ]
+            },
+            {
+              "description": "G90 G53 G0 Z-1",
+              "gcode": [
+                "G90 G53 G0 Z-1"
+              ]
+            }
+          ]
+        },
+        "outputs": {}
+      },
+      "source": [
+        {
+          "kind": "session",
+          "at": 1796150760000,
+          "text": "Z probe, top · G54 Z −12.75 → −16.80"
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op60",
+        "label": "Op 60",
+        "title": "Face",
+        "setupId": "setup2",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "op_passed",
+            "op": "op50"
+          }
+        ],
+        "passIf": [],
+        "kind": "cut",
+        "file": "gcode/bracket-op2-flip-face.nc",
+        "expect": []
+      },
+      "source": [
+        {
+          "kind": "session",
+          "at": 1796150880000,
+          "text": "Played bracket-op2-flip-face.nc · 9 min · T1"
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op70",
+        "label": "Op 70",
+        "title": "Measure thickness",
+        "setupId": "setup2",
+        "requires": [],
+        "passIf": [],
+        "notes": "Fill in what it should be (expect ___); you type the reading each time.",
+        "kind": "measure",
+        "features": [
+          {
+            "name": "thickness",
+            "where": "___ what you measured before changing Z at 10:58",
+            "nominal": 0,
+            "tolMinus": 0.02,
+            "tolPlus": 0.02,
+            "unit": "mm"
+          }
+        ]
+      },
+      "source": [
+        {
+          "kind": "session",
+          "at": 1796151480000,
+          "text": "G10 L20 P0 Z-0.15"
+        }
+      ],
+      "guess": true
+    },
+    {
+      "op": {
+        "id": "op75",
+        "label": "Op 75",
+        "title": "Lower Z by what's over",
+        "setupId": "setup2",
+        "requires": [],
+        "passIf": [],
+        "notes": "Worked out from the reading (at 10:58 it was −0.15 mm). Shown before it's applied.",
+        "kind": "adjust",
+        "changes": [
+          {
+            "target": "wcs.Z",
+            "expr": "-(op70.thickness - 0)",
+            "label": "Z − (thickness − expected)"
+          }
+        ]
+      },
+      "source": [
+        {
+          "kind": "session",
+          "at": 1796151480000,
+          "text": "G10 L20 P0 Z-0.15"
+        }
+      ],
+      "guess": false
+    },
+    {
+      "op": {
+        "id": "op80",
+        "label": "Op 80",
+        "title": "Face again at the lowered Z",
+        "setupId": "setup2",
+        "requires": [
+          {
+            "kind": "idle"
+          },
+          {
+            "kind": "homed"
+          },
+          {
+            "kind": "op_passed",
+            "op": "op50"
+          }
+        ],
+        "passIf": [],
+        "kind": "cut",
+        "file": "gcode/bracket-op2-flip-face.nc",
+        "expect": []
+      },
+      "source": [
+        {
+          "kind": "session",
+          "at": 1796151600000,
+          "text": "Played bracket-op2-flip-face.nc again · 3 min · T1 · at the lowered Z"
+        }
+      ],
+      "guess": false
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-offset-s9",
+      "text": "At 10:58 you lowered Z by 0.15 mm by hand. Where did 0.15 come from?",
+      "detail": "G54.Z −16.8 → −16.95",
+      "opIds": [
+        "op70",
+        "op75"
+      ],
+      "options": [
+        {
+          "id": "measured",
+          "label": "I measured the part",
+          "detail": "Adds \"Measure ___, expect ___\" (you type the reading each time), then works out the Z change from it."
+        },
+        {
+          "id": "fixed",
+          "label": "It's the same every time",
+          "detail": "A fixed −0.15 mm adjustment, applied after asking."
+        },
+        {
+          "id": "once",
+          "label": "Only this once",
+          "detail": "Leave it out of the steps."
+        }
+      ],
+      "recommended": "measured",
+      "answer": "measured"
+    },
+    {
+      "id": "q-wcs-g54",
+      "text": "Both setups zero on G54. Shall I keep each setup's zero right when you switch setups? Then you don't re-check G54 by hand.",
+      "detail": "Setup 2 already zeroes G54 before cutting.",
+      "opIds": [
+        "op50",
+        "op60",
+        "op80"
+      ],
+      "options": [
+        {
+          "id": "restore",
+          "label": "Yes, restore per setup",
+          "detail": "Each setup sets G54 itself before it cuts."
+        },
+        {
+          "id": "own_wcs",
+          "label": "Give setup 2 its own WCS (G55)",
+          "detail": "I save copies of setup 2's files that use G55 instead of G54 (code only, comments untouched), and its probe steps zero G55."
+        },
+        {
+          "id": "leave",
+          "label": "Leave G54 alone",
+          "detail": "Both stay on G54 as the files say; you check the zero yourself when you switch."
+        }
+      ],
+      "recommended": "restore"
+    }
+  ],
+  "timeline": [
+    {
+      "id": "s0",
+      "at": 1796147880000,
+      "kind": "home",
+      "text": "Homed",
+      "minor": false,
+      "flagged": false
+    },
+    {
+      "id": "s1",
+      "at": 1796148060000,
+      "kind": "jog",
+      "text": "12 jog moves",
+      "minor": true,
+      "flagged": false
+    },
+    {
+      "id": "s2",
+      "at": 1796148300000,
+      "kind": "probe",
+      "text": "Corner probe, front-left + top",
+      "detail": "G54 X −150.00 → −160.40 Y −100.00 → −110.62 Z −10.00 → −12.75",
+      "minor": false,
+      "flagged": false
+    },
+    {
+      "id": "s3",
+      "at": 1796148720000,
+      "kind": "file",
+      "text": "Played bracket-op1-face-profile.nc",
+      "detail": "24 min · T1, swapped to T3 at 10:27",
+      "minor": false,
+      "flagged": false
+    },
+    {
+      "id": "s4",
+      "at": 1796150220000,
+      "kind": "mdi",
+      "text": "MDI G53 G0 Z-3",
+      "detail": "park",
+      "minor": false,
+      "flagged": false
+    },
+    {
+      "id": "s5",
+      "at": 1796150220000,
+      "kind": "gap",
+      "text": "9 min, no commands",
+      "minor": false,
+      "flagged": false
+    },
+    {
+      "id": "s6",
+      "at": 1796150760000,
+      "kind": "probe",
+      "text": "Z probe, top",
+      "detail": "G54 Z −12.75 → −16.80",
+      "minor": false,
+      "flagged": false
+    },
+    {
+      "id": "s7",
+      "at": 1796150880000,
+      "kind": "file",
+      "text": "Played bracket-op2-flip-face.nc",
+      "detail": "9 min · T1",
+      "minor": false,
+      "flagged": false
+    },
+    {
+      "id": "s8",
+      "at": 1796151450000,
+      "kind": "read",
+      "text": "MDI $#",
+      "detail": "read only",
+      "minor": true,
+      "flagged": false
+    },
+    {
+      "id": "s9",
+      "at": 1796151480000,
+      "kind": "offset",
+      "text": "MDI G10 L20 P0 Z-0.15",
+      "detail": "G54 Z −16.80 → −16.95 · lowered by hand",
+      "minor": false,
+      "flagged": true
+    },
+    {
+      "id": "s10",
+      "at": 1796151600000,
+      "kind": "file",
+      "text": "Played bracket-op2-flip-face.nc again",
+      "detail": "3 min · T1 · at the lowered Z",
+      "minor": false,
+      "flagged": false
+    },
+    {
+      "id": "s11",
+      "at": 1796151900000,
+      "kind": "file",
+      "text": "Played bracket-op1-face-profile.nc again",
+      "detail": "24 min · T1, swapped to T3 at 11:20 · piece 2?",
+      "minor": false,
+      "flagged": false
+    }
+  ],
+  "selection": {
+    "from": 1796147880000,
+    "to": 1796151780000
+  },
+  "leftOut": [
+    "12 jog moves",
+    "a $# read"
+  ],
+  "createdAt": 1796151960000
+}

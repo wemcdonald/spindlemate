@@ -3,7 +3,7 @@ import { NumIn, ProblemList } from "./bits.tsx";
 import { editProcess, useEditor } from "./editorStore.ts";
 import { NoProcess } from "./EmptyStates.tsx";
 import { SaveBar } from "./Steps.tsx";
-import { addSetup, localProblems, mergeProblems, removeSetup, replaceSetup, WCS_SLOTS } from "./stepModel.ts";
+import { addSetup, localProblems, mergeProblems, removeSetup, replaceSetup, sharedWcs, WCS_SLOTS } from "./stepModel.ts";
 import { gcodeFiles } from "./usePart.ts";
 
 const ZERO: Vec3 = { x: 0, y: 0, z: 0 };
@@ -72,6 +72,7 @@ function StockEditor({ stock, onChange }: { stock: StockModel | undefined; onCha
 
 function SetupCard({ setup, index, process, problems, onChange }: { setup: Setup; index: number; process: Process; problems: string[] | undefined; onChange: (s: Setup) => void }) {
   const used = process.ops.map((o, i) => ({ o, i })).filter(({ o }) => o.setupId === setup.id);
+  const shared = sharedWcs(process).find((c) => c.setupId === setup.id);
   return (
     <section className={`pv-card pv-setupcard${problems?.length ? " has-problem" : ""}`} aria-label={`Setup ${setup.name}`}>
       <div className="pv-setupcard-h">
@@ -94,6 +95,11 @@ function SetupCard({ setup, index, process, problems, onChange }: { setup: Setup
         </button>
       </div>
       <ProblemList items={problems} />
+      {shared?.zeroed && (
+        <p className="pv-note">
+          Shares {shared.wcs} with {shared.owner}. That's fine: this setup zeroes {shared.wcs} itself before it cuts.
+        </p>
+      )}
       <div className="pv-grid">
         <label className="pv-field">
           <span className="lbl">Fixture</span>
@@ -128,7 +134,7 @@ export function Setups({ part }: { part: PartDetail }) {
   return (
     <div className="pv-setups">
       <p className="pv-lede">
-        A setup is one way the stock is held. Each keeps its zero in its own WCS slot, so one setup can't overwrite another's, and steps run in the setup they belong to.
+        A setup is one way the stock is held, with a WCS slot for its zero; steps run in the setup they belong to. Two setups can share a slot only if the later one zeroes it again (a probe or offset step) before it cuts.
       </p>
       {working.setups.map((s, i) => (
         <SetupCard key={i} setup={s} index={i} process={working} problems={problems.setups[s.id]} onChange={(n) => editProcess((p) => replaceSetup(p, i, n))} />

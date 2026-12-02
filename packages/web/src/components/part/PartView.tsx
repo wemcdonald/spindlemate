@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useProjectStore } from "../../projectStore.ts";
 import { openConcept } from "../../ui.ts";
 import { isDirty, syncEditor, useEditor } from "./editorStore.ts";
 import { NoPart } from "./EmptyStates.tsx";
 import { Overview, type PartSection } from "./Overview.tsx";
-import { NeedsYou, Runs } from "./Runs.tsx";
+import { RunNow, Runs } from "./Runs.tsx";
 import { Setups } from "./Setups.tsx";
 import { Steps } from "./Steps.tsx";
 import { partRuns, usePartProcess } from "./usePart.ts";
@@ -34,6 +34,8 @@ export function PartView({ section, onClose }: { section?: PartSection | undefin
   const working = useEditor((s) => (part && s.partId === part.id ? s.working : undefined));
   const dirty = useEditor((s) => isDirty(s));
   const [cur, setCur] = useState<PartSection>(section ?? "overview");
+  // the drawer and the side tab can both show the view: keep element ids unique
+  const uid = useId();
   useEffect(() => {
     if (section) setCur(section);
   }, [section]);
@@ -78,7 +80,7 @@ export function PartView({ section, onClose }: { section?: PartSection | undefin
         )}
         <nav className="pv-tabs" role="tablist" aria-label="Part sections">
           {SECTIONS.map((s) => (
-            <button key={s.id} role="tab" id={`pv-tab-${s.id}`} aria-selected={cur === s.id} aria-controls="pv-panel" className={`pv-tab${cur === s.id ? " on" : ""}`} onClick={() => setCur(s.id)}>
+            <button key={s.id} role="tab" id={`${uid}-tab-${s.id}`} aria-selected={cur === s.id} aria-controls={`${uid}-panel`} className={`pv-tab${cur === s.id ? " on" : ""}`} onClick={() => setCur(s.id)}>
               {s.label}
               {count[s.id] !== undefined && <span className={`pv-tab-n${s.id === "runs" ? " live" : ""}`}>{count[s.id]}</span>}
               {dirty && (s.id === "steps" || s.id === "setups") && <span className="pv-tab-dirty" title="Unsaved changes" aria-label="unsaved changes" />}
@@ -86,8 +88,8 @@ export function PartView({ section, onClose }: { section?: PartSection | undefin
           ))}
         </nav>
       </header>
-      <div className="pv-body" id="pv-panel" role="tabpanel" aria-labelledby={`pv-tab-${cur}`}>
-        {cur !== "runs" && <NeedsYou part={part} process={saved} go={setCur} />}
+      <div className="pv-body" id={`${uid}-panel`} role="tabpanel" aria-labelledby={`${uid}-tab-${cur}`}>
+        {cur !== "runs" && <RunNow part={part} process={saved} go={setCur} />}
         {cur === "overview" && <Overview part={part} process={saved ?? working} go={setCur} />}
         {cur === "steps" && <Steps part={part} saved={saved} />}
         {cur === "setups" && <Setups part={part} />}

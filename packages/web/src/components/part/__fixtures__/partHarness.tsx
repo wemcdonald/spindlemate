@@ -8,14 +8,15 @@ import { ConceptCard } from "../ConceptCard.tsx";
 import { DraftReview } from "../DraftReview.tsx";
 import { PartView, type PartSection } from "../PartView.tsx";
 import { draftRepo } from "./draftRepo.ts";
-import { draftSession } from "./draftSession.ts";
+import { draftSession, draftSessionMeasured } from "./draftSession.ts";
 import "../../../styles/index.css";
 import "./partHarness.css";
 
 /**
  * Dev-only page (vite dev server; `vite build` only builds index.html, so this never ships).
  * Renders the Part view pieces with fixtures, no server: /dev-part.html?view=…&theme=dark|light
- *   view=draft-repo | draft-session    DraftReview with the M3 / M4 drafts
+ *   view=draft-repo | draft-session    DraftReview with the M3 / M4 drafts (real drafter output)
+ *   view=draft-measured                the M4 draft after "I measured the part" (blanks to fill)
  *   view=concept[&part=1]              the concept card (with the demo Part's names)
  *   view=overview|steps|setups|runs    PartView on the demo menorah run (&w=420 for a narrow host)
  *   view=empty                         PartView with no Part open
@@ -26,7 +27,7 @@ document.documentElement.dataset["theme"] = params.get("theme") === "light" ? "l
 const view = params.get("view") ?? "draft-repo";
 const width = Number(params.get("w") ?? "") || undefined;
 
-const DRAFTS: Record<string, ProcessDraft> = { "draft-repo": draftRepo, "draft-session": draftSession };
+const DRAFTS: Record<string, ProcessDraft> = { "draft-repo": draftRepo, "draft-session": draftSession, "draft-measured": draftSessionMeasured };
 
 function DraftFrame({ id }: { id: string }) {
   const draft = useProjectStore((s) => s.drafts[id]);
@@ -68,7 +69,7 @@ function SheetProbe() {
 }
 
 // tests drive the store the way the socket would
-(window as unknown as { __pv: unknown }).__pv = { message: handleProjectMessage, drafts: { repo: draftRepo, session: draftSession } };
+(window as unknown as { __pv: unknown }).__pv = { message: handleProjectMessage, drafts: { repo: draftRepo, session: draftSession }, draft: (id: string) => useProjectStore.getState().drafts[id] };
 
 const draft = DRAFTS[view];
 if (draft) useProjectStore.setState({ drafts: { [draft.id]: draft } });

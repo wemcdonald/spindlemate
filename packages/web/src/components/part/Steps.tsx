@@ -19,7 +19,8 @@ function KindPicker({ onPick, label, className }: { onPick: (k: OpKind) => void;
     const down = (e: MouseEvent) => {
       if (root.current && !root.current.contains(e.target as Node)) setOpenMenu(false);
     };
-    // Escape closes the menu and is consumed (no feed hold), like the palette
+    // Escape closes the menu and is consumed (no feed hold, and the drawer stays open): capture
+    // phase, so it runs before the shell's document-level Escape handlers
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
         e.preventDefault();
@@ -27,10 +28,10 @@ function KindPicker({ onPick, label, className }: { onPick: (k: OpKind) => void;
       }
     };
     document.addEventListener("mousedown", down);
-    document.addEventListener("keydown", key);
+    document.addEventListener("keydown", key, true);
     return () => {
       document.removeEventListener("mousedown", down);
-      document.removeEventListener("keydown", key);
+      document.removeEventListener("keydown", key, true);
     };
   }, [open]);
   return (
@@ -198,6 +199,7 @@ function StepsEditor({ part, working, base, saved }: { part: PartDetail; working
       {groups.map((g, gi) => (
         <section key={`${g.setupId ?? "bench"}-${gi}`} className={`pv-setup${g.setup ? "" : " bench"}`} aria-label={g.setup ? g.setup.name : "Bench steps"}>
           <SetupHead setup={g.setup} count={g.items.length} from={g.items[0]?.index ?? 0} />
+          {g.setupId !== undefined && gi === groups.findIndex((x) => x.setupId === g.setupId) && <ProblemList items={problems.setups[g.setupId]} />}
           <ol className="pv-rows">
             {g.items.map(({ op, index }) => {
               const isOpen = open === op.id;

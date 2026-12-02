@@ -22,7 +22,7 @@ import {
   removeSetup,
   replaceSetup,
   sameProcess,
-  wcsClashes,
+  sharedWcs,
 } from "../src/components/part/stepModel.ts";
 
 const s1 = { id: "s1", name: "Vise", fixtureId: undefined, wcs: "G54" as const, stock: undefined, clearanceZ: undefined, model: undefined };
@@ -138,9 +138,22 @@ describe("setups", () => {
     expect(r.ops.filter((o) => o.setupId === undefined).map((o) => o.id)).toEqual(["op40", "op50"]);
   });
 
-  it("flags two setups on one WCS slot", () => {
-    expect(wcsClashes([s1, { ...s2, wcs: "G54" }])).toEqual([{ wcs: "G54", names: ["Vise", "Flipped"] }]);
-    expect(wcsClashes([s1, s2])).toEqual([]);
+  it("setups may share a WCS slot only if the later one zeroes it before its first cut (the server's rule)", () => {
+    const shared = { ...proc(), setups: [s1, { ...s2, wcs: "G54" as const }] };
+    // setup 2: flip (manual), measure; no cut, no zeroing
+    expect(sharedWcs(shared)).toEqual([{ setupId: "s2", wcs: "G54", owner: "Vise", zeroed: false, cut: undefined }]);
+    const withCut = addOp(shared, newOp("cut", "op60", { ...s2, wcs: "G54" }, ["gcode/op2.nc"]));
+    expect(sharedWcs(withCut)[0]).toMatchObject({ zeroed: false, cut: "Run op2.nc" });
+    expect(localProblems(withCut, ["gcode/op1.nc", "gcode/op2.nc"]).setups["s2"]?.[0]).toMatch(/^Shares G54 with Vise but never zeroes it before 'Run op2.nc'/);
+    // a Z probe that zeroes G54 (or "wcs"), or an offset change on G54 / wcs, before the cut: allowed
+    for (const zero of [{ ...newOp("probe", "op45", s2, []), params: { maxDepth: 20, zeroWcs: "G54" } }, { ...newOp("probe", "op45", s2, []), params: { maxDepth: 20, zeroWcs: "wcs" } }, { ...newOp("adjust", "op45", s2, []), changes: [{ target: "wcs.Z", expr: "-0.1", label: "z" }] }]) {
+      const ok = addOp(shared, zero);
+      expect(sharedWcs(addOp(ok, newOp("cut", "op60", s2, ["gcode/op2.nc"])))[0]?.zeroed).toBe(true);
+    }
+    // an inline plan with G10 L20 P1 (= G54) also counts
+    const plan = { ...newOp("probe", "op45", s2, []), routine: undefined, params: undefined, plan: { title: "p", summary: "", steps: [{ description: "zero", gcode: ["G38.2 Z-10 F100", "G10 L20 P1 Z0"] }] } };
+    expect(sharedWcs(addOp(shared, plan))[0]?.zeroed).toBe(true);
+    expect(sharedWcs(proc())).toEqual([]);
   });
 });
 
@@ -182,13 +195,14 @@ describe("problems", () => {
       'Step 5 "Measure": Measurement 1 "d" needs a tolerance.',
       'Setup 2 (s2) "Flipped": It uses G54, and so does setup 1 "Vise".',
       "Process: The process has no steps. Add at least one step.",
+      "setups: Flipped shares G54 with Vise but never zeroes it before 'Face'. Add a probe step, or give Flipped its own WCS.",
       "Something else went wrong",
     ].join("\n");
     const pr = parseServerProblems(body, proc());
     expect(pr.ops["op30"]?.[0]).toMatch(/^The G-code file "x\.nc" isn't in the Part/);
     expect(pr.ops["op10"]).toEqual(["The title is empty. Give the step a short name."]);
     expect(pr.ops["op50"]).toEqual(['Measurement 1 "d" needs a tolerance.']);
-    expect(pr.setups["s2"]).toEqual(['It uses G54, and so does setup 1 "Vise".']);
+    expect(pr.setups["s2"]).toEqual(['It uses G54, and so does setup 1 "Vise".', "Flipped shares G54 with Vise but never zeroes it before 'Face'. Add a probe step, or give Flipped its own WCS."]);
     expect(pr.general).toEqual(["The process has no steps. Add at least one step.", "Something else went wrong"]);
   });
 

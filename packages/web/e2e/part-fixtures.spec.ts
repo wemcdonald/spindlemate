@@ -65,7 +65,8 @@ for (const theme of THEMES) {
     await expect(fx.getByRole("region", { name: "Setup 1 · Vise" })).toBeVisible();
     await expect(fx.locator(".pv-drow")).toHaveCount(10);
     await expect(fx.locator(".pv-cite").first()).toContainText("README:12");
-    await expect(fx.getByRole("region", { name: "Bench" })).toBeVisible();
+    await expect(fx.getByRole("region", { name: "Setup 2 · Flipped" }).locator(".pv-drow")).toHaveCount(7);
+    await expect(fx.locator(".pv-drow", { hasText: "Touch off the top again" })).toContainText("my guess · rename");
     // the suggested answer shows, but nothing is answered until it's clicked
     const opts = fx.getByRole("radiogroup").getByRole("radio");
     await expect(opts).toHaveCount(3);
@@ -81,7 +82,9 @@ for (const theme of THEMES) {
     await expect(fx.locator(".pv-drow")).toHaveCount(8);
     await expect(fx.locator(".pv-cite").first()).toContainText("09:58");
     await expect(fx.getByRole("button", { name: "my guess · rename" })).toHaveCount(2);
-    await expect(fx.locator(".pv-drow.waiting")).toHaveCount(1);
+    // the offset question waits on step 7; the shared-G54 question on setup 2's probe and cuts
+    await expect(fx.locator(".pv-drow.waiting")).toHaveCount(4);
+    await expect(fx.getByRole("radiogroup")).toHaveCount(2);
     await expect(fx).toContainText("Left out: 12 jog moves, a $# read");
     await fx.screenshot({ path: `${OUT}draft-session-${theme}.png` });
   });
@@ -106,12 +109,47 @@ test("DraftReview edits: rename a guess, reorder, delete, answer", async ({ page
   await rows.nth(7).hover();
   await fx.getByRole("button", { name: "Delete step 8" }).click();
   await expect(rows).toHaveCount(7);
-  // answer the question
+  // answer the offset question (with no server here, the steps stay as they are)
   const measured = fx.getByRole("radio", { name: /I measured the part/ });
   await measured.click();
   await expect(measured).toHaveAttribute("aria-checked", "true");
-  await expect(fx.locator(".pv-drow.waiting")).toHaveCount(0);
+  await expect(fx.locator(".pv-drow.waiting", { hasText: "Lower Z 0.15 mm" })).toHaveCount(0);
 });
+
+for (const theme of THEMES) {
+  test(`DraftReview: "I measured the part" leaves blanks to fill in (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 720, height: 1000 });
+    await show(page, `view=draft-measured&theme=${theme}`);
+    const fx = page.getByTestId("fixture");
+    const row = fx.locator(".pv-drow", { hasText: "Measure thickness" });
+    await expect(row).toHaveClass(/blanks/);
+    await expect(row).toContainText("fill in the blanks below");
+    await expect(row).toContainText("___ · expect ___");
+    const where = row.getByRole("textbox", { name: "Step 7: what you measure" });
+    const expectIn = row.getByRole("textbox", { name: "Step 7: expected value" });
+    await expect(where).toHaveValue("");
+    await expect(where).toHaveAttribute("placeholder", "what you measured before changing Z at 10:58");
+    await expect(where).toHaveClass(/pv-blank/);
+    await expect(expectIn).toHaveClass(/pv-blank/);
+    await fx.screenshot({ path: `${OUT}draft-measure-blanks-${theme}.png` });
+    if (theme === "light") return;
+    // fill them in: the row stops asking, and the edit goes to the server as the whole draft
+    await where.fill("thickness at the four corners, calipers");
+    await where.press("Enter");
+    await row.getByRole("textbox", { name: "Step 7: expected value" }).fill("6.00");
+    await row.getByRole("textbox", { name: "Step 7: expected value" }).press("Enter");
+    await expect(row).not.toHaveClass(/blanks/);
+    await expect(row).toContainText("thickness at the four corners, calipers · expect 6 ± 0.02");
+    const f = await page.evaluate(() => {
+      const pv = (window as unknown as { __pv: { draft: (id: string) => { ops: { op: { kind: string; features?: unknown[] } }[] } } }).__pv;
+      return pv.draft("draft_session_bracket").ops.find((o) => o.op.kind === "measure")?.op.features?.[0];
+    });
+    expect(f).toMatchObject({ name: "thickness", where: "thickness at the four corners, calipers", nominal: 6 });
+    // a filled measurement can still be changed
+    await row.getByRole("button", { name: "change the measurement" }).click();
+    await expect(row.getByRole("textbox", { name: "Step 7: tolerance" })).toHaveValue("0.02");
+  });
+}
 
 for (const theme of THEMES) {
   test(`Concept card with the open Part's names, ${theme}`, async ({ page }) => {
