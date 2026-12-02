@@ -468,7 +468,7 @@ export class PartStore extends EventEmitter<PartStoreEvents> {
   }
 
   /** Write process.yaml from a Process (validated), commit it, register the new version. */
-  saveProcess(p: Process): Promise<Process> {
+  saveProcess(p: Process, by: "ui" | "copilot" | "mcp" = "ui"): Promise<Process> {
     const id = p.partId;
     if (!id) return Promise.reject(new Error("Process has no part"));
     return this.serial(id, async () => {
@@ -479,9 +479,9 @@ export class PartStore extends EventEmitter<PartStoreEvents> {
       writeFileSync(join(cwd, rel), yaml);
       await git(cwd, ["add", "--", rel]);
       const staged = (await git(cwd, ["diff", "--cached", "--name-only", "--", rel])).trim();
-      if (staged) await git(cwd, ["commit", "-q", "-m", `process: edit ${p.name}`, "--", rel]);
+      if (staged) await git(cwd, ["commit", "-q", "-m", `process: edit ${p.name}${by === "ui" ? "" : ` (by the ${by === "mcp" ? "MCP client" : "copilot"})`}`, "--", rel]);
       const synced = await this.syncProcess(id);
-      this.o.log?.("server", "process.saved", { id: synced.process.id, version: synced.process.version, created: synced.created });
+      this.o.log?.(by === "ui" ? "server" : by, "process.saved", { id: synced.process.id, version: synced.process.version, created: synced.created, by });
       this.emit("changed", id);
       return synced.process;
     });

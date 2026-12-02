@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { JogAxis } from "@mc/protocol";
+import { useRotaryOn } from "../../bed/useBedScene.ts";
 import { useMotionBlock } from "../../live.ts";
 import { send } from "../../ws.ts";
 
 const STEPS = [0.01, 0.1, 1, 10] as const;
+/** A (rotary) step per press, degrees */
+const A_STEPS = [1, 5, 15, 90] as const;
+let lastAStep: number = 5;
 const FEEDS = [100, 500, 1000, 2000] as const;
 type Mode = number | "cont";
 interface Held {
@@ -41,6 +45,12 @@ function keyAction(e: KeyboardEvent): Held | undefined {
 export function Jog({ compact }: { compact?: boolean }) {
   const [mode, setModeState] = useState<Mode>(lastMode);
   const [feed, setFeedState] = useState<number>(lastFeed);
+  const [aStep, setAStepState] = useState<number>(lastAStep);
+  const setAStep = (v: number) => {
+    lastAStep = v;
+    setAStepState(v);
+  };
+  const rotary = useRotaryOn();
   const setMode = (m: Mode) => {
     lastMode = m;
     setModeState(m);
@@ -71,10 +81,10 @@ export function Jog({ compact }: { compact?: boolean }) {
         send({ type: "jogStart", axis, direction: dir, feed });
         hb.current = setInterval(() => send({ type: "heartbeat" }), 200);
       } else {
-        send({ type: "jogStep", axis, distance: dir * mode, feed });
+        send({ type: "jogStep", axis, distance: dir * (axis === "a" ? aStep : mode), feed });
       }
     },
-    [disabled, mode, feed],
+    [disabled, mode, feed, aStep],
   );
 
   useEffect(() => stop, [stop]);
@@ -89,7 +99,7 @@ export function Jog({ compact }: { compact?: boolean }) {
     <button
       className={cls}
       disabled={disabled}
-      title={block ?? (mode === "cont" ? `Hold to move ${label} continuously; release to stop` : `Move ${label} by ${mode} ${axis === "a" ? "°" : "mm"}`)}
+      title={block ?? (mode === "cont" ? `Hold to move ${label} continuously; release to stop` : axis === "a" ? `Turn the rotary ${aStep}° (${label})` : `Move ${label} by ${mode} mm`)}
       aria-label={`Jog ${label}`}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -139,6 +149,20 @@ export function Jog({ compact }: { compact?: boolean }) {
           {btn("Z−", "z", -1, "")}
         </div>
       </div>
+      {rotary.on && (
+        <div className="arow" role="group" aria-label="A axis (rotary)">
+          {btn("A−", "a", -1, "am")}
+          <span className="al" title={`4th axis: ${rotary.reason}`}>A</span>
+          {btn("A+", "a", 1, "ap")}
+          <div className="seg aseg" role="group" aria-label="A step (degrees)">
+            {A_STEPS.map((v) => (
+              <button key={v} className={mode !== "cont" && aStep === v ? "on" : ""} aria-pressed={mode !== "cont" && aStep === v} disabled={mode === "cont"} onClick={() => setAStep(v)} title={mode === "cont" ? "Cont is on: A turns while the button is held" : `Each press turns the rotary ${v}°`}>
+                {v}°
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="seg" role="group" aria-label="Step size (mm)">
         <span className="seg-l" title="Distance per press">Step mm</span>
         {STEPS.map((s) => (

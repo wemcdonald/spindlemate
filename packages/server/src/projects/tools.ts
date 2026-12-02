@@ -5,6 +5,8 @@
  * and the copilot agent hooks (part brief in the system prompt, run context per turn, AI lock).
  */
 import { createHash } from "node:crypto";
+import { patchProcess, saveProcessChecked, type ProcessEditor, type ProcessPatch } from "./processSave.js";
+import { ProcessError } from "./process.js";
 import { z } from "zod";
 import type { Op, OpRecord, Run, Traveler, WcsSlot } from "@mc/protocol";
 import type { CopilotAgentHooks, CopilotTool } from "../copilot/copilot.js";
@@ -311,6 +313,64 @@ const partFileSchema = {
   limit: z.number().int().min(1).max(3000).default(400).describe("Max lines to return"),
 };
 
+const WCS_SLOTS = ["G54", "G55", "G56", "G57", "G58", "G59"] as const;
+
+const processPatchFields = {
+  name: z.string().trim().min(1).max(120).optional().describe("The process's name"),
+  steps: z
+    .array(
+      z.object({
+        id: z.string().describe("The step's op id (from process_get)"),
+        set: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("Op fields to replace, e.g. {title}, {notes}, {checklist}, {file}, {passIf: [{label, expr}]}, {changes: [{target, expr, label}]}, {features}, {setupId}, {requires}. id and kind can't change."),
+        remove: z.boolean().optional().describe("Delete the step"),
+      }),
+    )
+    .max(60)
+    .optional(),
+  add: z
+    .array(
+      z.object({
+        after: z.string().optional().describe("Op id the new step goes after; omit to put it first"),
+        op: z.record(z.string(), z.unknown()).describe("A whole op: id (new, unique), label, kind, title, setupId, requires, passIf, notes, and the kind's own fields (as process_get shows them)"),
+      }),
+    )
+    .max(20)
+    .optional(),
+  order: z.array(z.string()).optional().describe("Every step id, in the new order"),
+  setups: z.array(z.object({ id: z.string(), name: z.string().trim().min(1).optional(), wcs: z.enum(WCS_SLOTS).optional() })).optional().describe("Rename a setup or change its WCS slot, by id"),
+};
+
+/** The Part's current process in full (every op with all its fields), for patching. */
+function processFull(p: Projects, partId: string) {
+  const proc = p.processes.forPart(partId)[0];
+  if (!proc) return { partId, process: undefined, note: "This Part has no process yet. Draft one (Steps → Draft steps from this Part's files) or add steps with process_update." };
+  return { partId, process: { id: proc.id, name: proc.name, version: proc.version, setups: proc.setups, ops: proc.ops }, problem: p.parts.processError(partId) };
+}
+
+/** Patch the Part's current process and save it as a new version (same checks as the Steps editor's Save). */
+async function updateProcess(p: Projects, partId: string, patch: ProcessPatch, by: ProcessEditor) {
+  const cur = p.processes.forPart(partId)[0];
+  if (!cur) throw new Error("This Part has no process to change yet. Make one first (Steps → Draft steps from this Part's files).");
+  const next = patchProcess(cur, patch);
+  try {
+    const saved = await saveProcessChecked(p, next, by);
+    const behind = p.runs.open().filter((r) => r.processId === saved.id && r.processVersion < saved.version);
+    return {
+      saved: true,
+      version: saved.version,
+      unchanged: saved.version === cur.version,
+      steps: saved.ops.length,
+      note: behind.length ? `Runs on older versions keep theirs until Will adopts v${saved.version}: ${behind.map((r) => `${r.name} (v${r.processVersion})`).join(", ")}.` : undefined,
+    };
+  } catch (e) {
+    if (e instanceof ProcessError) throw new Error(`Not saved. ${e.issues.join(" ")}`);
+    throw e;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Copilot
 // ---------------------------------------------------------------------------
@@ -337,6 +397,27 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
         const id = i.partId ?? partFor(conv);
         if (!id) throw new Error("No part is open. Ask Will to open one, or pass partId.");
         return readPartFile(p, id, i.path, i.offset, i.limit);
+      },
+    ),
+    tool(
+      "process_get",
+      "The open Part's saved process in full: every setup and step with all its fields (ids, kinds, files, checklists, measurements, expressions). Read it before process_update.",
+      z.object({ partId: z.string().optional() }),
+      async (i, conv) => {
+        const id = i.partId ?? partFor(conv);
+        if (!id) throw new Error("No part is open. Ask Will to open one, or pass partId.");
+        return processFull(p, id);
+      },
+    ),
+    tool(
+      "process_update",
+      "Change the open Part's saved process when Will asks: edit, add, remove or reorder steps, rename setups or change their WCS slot. Saved at once as a new version (process.yaml committed on the controller branch, same checks as the Steps editor; a change that wouldn't load is refused with the problem). Runs keep their version until Will adopts the new one. Doesn't move the machine.",
+      z.object({ partId: z.string().optional(), ...processPatchFields }),
+      async (i, conv) => {
+        const id = i.partId ?? partFor(conv);
+        if (!id) throw new Error("No part is open. Ask Will to open one, or pass partId.");
+        const { partId: _ignored, ...patch } = i;
+        return updateProcess(p, id, patch, "copilot");
       },
     ),
     tool("get_run_status", "Status of a run: current piece and op, what it is waiting for, piece progress, ETA, and whether a newer process version exists.", z.object({ runId: z.string().optional() }), async (i, conv) => v.runView(v.resolveRun(i.runId, partFor(conv)))),
@@ -420,6 +501,16 @@ export function mcpProjectTools(p: Projects, v: ProjectViews): McpTool[] {
     ),
     tool("part_read_file", "Content of a file in a part (G-code, README, process.yaml...), as numbered lines, with its md5.", z.object({ partId: z.string(), ...partFileSchema }), async (i) =>
       readPartFile(p, i.partId, i.path, i.offset, i.limit),
+    ),
+    tool("process_get", "A part's saved process in full (setups, every step with all its fields), for process_update.", z.object({ partId: z.string() }), async (i) => processFull(p, i.partId)),
+    tool(
+      "process_update",
+      "Change a part's saved process: edit, add, remove or reorder steps, rename setups or change their WCS slot. Saved as a new version (committed), with the Steps editor's checks.",
+      z.object({ partId: z.string(), ...processPatchFields }),
+      async (i) => {
+        const { partId, ...patch } = i;
+        return updateProcess(p, partId, patch, "mcp");
+      },
     ),
     tool("part_note", "Leave a note/fact in the part (facts.md on the controller branch).", z.object({ partId: z.string(), text: z.string().min(3).max(1000), tags: z.array(z.string()).max(12).default([]) }), async (i) =>
       p.parts.addFact(i.partId, i.text, i.tags, "mcp"),

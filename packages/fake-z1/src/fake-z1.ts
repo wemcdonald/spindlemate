@@ -784,6 +784,11 @@ export class FakeZ1 {
       return;
     }
     const relative = !up.includes("G90");
+    // $J takes XYZABC (SimpleShell::jog); the fake turns A at once
+    if (w["A"] !== undefined && this.state !== "Alarm") {
+      this.a = relative ? this.a + w["A"] : w["A"];
+      if (w["X"] === undefined && w["Y"] === undefined && w["Z"] === undefined) return;
+    }
     // Stock firmware queues jogs in the planner: a $J sent while one is moving runs after it,
     // relative to where the queued motion ends.
     const m = this.motion;

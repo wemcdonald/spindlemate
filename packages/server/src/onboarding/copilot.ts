@@ -105,11 +105,11 @@ export function openDraftContext(desk: DraftDesk): string | undefined {
   const open = d.questions.filter((q) => q.answer === undefined);
   const guesses = d.ops.flatMap((o, i) => (o.guess ? [`${i + 1} "${o.op.title}"`] : []));
   const lines = [
-    `Will has the draft sheet open: "${d.name}" (id ${d.id}), ${where(d)}. ${d.ops.length} steps in ${d.setups.length} setup${d.setups.length === 1 ? "" : "s"}. Nothing is saved until he presses Save Part.`,
+    `Will has the draft sheet open: "${d.name}" (id ${d.id}), ${where(d)}. ${d.ops.length} steps in ${d.setups.length} setup${d.setups.length === 1 ? "" : "s"}. Nothing is saved until Will presses Save Part.`,
     open.length ? `Open questions: ${open.map((q) => `${q.id} "${q.text}"`).join("; ")}.` : "No open questions.",
     guesses.length ? `Steps the drafter guessed: ${guesses.join(", ")}.` : undefined,
     d.leftOut.length ? `Left out: ${d.leftOut.join(", ")}.` : undefined,
-    "Read it with draft_get, change it with draft_update (or answer a question with draft_answer) when Will asks for a change in plain words. These change the draft only; they never move the machine.",
+    "Read it with draft_get, change it with draft_update (or answer a question with draft_answer) when Will asks for a change in plain words. They change the draft; once it is saved as a Part, change the saved steps with process_get / process_update. None of these move the machine.",
   ];
   return `<open_draft>\n${lines.filter(Boolean).join("\n")}\n</open_draft>`;
 }
@@ -255,7 +255,7 @@ export function copilotDraftTools(desk: DraftDesk): CopilotTool[] {
     ),
     tool(
       "draft_update",
-      "Change the draft Will is reviewing when he asks in plain words: rename the Part or a step, change a step's fields (checklist, gates, adjust expressions, measurements), add, remove or reorder steps, rename setups or change their WCS, or (session drafts) change the span. Send a patch, or a whole draft. Nothing is saved until Will presses Save Part, and nothing moves the machine.",
+      "Change the draft Will is reviewing when asked in plain words: rename the Part or a step, change a step's fields (checklist, gates, adjust expressions, measurements), add, remove or reorder steps, rename setups or change their WCS, or (session drafts) change the span. Send a patch, or a whole draft. Nothing is saved until Will presses Save Part, and nothing moves the machine.",
       updateSchema,
       (i) => {
         const cur = pick(desk, i.draftId);
@@ -273,7 +273,7 @@ export function copilotDraftTools(desk: DraftDesk): CopilotTool[] {
     ),
     tool(
       "draft_answer",
-      "Answer one of the draft's questions for Will (only when he has told you the answer). Some answers add or change steps.",
+      "Answer one of the draft's questions for Will (only when Will has told you the answer). Some answers add or change steps.",
       z.object({ draftId: z.string().optional(), questionId: z.string(), optionId: z.string() }),
       (i) => {
         const cur = pick(desk, i.draftId);

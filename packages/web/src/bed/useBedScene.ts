@@ -108,6 +108,14 @@ export function useResolvedRotary(setup: Setup | undefined, fileHasA: boolean): 
   );
 }
 
+/** Is the 4th axis in play right now: same answer as the bed and its "4th axis" chip. */
+export function useRotaryOn(): ResolvedRotary {
+  const previewId = useStore((s) => s.previewId);
+  const load = useToolpath(previewId);
+  const setup = useBedSetup();
+  return useResolvedRotary(setup, load?.state === "ready" && load.data?.angles !== undefined);
+}
+
 /**
  * The live bed scene. Each piece is memoized on primitive inputs so a status report with an
  * unchanged position doesn't rebuild plan moves or re-place the toolpath.

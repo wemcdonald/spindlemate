@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRotaryOn } from "../../bed/useBedScene.ts";
 import type { OffsetChange, ReadoutExplanation, WcsName } from "@mc/protocol";
 import { useLive, useCommandBlock } from "../../live.ts";
 import { usePlanRunning } from "../../plans.ts";
@@ -125,7 +126,9 @@ export function Dro() {
   const live = useLive();
   const link = useStore((s) => s.link);
   const [open, setOpen] = useState<ReadoutAxis | undefined>(undefined);
-  const hasA = status !== undefined && status.wpos.a !== undefined && !Number.isNaN(status.wpos.a) && status.wpos.a !== 0;
+  const rotary = useRotaryOn();
+  // A shows in 4th-axis mode (even at 0°), or whenever it reads something other than 0
+  const hasA = status !== undefined && status.wpos.a !== undefined && !Number.isNaN(status.wpos.a) && (rotary.on || status.wpos.a !== 0);
   const axes = AXES.filter((a) => a !== "a" || hasA);
   const toggle = (a: ReadoutAxis) => {
     if (open === a) return setOpen(undefined);

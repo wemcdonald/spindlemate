@@ -1681,3 +1681,26 @@ button.tp-measure small {
   display: block;
   margin-bottom: 2px;
 }
+
+/* Jog pad: A (rotary) row, shown in 4th-axis mode */
+.arow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.arow > button {
+  min-width: 52px;
+  padding: 8px 10px;
+  font: 600 13px var(--mono);
+}
+.arow .al {
+  font: 600 11px var(--mono);
+  color: var(--faint);
+  width: 14px;
+  text-align: center;
+}
+.arow .aseg {
+  flex: 1;
+  margin: 0;
+}
