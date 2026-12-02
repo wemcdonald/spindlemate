@@ -88,6 +88,12 @@ export interface UiLayoutState {
   rotaryDims: RotaryDims;
   /** Part tab "show on bed": which model file the bed shows for a part (file undefined = none); undefined = automatic */
   bedModelPick: { partId: string; file: string | undefined } | undefined;
+  /** Job strip expanded into the Part drawer over the bed (M2). */
+  partDrawer: boolean;
+  /** "How Parts work" concept card open. */
+  conceptOpen: boolean;
+  /** Full-height sheet over Instrument + Bed (Copilot stays visible): draft review (M3/M4). */
+  sheet: { kind: "draft"; draftId: string } | undefined;
 }
 
 const KEY = "z1.ui.v1";
@@ -155,6 +161,9 @@ export const useUi = create<UiLayoutState>(() => ({
   rotaryManual: typeof saved.rotaryManual === "boolean" ? saved.rotaryManual : undefined,
   rotaryDims: mergeDims(saved.rotaryDims),
   bedModelPick: undefined,
+  partDrawer: false,
+  conceptOpen: false,
+  sheet: undefined,
 }));
 
 useUi.subscribe((s, prev) => {
@@ -250,3 +259,13 @@ export function selectStep(ref: StepRef | undefined): void {
 }
 
 export const sameStep = (a: StepRef | undefined, planId: string, step: number): boolean => a !== undefined && a.planId === planId && a.step === step;
+
+export function setPartDrawer(open: boolean): void {
+  useUi.setState({ partDrawer: open });
+}
+export function openConcept(open = true): void {
+  useUi.setState({ conceptOpen: open });
+}
+export function openDraftSheet(draftId: string | undefined): void {
+  useUi.setState({ sheet: draftId === undefined ? undefined : { kind: "draft", draftId } });
+}

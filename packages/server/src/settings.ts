@@ -6,6 +6,7 @@ import {
   type AiSettings,
   type ApprovalMode,
   type CameraSettings,
+  type FeatureSettings,
   type ConfirmCategory,
   type PublicSettings,
   type SafetyConfig,
@@ -33,11 +34,12 @@ export interface SettingsMap {
   camera: CameraSettings;
   /** Last observed homing (driver-owned; see DriverOptions.homedMemory). */
   homed: HomedRecord | undefined;
+  features: FeatureSettings;
 }
 export type SettingKey = keyof SettingsMap;
 
 /** Keys writable through `PUT /api/settings/:key`. `auth` and `mcpTokens` have their own endpoints. */
-export const WRITABLE_KEYS = ["safety", "approvalMode", "ai", "camera"] as const;
+export const WRITABLE_KEYS = ["safety", "approvalMode", "ai", "camera", "features"] as const;
 export type WritableKey = (typeof WRITABLE_KEYS)[number];
 
 export const DEFAULT_AI: AiSettings = { provider: "anthropic", model: "claude-opus-5-5", baseUrl: undefined, apiKey: undefined };
@@ -50,6 +52,7 @@ const DEFAULTS: { [K in SettingKey]: () => SettingsMap[K] } = {
   mcpTokens: () => [],
   camera: () => ({ source: "z1", resolution: undefined }),
   homed: () => undefined,
+  features: () => ({ suggestions: true, neverSuggest: [] }),
 };
 
 export class ValidationError extends Error {}
@@ -202,6 +205,9 @@ export class Settings {
       case "camera":
         this.set("camera", validateCamera(body));
         return;
+      case "features":
+        this.set("features", validateFeatures(body));
+        return;
     }
   }
 
@@ -215,6 +221,16 @@ export class Settings {
       auth: { hasPassword: this.get("auth").passwordHash !== undefined },
       mcpTokens: this.get("mcpTokens").map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt })),
       camera: this.get("camera"),
+      features: this.get("features"),
     };
   }
+}
+
+function validateFeatures(v: unknown): FeatureSettings {
+  if (!isObj(v)) throw new ValidationError("features must be an object");
+  const suggestions = v["suggestions"];
+  const never = v["neverSuggest"];
+  if (typeof suggestions !== "boolean") throw new ValidationError("features.suggestions must be true or false");
+  if (!Array.isArray(never) || !never.every((x) => typeof x === "string")) throw new ValidationError("features.neverSuggest must be a list of strings");
+  return { suggestions, neverSuggest: never as string[] };
 }

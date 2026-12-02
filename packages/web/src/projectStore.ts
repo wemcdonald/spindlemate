@@ -8,6 +8,8 @@ import type {
   PartUpdates,
   ProbeState,
   Process,
+  ProcessDraft,
+  Suggestion,
   RotaryState,
   Run,
   ServerMessage,
@@ -38,6 +40,12 @@ export interface ProjectState {
   /** What the firmware says about the rotary (FuncSetting, coordinate.* config). */
   rotary: RotaryState | undefined;
   offsetChanges: OffsetChange[];
+  /** Process drafts the server built for this client (repo scan, session). */
+  drafts: Record<string, ProcessDraft>;
+  /** Last draft error (shown on the sheet). */
+  draftError: { draftId: string | undefined; message: string } | undefined;
+  /** Live suggestions, newest first (the top-bar lightbulb). */
+  suggestions: Suggestion[];
   /** Selected piece in the run board / traveler. */
   selected: PieceSelection | undefined;
   selectRun: (runId: string | undefined) => void;
@@ -58,6 +66,9 @@ export const useProjectStore = create<ProjectState>((set) => ({
   probe: undefined,
   rotary: undefined,
   offsetChanges: [],
+  drafts: {},
+  draftError: undefined,
+  suggestions: [],
   selected: undefined,
   selectRun: (runId) => set({ selectedRunId: runId, selected: undefined }),
   selectPiece: (selected) => set({ selected }),
@@ -133,6 +144,22 @@ export function handleProjectMessage(m: ServerMessage): boolean {
       return true;
     case "aiLock":
       set({ aiLock: m.lock });
+      return true;
+    case "draft":
+      set((s) => ({ drafts: { ...s.drafts, [m.draft.id]: m.draft }, draftError: undefined }));
+      return true;
+    case "draftSaved":
+      set((s) => {
+        const drafts = { ...s.drafts };
+        delete drafts[m.draftId];
+        return { drafts };
+      });
+      return true;
+    case "draftError":
+      set({ draftError: { draftId: m.draftId, message: m.message } });
+      return true;
+    case "suggestions":
+      set({ suggestions: m.suggestions });
       return true;
     default:
       return false;

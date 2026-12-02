@@ -4,6 +4,7 @@
 import type { Diagnose, DiscoveryInfo, FileEntry, MachineStatus } from "./status.js";
 import type { ApprovalMode, Plan, PlanStatus, SafetyConfig } from "./plan.js";
 import type { ProjectClientMessage, ProjectServerMessage, ReadoutExplanation } from "./project.js";
+import type { OnboardingClientMessage, OnboardingServerMessage } from "./onboarding.js";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "stale" | "busy" | "released";
 
@@ -90,6 +91,7 @@ export type ServerMessage =
   | { type: "settings"; settings: PublicSettings }
   | CopilotServerMessage
   | ProjectServerMessage
+  | OnboardingServerMessage
   | { type: "readoutExplanation"; explanation: ReadoutExplanation };
 
 /** browser -> server */
@@ -115,7 +117,8 @@ export type ClientMessage =
   | { type: "deleteSdFile"; path: string }
   | { type: "override"; kind: "feed" | "spindle"; percent: number }
   | CopilotClientMessage
-  | ProjectClientMessage;
+  | ProjectClientMessage
+  | OnboardingClientMessage;
 
 // --- settings, auth, events (REST under /api) ---
 
@@ -141,6 +144,15 @@ export interface PublicSettings {
   auth: { hasPassword: boolean };
   mcpTokens: { id: string; name: string; createdAt: number }[];
   camera: CameraSettings;
+  features: FeatureSettings;
+}
+
+/** Opt-in helpers (Settings → Features). Safety features are always on and not listed here. */
+export interface FeatureSettings {
+  /** Top-bar suggestions drawn from what you do ("Running this again? Save it as a Part"). */
+  suggestions: boolean;
+  /** Suggestion triggers the user chose "Don't suggest this" for. */
+  neverSuggest: string[];
 }
 
 /** Body for `PUT /api/settings/ai`. `apiKey`: omit to keep the stored key, "" to clear it. */
