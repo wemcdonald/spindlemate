@@ -46,8 +46,8 @@ export class Journal {
   }
   play(ts: number, f: LibraryFile, minutes: number, toolChanges: { at: number; tool: number }[] = []): this {
     const path = `/sd/gcodes/${f.name}`;
-    this.add(ts - 3000, "server", "file.play", { path, libraryId: f.id, name: f.name, md5: f.md5, partRun: false });
     this.cmd(ts - 2000, `upload ${path} (${f.size} bytes)`);
+    this.add(ts, "server", "file.play", { path, libraryId: f.id, name: f.name, md5: f.md5, partRun: false });
     this.cmd(ts, `play ${path}`);
     for (const t of toolChanges) this.add(t.at, "server", "notify", { level: "warning", title: "Tool change needed", body: `Tool ${t.tool}` });
     this.add(ts + minutes * 60_000, "server", "notify", { level: "success", title: "Job finished", body: path });
