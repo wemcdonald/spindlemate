@@ -7,28 +7,51 @@ import { DEFAULT_ROTARY_DIMS, type RotaryDims } from "./bed/rotary.ts";
  */
 
 export type PaneId = "instrument" | "bed" | "copilot" | "other";
-export type PresetId = "run" | "plan" | "setup" | "inspect";
-export type OtherTab = "journal" | "console" | "files" | "probe" | "camera" | "setup" | "run" | "part" | "settings";
+export type PresetId = "operate" | "prepare" | "review";
+export type OtherTab = "files" | "console" | "journal" | "probe" | "camera" | "settings" | "part";
 export type MobileTab = "machine" | "bed" | "copilot" | "more";
 export type ThemeChoice = "light" | "dark" | "system";
 export type BedView = "top" | "front" | "3d";
 export type LayerId = "stock" | "plan" | "toolpath" | "origins" | "probe" | "limits" | "model";
 
-export const PRESETS: readonly PresetId[] = ["run", "plan", "setup", "inspect"];
-export const PRESET_LABEL: Record<PresetId, string> = { run: "Run", plan: "Plan", setup: "Setup", inspect: "Inspect" };
+export const PRESETS: readonly PresetId[] = ["operate", "prepare", "review"];
+export const PRESET_LABEL: Record<PresetId, string> = { operate: "Operate", prepare: "Prepare", review: "Review" };
+export const PRESET_HINT: Record<PresetId, string> = {
+  operate: "Jog, run files and work with the copilot",
+  prepare: "Set up stock and zeros: a wider Instrument and the Probe tab",
+  review: "Read back what happened: a wide side column with the Journal",
+};
 
-export const OTHER_TABS: readonly OtherTab[] = ["journal", "console", "files", "probe", "camera", "setup", "run", "part", "settings"];
+/** Side tabs always on the strip. */
+export const CORE_TABS: readonly OtherTab[] = ["files", "console", "journal"];
+/** Side tabs under "More". */
+export const MORE_TABS: readonly OtherTab[] = ["probe", "camera", "settings"];
+/** Every side tab. "part" only shows while a Part is open. */
+export const OTHER_TABS: readonly OtherTab[] = [...CORE_TABS, "part", ...MORE_TABS];
 export const TAB_LABEL: Record<OtherTab, string> = {
-  journal: "Journal",
-  console: "Console",
   files: "Files",
+  console: "Console",
+  journal: "Journal",
   probe: "Probe",
   camera: "Camera",
-  setup: "Setup",
-  run: "Run",
-  part: "Part",
   settings: "Settings",
+  part: "Part",
 };
+
+/** Tabs the strip shows: the core ones, plus Part while one is open. */
+export function stripTabs(partOpen: boolean): OtherTab[] {
+  return partOpen ? [...CORE_TABS, "part"] : [...CORE_TABS];
+}
+
+/** Every tab that can be shown right now (phone More lists them all). */
+export function availableTabs(partOpen: boolean): OtherTab[] {
+  return [...stripTabs(partOpen), ...MORE_TABS];
+}
+
+/** The tab actually shown: a saved "part" tab falls back to Files while no Part is open. */
+export function visibleTab(tab: OtherTab, partOpen: boolean): OtherTab {
+  return tab === "part" && !partOpen ? "files" : tab;
+}
 
 /** Sizes and which panes are collapsed to peek rails, per preset. */
 export interface Layout {
@@ -47,10 +70,9 @@ export interface Layout {
 }
 
 export const DEFAULT_LAYOUTS: Record<PresetId, Layout> = {
-  run: { wi: 330, wr: 400, rc: 0.45, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "camera", split: undefined },
-  plan: { wi: 330, wr: 480, rc: 0.7, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "journal", split: undefined },
-  setup: { wi: 380, wr: 420, rc: 0.45, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "probe", split: undefined },
-  inspect: { wi: 330, wr: 640, rc: 0.36, peekInstrument: true, peekCopilot: false, peekOther: false, tab: "journal", split: undefined },
+  operate: { wi: 330, wr: 420, rc: 0.64, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "files", split: undefined },
+  prepare: { wi: 380, wr: 420, rc: 0.45, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "probe", split: undefined },
+  review: { wi: 330, wr: 640, rc: 0.36, peekInstrument: true, peekCopilot: false, peekOther: false, tab: "journal", split: undefined },
 };
 
 export const LIMITS = { wiMin: 260, wiMax: 640, wrMin: 300, wrMax: 1100, bedMin: 240, rcMin: 0.15, rcMax: 0.85 };
@@ -98,7 +120,7 @@ export interface UiLayoutState {
 
 const KEY = "z1.ui.v1";
 
-interface Persisted {
+export interface Persisted {
   theme: ThemeChoice;
   preset: PresetId;
   layouts: Record<PresetId, Layout>;
@@ -110,9 +132,66 @@ interface Persisted {
 
 const DEFAULT_LAYERS: Record<LayerId, boolean> = { stock: true, plan: true, toolpath: true, origins: true, probe: true, limits: true, model: true };
 
-function mergeDims(saved: Partial<RotaryDims> | undefined): RotaryDims {
+// --- saved-state migration (pure, unit-tested) ---
+
+/** Presets before the Operate / Prepare / Review rename. In order of preference when two map to one. */
+const OLD_PRESETS: Record<string, PresetId> = { plan: "operate", run: "operate", setup: "prepare", inspect: "review" };
+/** Tabs that were folded into the Part view. */
+const OLD_TABS: Record<string, OtherTab> = { setup: "part", run: "part" };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+export function migratePreset(v: unknown): PresetId {
+  if (typeof v !== "string") return "operate";
+  if ((PRESETS as readonly string[]).includes(v)) return v as PresetId;
+  return OLD_PRESETS[v] ?? "operate";
+}
+
+/** A saved tab id in today's terms; undefined when it isn't one. */
+export function migrateTab(v: unknown): OtherTab | undefined {
+  if (typeof v !== "string") return undefined;
+  if ((OTHER_TABS as readonly string[]).includes(v)) return v as OtherTab;
+  return OLD_TABS[v];
+}
+
+function migrateLayout(base: Layout, s: Record<string, unknown>): Layout {
+  const out: Layout = { ...base };
+  for (const k of ["wi", "wr", "rc"] as const) {
+    const v = s[k];
+    if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+  }
+  for (const k of ["peekInstrument", "peekCopilot", "peekOther"] as const) {
+    const v = s[k];
+    if (typeof v === "boolean") out[k] = v;
+  }
+  out.tab = migrateTab(s["tab"]) ?? base.tab;
+  const split = migrateTab(s["split"]);
+  out.split = split === out.tab ? undefined : split;
+  return out;
+}
+
+/** Saved layouts keyed by today's presets. Old keys (run/plan/setup/inspect) fill presets that have none. */
+export function migrateLayouts(saved: unknown, savedPreset: unknown): Record<PresetId, Layout> {
+  const out = { ...DEFAULT_LAYOUTS };
+  if (!isObj(saved)) return out;
+  for (const p of PRESETS) {
+    const cur = saved[p];
+    if (isObj(cur)) {
+      out[p] = migrateLayout(DEFAULT_LAYOUTS[p], cur);
+      continue;
+    }
+    const olds = Object.keys(OLD_PRESETS).filter((k) => OLD_PRESETS[k] === p && isObj(saved[k]));
+    // two old presets became Operate: keep the one that was in use
+    const pick = typeof savedPreset === "string" && olds.includes(savedPreset) ? savedPreset : olds[0];
+    const old = pick !== undefined ? saved[pick] : undefined;
+    if (isObj(old)) out[p] = migrateLayout(DEFAULT_LAYOUTS[p], old);
+  }
+  return out;
+}
+
+function mergeDims(saved: unknown): RotaryDims {
   const out = { ...DEFAULT_ROTARY_DIMS };
-  if (!saved || typeof saved !== "object") return out;
+  if (!isObj(saved)) return out;
   for (const k of Object.keys(out) as (keyof RotaryDims)[]) {
     const v = saved[k];
     if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
@@ -120,46 +199,43 @@ function mergeDims(saved: Partial<RotaryDims> | undefined): RotaryDims {
   return out;
 }
 
-function load(): Partial<Persisted> {
+/** Saved `z1.ui.v1` (any version, possibly junk) → the persisted part of the UI state. */
+export function hydrate(raw: unknown): Persisted {
+  const v = isObj(raw) ? raw : {};
+  const layers = isObj(v["layers"]) ? (v["layers"] as Partial<Record<LayerId, boolean>>) : {};
+  return {
+    theme: v["theme"] === "light" || v["theme"] === "dark" ? v["theme"] : "system",
+    preset: migratePreset(v["preset"]),
+    layouts: migrateLayouts(v["layouts"], v["preset"]),
+    bedView: v["bedView"] === "front" || v["bedView"] === "3d" ? v["bedView"] : "top",
+    layers: { ...DEFAULT_LAYERS, ...layers },
+    rotaryManual: typeof v["rotaryManual"] === "boolean" ? v["rotaryManual"] : undefined,
+    rotaryDims: mergeDims(v["rotaryDims"]),
+  };
+}
+
+function load(): unknown {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return {};
-    const v = JSON.parse(raw) as Partial<Persisted>;
-    return typeof v === "object" && v !== null ? v : {};
+    return raw ? (JSON.parse(raw) as unknown) : undefined;
   } catch {
-    return {};
+    return undefined;
   }
 }
 
-function mergeLayouts(saved: Partial<Record<PresetId, Partial<Layout>>> | undefined): Record<PresetId, Layout> {
-  const out = { ...DEFAULT_LAYOUTS };
-  if (!saved) return out;
-  for (const p of PRESETS) {
-    const s = saved[p];
-    if (s && typeof s === "object") out[p] = { ...DEFAULT_LAYOUTS[p], ...s };
-  }
-  return out;
-}
-
-const saved = load();
+const saved = hydrate(load());
 
 export const useUi = create<UiLayoutState>(() => ({
-  theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",
-  preset: saved.preset && PRESETS.includes(saved.preset) ? saved.preset : "plan",
-  layouts: mergeLayouts(saved.layouts),
+  ...saved,
   focus: undefined,
   mobile: "machine",
   sheetOpen: false,
   hover: undefined,
   selected: undefined,
   paletteOpen: false,
-  bedView: saved.bedView === "front" || saved.bedView === "3d" ? saved.bedView : "top",
-  layers: { ...DEFAULT_LAYERS, ...(saved.layers ?? {}) },
   copilotUnread: false,
   journalQuery: "",
   tabletInstrumentOpen: false,
-  rotaryManual: typeof saved.rotaryManual === "boolean" ? saved.rotaryManual : undefined,
-  rotaryDims: mergeDims(saved.rotaryDims),
   bedModelPick: undefined,
   partDrawer: false,
   conceptOpen: false,
@@ -261,11 +337,19 @@ export function selectStep(ref: StepRef | undefined): void {
 export const sameStep = (a: StepRef | undefined, planId: string, step: number): boolean => a !== undefined && a.planId === planId && a.step === step;
 
 export function setPartDrawer(open: boolean): void {
-  useUi.setState({ partDrawer: open });
+  useUi.setState((s) => ({ partDrawer: open, focus: open && s.focus !== "bed" ? undefined : s.focus }));
 }
+
+/** Show the open Part: the drawer under the job strip, and on a phone the Part tab. */
+export function openPartView(): void {
+  setPartDrawer(true);
+  if (typeof window !== "undefined" && window.innerWidth < 820) openTab("part");
+}
+
 export function openConcept(open = true): void {
   useUi.setState({ conceptOpen: open });
 }
 export function openDraftSheet(draftId: string | undefined): void {
-  useUi.setState({ sheet: draftId === undefined ? undefined : { kind: "draft", draftId } });
+  // the sheet covers Instrument + Bed: drop a focus that would have rails there
+  useUi.setState({ sheet: draftId === undefined ? undefined : { kind: "draft", draftId }, ...(draftId !== undefined ? { focus: undefined } : {}) });
 }
