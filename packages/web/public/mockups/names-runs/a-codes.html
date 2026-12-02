@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A2 · Names first, codes second</title>
+<link rel="stylesheet" href="board.css" />
+<script>const t = new URLSearchParams(location.search).get("theme"); if (t) document.documentElement.dataset.theme = t;</script>
+</head>
+<body>
+<div class="board-h"><h1>A2 · One pattern everywhere: human name, then the code as a small tag</h1><p>Hover or tap a tag for the one-line meaning. Raw G-code stays one click away.</p></div>
+<div class="opts c3">
+
+  <div class="panel ex">
+    <span class="lbl">Readout explain (tap Z)</span>
+    <div class="eq">
+      −3.000 <span class="t">machine Z</span><br />
+      − (−46.327) <span class="t">Setup 2 origin</span><span class="code">G54 Z</span><br />
+      − 9.294 <span class="t">tool length</span><span class="code">TLO</span><br />
+      = <b>43.327</b> <span class="t">work Z</span>
+    </div>
+    <div class="jline">Tool setter reference changed <span class="mono">−75.189 → −65.360</span><span class="code">TOOLMZ</span><br /><span class="faint">by the probe file (step 5) · 10:19</span></div>
+    <div class="tip" style="top:70px;left:215px;width:235px"><b>Tool length <span class="code">TLO</span></b>How far the tool tip sits below the reference tool, measured on the tool setter. Work Z subtracts it.</div>
+  </div>
+
+  <div class="panel ex">
+    <span class="lbl">Plan card steps</span>
+    <div class="step"><span class="n">3</span><span class="d">Lower the probe until it touches the bar</span><span class="ver ask">asks</span><span class="s">Probe down, at most 9 mm <span class="code">G38.2 Z-9 F150</span></span></div>
+    <div class="step"><span class="n">4</span><span class="d">Store this height as the crown reading at X55, A0°</span><span class="ver ask">asks</span><span class="s">Set work origin 6 Z here <span class="code">G10 L20 P6 Z0</span></span></div>
+    <div class="step"><span class="n">5</span><span class="d">Raise Z 3 mm</span><span class="ver">auto</span><span class="s">Relative move <span class="code">G91 G0 Z3</span></span></div>
+    <span class="faint" style="font-size:12px">Show G-code ▸</span>
+  </div>
+
+  <div class="panel ex">
+    <span class="lbl">Alarms and buttons</span>
+    <div class="alarm"><div><b>Past the Y travel limit</b> <span class="code">Soft Endstop Y</span><div class="dim" style="font-size:12px">The move home after the file went beyond the soft limit. Readings were already stored.</div></div><span class="sp"></span><button class="sm">Clear alarm <span class="code inline">$X</span></button></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">
+      <button class="sm">Home <span class="code inline">$H</span></button>
+      <button class="sm">Continue <span class="code inline">M490.2</span></button>
+      <button class="sm">Measure tool again <span class="code inline">M491</span></button>
+      <button class="sm">3D probe <span class="code inline">T9999</span></button>
+    </div>
+  </div>
+
+  <div class="panel ex">
+    <span class="lbl">Part values: Steps editor (probe step outputs)</span>
+    <div class="field"><span class="hd">Name (shown)</span><span class="hd">Key (for formulas)</span><span class="hd">Value from</span></div>
+    <div class="field"><span class="in">Part Z offset</span><span class="in mono">part_z</span><span class="in mono">contact.z - 0.014</span></div>
+    <div class="field"><span class="in">Crown height at X55, A0°</span><span class="in mono">crown_x55_a0</span><span class="in mono">G59 Z (file)</span></div>
+    <div class="field"><span class="in">Crown height at X28, A0°</span><span class="in mono">crown_x28_a0</span><span class="in mono">G55 Z (file)</span></div>
+    <p class="pv-note" style="margin:0;color:var(--faint);font-size:12px">A cut step that runs a probe file can name what the file stores in spare slots. The controller reads them when the file ends.</p>
+  </div>
+
+  <div class="panel ex">
+    <span class="lbl">Part values: run traveler, piece 3</span>
+    <div class="vals">
+      <span class="k">Part Z offset<small>part_z · set into G54 Z</small></span><span class="v">−46.327</span>
+      <span class="k">Crown height at X55, A0°<small>crown_x55_a0 · G59 Z</small></span><span class="v">14.236</span>
+      <span class="k">Crown height at X55, A180°<small>crown_x55_a180 · G59.2 Z</small></span><span class="v">14.122</span>
+      <span class="k">Bar offset at X55<small>runout_x55 · computed</small></span><span class="v">0.110</span>
+      <span class="k">Bar offset at X28<small>runout_x28 · computed</small></span><span class="v">0.050</span>
+    </div>
+  </div>
+
+  <div class="panel ex">
+    <span class="lbl">Copilot says it the same way</span>
+    <div class="ai">The probe file stored all eight crown readings. The bar is <b>0.11 mm off-centre at X55</b> and 0.05 mm at X28. Rotate to <b>A 180°</b> so the high side is up, then tap it down about 0.06 mm.<br /><br />I'll store the new <b>Part Z offset</b> <span class="code">G54 Z</span> as −46.327 mm. Before: −45.837.</div>
+    <span class="faint" style="font-size:12px">Not: "storing X55 into G59, G10 L20 P1 Z…"</span>
+  </div>
+
+</div>
+</body>
+</html>

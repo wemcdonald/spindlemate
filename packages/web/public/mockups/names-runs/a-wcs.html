@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A1 · Work origin picker</title>
+<link rel="stylesheet" href="board.css" />
+<script>const t = new URLSearchParams(location.search).get("theme"); if (t) document.documentElement.dataset.theme = t;</script>
+</head>
+<body>
+<div class="board-h"><h1>A1 · The G54 … G59 row at the top of the Instrument pane</h1><p>Same machine state in all three: menorah Part open, Setup 2 active, probe file has filled the spare slots.</p></div>
+<div class="opts c3">
+
+  <!-- A: generic names on the chips -->
+  <div>
+    <div class="opt-h"><span class="letter">A</span><b>Named chips</b></div>
+    <div class="panel" style="padding-bottom:96px">
+      <div class="lblrow"><span class="lbl">Work origin</span><span class="faint" style="font-size:11px">machine</span></div>
+      <div class="wchips">
+        <div class="wchip on"><b>Work 1</b><small>G54</small></div>
+        <div class="wchip"><b>Work 2</b><small>G55</small></div>
+        <div class="wchip"><b>Work 3</b><small>G56</small></div>
+        <div class="wchip"><b>Work 4</b><small>G57</small></div>
+        <div class="wchip"><b>Work 5</b><small>G58</small></div>
+        <div class="wchip"><b>Work 6</b><small>G59</small></div>
+      </div>
+      <div class="miniDro">
+        <span class="ax">X</span><span class="w">62.759</span><span class="m">-106.03</span>
+        <span class="ax">Y</span><span class="w">0.000</span><span class="m">-125.39</span>
+        <span class="ax">Z</span><span class="w">43.327</span><span class="m">-3.00</span>
+      </div>
+      <div class="tip" style="bottom:10px;left:16px;width:300px"><b>Work origin 2 <span class="code">G55</span></b>A saved zero point. Programs measure X, Y and Z from the active one.<div class="mono" style="margin-top:4px">X -12.004 · Y 0.000 · Z 14.211</div></div>
+    </div>
+    <p class="opt-note"><b>Smallest change.</b> Says what each chip is, code underneath. But "Work 2" still tells Will nothing about <i>what</i> is in it (here: probe readings).</p>
+  </div>
+
+  <!-- B: Part-aware chips -->
+  <div>
+    <div class="opt-h"><span class="letter">B</span><b>Chips named by the open Part</b></div>
+    <div class="panel">
+      <div class="lblrow"><span class="lbl">Work origin</span><span class="faint" style="font-size:11px">machine</span></div>
+      <div class="wchips">
+        <div class="wchip wide on"><b>Part origin · Setups 1, 2</b><small>G54</small></div>
+        <div class="wchip wide"><b>Probe data · X28</b><small>G55–G58</small></div>
+        <div class="wchip wide"><b>Probe data · X55</b><small>G59</small></div>
+      </div>
+      <div class="miniDro">
+        <span class="ax">X</span><span class="w">62.759</span><span class="m">-106.03</span>
+        <span class="ax">Y</span><span class="w">0.000</span><span class="m">-125.39</span>
+        <span class="ax">Z</span><span class="w">43.327</span><span class="m">-3.00</span>
+      </div>
+    </div>
+    <p class="opt-note"><b>Says what's in each slot</b>, from the Part's setups and its named readings. Long names don't fit six-wide, so slots get grouped and the row wraps. With no Part open it falls back to A.</p>
+  </div>
+
+  <!-- C: one picker -->
+  <div>
+    <div class="opt-h rec"><span class="letter">C</span><b>One picker, details inside</b><span class="tag">Recommended</span></div>
+    <div class="panel">
+      <button class="picker"><span class="k">Work origin</span><b>Setup 2 · Rotary</b><span class="code">G54</span><span class="sp"></span><span class="faint">▾</span></button>
+      <div class="plist">
+        <div class="pr on"><i class="dotc"></i><b>Work origin 1 · Part origin</b><span class="v">Z −46.327</span><small>G54 · used by Setup 1 and Setup 2 · Rotary</small></div>
+        <div class="pr"><i class="dotc"></i><b>Work origin 2 · probe data</b><span class="v">Z 14.211</span><small>G55 · crown height at X28, A0° · face X at A0°</small></div>
+        <div class="pr"><i class="dotc"></i><b>Work origin 3 · probe data</b><span class="v">Z 14.198</span><small>G56 · crown height at X28, A90° · face X at A180°</small></div>
+        <div class="pr"><i class="dotc"></i><b>Work origin 6 · probe data</b><span class="v">Z 14.236</span><small>G59 · crown height at X55, A0°</small></div>
+        <div class="pr unset"><i class="dotc"></i><b>Work origin 4 · not set</b><span class="v">all 0</span><small>G57 · nothing stored, no setup uses it</small></div>
+        <div class="more">Show 4 more (G58, G59.1–G59.3) · Edit names…</div>
+      </div>
+    </div>
+    <p class="opt-note"><b>One line in the pane</b> (fits the phone), human name first, code as a small tag. The list shows what each slot holds and its values, so slots used as probe storage stop being mysterious. No Part open: "Work origin 1 <span class="code">G54</span>".</p>
+  </div>
+
+</div>
+</body>
+</html>
