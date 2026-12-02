@@ -48,6 +48,7 @@ export function OtherTabsHeader({ wide }: { wide: boolean }) {
           key={t}
           role="tab"
           aria-selected={tab === t}
+          title={showSplit && split === t ? `Swap ${TAB_LABEL[t]} into the main slot` : `Show ${TAB_LABEL[t]}`}
           className={`tab ${tab === t ? "on" : ""} ${showSplit && split === t ? "on2" : ""}`}
           onClick={() => patchLayout(showSplit && split === t ? { split: tab, tab: t } : { tab: t })}
         >
@@ -90,14 +91,14 @@ export function OtherBody({ forceSingle }: { forceSingle?: boolean }) {
       <div className="tabbody"><TabContent tab={tab} /></div>
       <div className="tabbody second">
         <div className="second-h">
-          <select aria-label="Second tool" value={split} onChange={(e) => patchLayout({ split: e.target.value as OtherTab })}>
+          <select aria-label="Second tool" title="Tool shown in the second pane" value={split} onChange={(e) => patchLayout({ split: e.target.value as OtherTab })}>
             {OTHER_TABS.filter((t) => t !== tab).map((t) => (
               <option key={t} value={t}>
                 {TAB_LABEL[t]}
               </option>
             ))}
           </select>
-          <button className="link" onClick={() => patchLayout({ split: undefined })} aria-label="Close split view">
+          <button className="link" onClick={() => patchLayout({ split: undefined })} aria-label="Close split view" title="Close split view">
             <Icon.close />
           </button>
         </div>

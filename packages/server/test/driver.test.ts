@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeZ1 } from "fake-z1";
 import WebSocket from "ws";
-import type { ServerMessage } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, type ServerMessage } from "@mc/protocol";
 import { buildApp } from "../src/app.js";
-import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError } from "../src/driver.js";
+import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError, type HomedRecord } from "../src/driver.js";
 import { Store } from "../src/store.js";
 import { Library } from "../src/library.js";
 import { JobService } from "../src/jobs.js";
@@ -69,15 +69,82 @@ describe("MachineDriver vs fake-z1", () => {
     await until(() => Math.abs((driver.lastStatus?.mpos.x ?? 0) + 6) < 0.01);
   });
 
-  it("continuous jog keeps moving while polled, stops on jogStop", async () => {
-    const { driver } = await setup();
+  it("continuous jog streams $J steps (stock fw has no $J -c) and coasts only a little after release", async () => {
+    const fake = new FakeZ1({ tcpPort: 0, speedMmPerSec: 1000 / 60 });
+    const { tcpPort } = await fake.start();
+    cleanups.push(() => fake.stop());
+    const driver = new MachineDriver({ ...DEFAULT_DRIVER_OPTIONS, host: "127.0.0.1", port: tcpPort, transport: tcpTransport, readOnly: false, discoveryPort: undefined });
+    cleanups.push(() => driver.stop());
+    driver.start();
+    await until(() => driver.connection === "connected" && driver.lastStatus !== undefined);
     await driver.home("ui");
     await until(() => driver.lastStatus?.mpos.x === -1 && driver.lastStatus.state === "Idle");
-    await driver.jogStart("x", -1, 1000, "ui");
-    await new Promise((r) => setTimeout(r, 1500)); // longer than fake's 1 s keepalive timeout
+    await driver.jogStart("x", -1, 1000, "ui", DEFAULT_SAFETY_CONFIG.travel);
+    await new Promise((r) => setTimeout(r, 1500));
     expect(driver.lastStatus?.state).toBe("Run");
+    const atRelease = fake.mpos.x;
+    expect(atRelease).toBeLessThan(-1 - 16.7 * 1.5 * 0.7); // kept moving close to feed the whole time
     driver.jogStop("ui");
-    await until(() => driver.lastStatus?.state === "Idle");
+    await until(() => driver.lastStatus?.state === "Idle", 3000);
+    const coast = atRelease - fake.mpos.x;
+    expect(coast).toBeGreaterThanOrEqual(0);
+    expect(coast).toBeLessThan(16.7 * 0.6); // lead 0.3 s + chunk 0.15 s at 1000 mm/min, plus poll lag
+    expect(fake.received.some((l) => /\$J -c/i.test(l))).toBe(false);
+    expect(fake.received.filter((l) => /^\$J X-/.test(l)).length).toBeGreaterThan(5);
+  });
+
+  it("continuous jog stops at the travel limit without an alarm", async () => {
+    const fake = new FakeZ1({ tcpPort: 0, speedMmPerSec: 100 });
+    const { tcpPort } = await fake.start();
+    cleanups.push(() => fake.stop());
+    const driver = new MachineDriver({ ...DEFAULT_DRIVER_OPTIONS, host: "127.0.0.1", port: tcpPort, transport: tcpTransport, readOnly: false, discoveryPort: undefined });
+    cleanups.push(() => driver.stop());
+    driver.start();
+    await until(() => driver.connection === "connected" && driver.lastStatus !== undefined);
+    fake.mpos = { x: -195, y: -10, z: -10 };
+    await until(() => driver.lastStatus?.mpos.x === -195);
+    await driver.jogStart("x", -1, 6000, "ui", DEFAULT_SAFETY_CONFIG.travel);
+    await new Promise((r) => setTimeout(r, 1200));
+    driver.jogStop("ui");
+    await until(() => driver.lastStatus?.state === "Idle", 3000);
+    expect(fake.mpos.x).toBeGreaterThanOrEqual(-206);
+    expect(fake.mpos.x).toBeLessThan(-205.9);
+    expect(driver.lastStatus?.haltReason).toBeUndefined();
+  });
+
+  it("remembers homed across a server restart, but not across a machine power cycle", async () => {
+    const fake = new FakeZ1({ tcpPort: 0 });
+    const { tcpPort } = await fake.start();
+    cleanups.push(() => fake.stop());
+    let rec: HomedRecord | undefined;
+    const memory = { load: () => rec, save: (r: HomedRecord | undefined) => (rec = r) };
+    const mk = () => {
+      const d = new MachineDriver({ ...DEFAULT_DRIVER_OPTIONS, host: "127.0.0.1", port: tcpPort, transport: tcpTransport, readOnly: false, discoveryPort: undefined, homedMemory: memory });
+      cleanups.push(() => d.stop());
+      d.start();
+      return d;
+    };
+    const d1 = mk();
+    await until(() => d1.connection === "connected" && d1.identity?.serial !== undefined && d1.lastStatus !== undefined);
+    expect(d1.homed).toBeUndefined();
+    await d1.home("ui");
+    await until(() => d1.homed === true);
+    expect(rec?.serial).toBe("Z1012601H012189");
+    await d1.stop();
+
+    // server restart: same machine, still powered
+    const d2 = mk();
+    await until(() => d2.homed === true);
+    expect(d2.homedRestored).toBe(true);
+    await d2.stop();
+
+    // machine power cycle: position back to 0,0,0
+    fake.mpos = { x: 0, y: 0, z: 0 };
+    const d3 = mk();
+    await until(() => d3.identity?.serial !== undefined && d3.lastStatus !== undefined);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(d3.homed).toBeUndefined();
+    expect(rec).toBeUndefined();
   });
 
   it("enforces read-only mode before the wire", async () => {
@@ -141,9 +208,13 @@ describe("WebSocket gateway", () => {
     ws.send(JSON.stringify({ type: "home" }));
     await until(() => driver.lastStatus?.mpos.x === -1 && driver.lastStatus.state === "Idle");
     ws.send(JSON.stringify({ type: "jogStart", axis: "x", direction: -1, feed: 1000 }));
-    await until(() => driver.lastStatus?.state === "Run");
-    // no heartbeats -> server stops jog
-    await until(() => driver.lastStatus?.state === "Idle", 3000);
+    await until(() => (driver.lastStatus?.mpos.x ?? 0) < -2);
+    // no heartbeats -> server stops jog: the position settles
+    await new Promise((r) => setTimeout(r, 1500));
+    const settled = driver.lastStatus?.mpos.x;
+    await new Promise((r) => setTimeout(r, 500));
+    expect(driver.lastStatus?.mpos.x).toBe(settled);
+    expect(driver.lastStatus?.state).toBe("Idle");
     expect(store.recent().some((e) => e.type === "command")).toBe(true);
   });
 });

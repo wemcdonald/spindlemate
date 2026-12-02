@@ -2,20 +2,20 @@ import { useStore } from "../../store.ts";
 import { useUi, type BedView, type LayerId } from "../../ui.ts";
 import { useBedSetup, useResolvedRotary, useToolpath } from "../../bed/useBedScene.ts";
 
-const VIEWS: { id: BedView; label: string }[] = [
-  { id: "top", label: "Top" },
-  { id: "front", label: "Front" },
-  { id: "3d", label: "3D" },
+const VIEWS: { id: BedView; label: string; tip: string }[] = [
+  { id: "top", label: "Top", tip: "Top-down view of the bed (X/Y plan)" },
+  { id: "front", label: "Front", tip: "Front view of the bed (X/Z side profile)" },
+  { id: "3d", label: "3D", tip: "Orbitable 3D view of the bed" },
 ];
 
-const LAYERS: { id: LayerId; label: string; swatch: string }[] = [
-  { id: "plan", label: "Plan", swatch: "var(--path)" },
-  { id: "toolpath", label: "Toolpath", swatch: "var(--feedpath)" },
-  { id: "stock", label: "Stock", swatch: "var(--stock)" },
-  { id: "model", label: "Part", swatch: "var(--model)" },
-  { id: "origins", label: "Origins", swatch: "var(--ok)" },
-  { id: "probe", label: "Probe hits", swatch: "var(--warn)" },
-  { id: "limits", label: "Limits", swatch: "var(--bad)" },
+const LAYERS: { id: LayerId; label: string; swatch: string; tip: string }[] = [
+  { id: "plan", label: "Plan", swatch: "var(--path)", tip: "Show or hide the path of the copilot plan being proposed or run" },
+  { id: "toolpath", label: "Toolpath", swatch: "var(--feedpath)", tip: "Show or hide the loaded G-code toolpath" },
+  { id: "stock", label: "Stock", swatch: "var(--stock)", tip: "Show or hide the stock (raw material) outline" },
+  { id: "model", label: "Part", swatch: "var(--model)", tip: "Show or hide the part's 3D model" },
+  { id: "origins", label: "Origins", swatch: "var(--ok)", tip: "Show or hide work coordinate origins (G54-G59)" },
+  { id: "probe", label: "Probe hits", swatch: "var(--warn)", tip: "Show or hide points where the probe touched" },
+  { id: "limits", label: "Limits", swatch: "var(--bad)", tip: "Show the travel envelope and highlight moves that go outside it" },
 ];
 
 /**
@@ -53,9 +53,9 @@ export function BedControls() {
   const file = useStore((s) => s.library.find((f) => f.id === previewId));
   return (
     <div className="bed-controls">
-      <div className="seg bed-views" role="group" aria-label="Bed view">
+      <div className="seg bed-views" role="group" aria-label="Bed view" title="Camera angle for the bed">
         {VIEWS.map((v) => (
-          <button key={v.id} className={view === v.id ? "on" : ""} aria-pressed={view === v.id} onClick={() => useUi.setState({ bedView: v.id })}>
+          <button key={v.id} className={view === v.id ? "on" : ""} aria-pressed={view === v.id} title={v.tip} onClick={() => useUi.setState({ bedView: v.id })}>
             {v.label}
           </button>
         ))}
@@ -67,6 +67,7 @@ export function BedControls() {
             key={l.id}
             className={`chip ${layers[l.id] ? "on" : ""}`}
             aria-pressed={layers[l.id]}
+            title={l.tip}
             onClick={() => useUi.setState((s) => ({ layers: { ...s.layers, [l.id]: !s.layers[l.id] } }))}
           >
             <i className="sw" style={{ background: l.swatch }} />

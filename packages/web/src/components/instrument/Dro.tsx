@@ -16,7 +16,7 @@ function WcsChips() {
   const planRunning = usePlanRunning();
   const off = block ?? (planRunning ? "A plan is running" : undefined);
   return (
-    <div className="wcs" role="group" aria-label="Work coordinate system">
+    <div className="wcs" role="group" aria-label="Work coordinate system" title="Work coordinate system (WCS): which saved work offset the readout uses">
       {WCS.map((w) => (
         <button
           key={w}
@@ -83,7 +83,7 @@ function Explain({ axis, onClose }: { axis: ReadoutAxis; onClose: () => void }) 
     <div className="explain" role="dialog" aria-label={`Why ${A} reads this`}>
       <div className="explain-h">
         <span className="lbl">Why {A} reads {fmt3(ex?.work)}</span>
-        <button className="link" onClick={onClose} aria-label="Close explanation">✕</button>
+        <button className="link" onClick={onClose} aria-label="Close explanation" title="Close explanation">✕</button>
       </div>
       {ex ? (
         <>
@@ -135,14 +135,14 @@ export function Dro() {
   return (
     <div className={`dro-sec ${live.level !== "live" ? "stale" : ""}`}>
       <div className="sec-h">
-        <span className="lbl nowrap">Work · machine</span>
+        <span className="lbl nowrap" title="Big number: work position (relative to the active WCS). Small number: machine position.">Work · machine</span>
         <WcsChips />
       </div>
       <div className="dro">
         {axes.map((a) => (
           <div key={a} className="dro-row">
-            <span className="ax">{a.toUpperCase()}</span>
-            <button className={`w ${open === a ? "sel" : ""}`} onClick={() => toggle(a)} aria-expanded={open === a} aria-label={`${a.toUpperCase()} work ${fmt3(status?.wpos[a])}. Explain`}>
+            <span className="ax" title={a === "a" ? "A axis (rotary), degrees" : `${a.toUpperCase()} axis, mm`}>{a.toUpperCase()}</span>
+            <button className={`w ${open === a ? "sel" : ""}`} onClick={() => toggle(a)} aria-expanded={open === a} title={`Work ${a.toUpperCase()} position. Click to see how it is derived (machine, WCS, TLO).`} aria-label={`${a.toUpperCase()} work ${fmt3(status?.wpos[a])}. Explain`}>
               {fmt3(status?.wpos[a])}
             </button>
             <span className="m" title="Machine position">{fmt3(status?.mpos[a])}</span>

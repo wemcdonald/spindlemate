@@ -1,3 +1,4 @@
+import type { HomedRecord } from "./driver.js";
 import type Database from "better-sqlite3";
 import {
   DEFAULT_SAFETY_CONFIG,
@@ -30,6 +31,8 @@ export interface SettingsMap {
   auth: AuthSettings;
   mcpTokens: McpToken[];
   camera: CameraSettings;
+  /** Last observed homing (driver-owned; see DriverOptions.homedMemory). */
+  homed: HomedRecord | undefined;
 }
 export type SettingKey = keyof SettingsMap;
 
@@ -46,6 +49,7 @@ const DEFAULTS: { [K in SettingKey]: () => SettingsMap[K] } = {
   auth: () => ({ passwordHash: undefined }),
   mcpTokens: () => [],
   camera: () => ({ source: "z1", resolution: undefined }),
+  homed: () => undefined,
 };
 
 export class ValidationError extends Error {}
@@ -174,6 +178,10 @@ export class Settings {
   }
 
   set<K extends SettingKey>(key: K, value: SettingsMap[K]): void {
+    if (value === undefined) {
+      this.db.prepare("DELETE FROM settings WHERE key = ?").run(key);
+      return;
+    }
     this.db
       .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
       .run(key, JSON.stringify(value));

@@ -27,7 +27,7 @@ const TONE: Record<string, Tone> = {
 };
 
 /** The coloured band at the top-left: what the machine is doing, readable from across the shop. */
-export function stateBand(s: Pick<UiState, "link" | "connection" | "status" | "job" | "plans"> & Partial<Pick<UiState, "homed">>): StateBand {
+export function stateBand(s: Pick<UiState, "link" | "connection" | "status" | "job" | "plans"> & Partial<Pick<UiState, "homed" | "homedRestored">>): StateBand {
   if (s.link !== "open") return { label: "OFFLINE", detail: "server unreachable", tone: "off" };
   if (s.connection === "disconnected" || s.connection === "connecting") return { label: "NO MACHINE", detail: s.connection, tone: "off" };
   if (s.connection === "released") return { label: "RELEASED", detail: "another app has it", tone: "off" };
@@ -47,7 +47,7 @@ export function stateBand(s: Pick<UiState, "link" | "connection" | "status" | "j
   else if (s.job.phase === "paused") detail = "job paused";
   else if (plan?.status === "running") detail = `plan: ${plan.title}`;
   else if (s.connection === "stale") detail = "link stale";
-  else if (base === "Idle") detail = s.homed === true ? "homed · ready" : s.homed === false ? "not homed" : "homed? unknown";
+  else if (base === "Idle") detail = s.homed === true ? (s.homedRestored ? "homed (remembered) · ready" : "homed · ready") : s.homed === false ? "not homed" : "homed? unknown";
   return { label: base.toUpperCase(), detail, tone };
 }
 

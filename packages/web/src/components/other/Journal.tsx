@@ -154,7 +154,7 @@ function Mdi() {
           }
         }}
       />
-      <button className="primary small" disabled={off || text.trim() === ""} onClick={submit}>Send</button>
+      <button className="primary small" disabled={off || text.trim() === ""} title="Send to the machine (Enter)" onClick={submit}>Send</button>
     </div>
   );
 }
@@ -176,7 +176,7 @@ function Row({ e }: { e: Entry }) {
         {c && (
           <span className="ev-acts">
             {c.cause.kind === "unexplained" && (
-              <button className="small" disabled={link !== "open"} onClick={() => send({ type: "explainReadout", axis: axisOf(c.diffs[0]?.target ?? "z") })}>
+              <button className="small" disabled={link !== "open"} title="Show how this offset change affects the position readout" onClick={() => send({ type: "explainReadout", axis: axisOf(c.diffs[0]?.target ?? "z") })}>
                 Explain
               </button>
             )}
@@ -291,14 +291,14 @@ export function Journal({ mode }: { mode: "journal" | "console" }) {
         {mode === "journal" && (
           <div className="jchips" role="group" aria-label="Filter by kind">
             {KINDS.map((k) => (
-              <button key={k} className={`chip ${kinds.has(k) ? "on" : ""}`} aria-pressed={kinds.has(k)} onClick={() => toggle(k)}>
+              <button key={k} className={`chip ${kinds.has(k) ? "on" : ""}`} aria-pressed={kinds.has(k)} title={`Show or hide ${KIND_LABEL[k].toLowerCase()} entries`} onClick={() => toggle(k)}>
                 {KIND_LABEL[k]}
               </button>
             ))}
           </div>
         )}
         {mode === "journal" && (
-          <button className="small" disabled={loading} onClick={() => void load(undefined)}>
+          <button className="small" disabled={loading} title="Reload the journal" onClick={() => void load(undefined)}>
             Refresh
           </button>
         )}
@@ -311,7 +311,7 @@ export function Journal({ mode }: { mode: "journal" | "console" }) {
         {entries.length === 0 && <div className="empty">{loading ? "Loading…" : "Nothing matches."}</div>}
         {mode === "journal" && next !== undefined && (
           <div className="jmore">
-            <button className="small" disabled={loading} onClick={() => void load(next)}>
+            <button className="small" disabled={loading} title="Load earlier entries" onClick={() => void load(next)}>
               Load older
             </button>
           </div>

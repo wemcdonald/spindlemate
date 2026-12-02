@@ -58,7 +58,7 @@ export function ProcessBar() {
           </div>
         </div>
         <div className="rn-overall">
-          <div className="rn-segs" style={{ gridTemplateColumns: `repeat(${Math.max(run.quantity, 1)}, 1fr)` }}>
+          <div className="rn-segs" title="One segment per piece: done, scrapped or current" style={{ gridTemplateColumns: `repeat(${Math.max(run.quantity, 1)}, 1fr)` }}>
             {Array.from({ length: run.quantity }, (_, i) => {
               const p = run.pieces.find((x) => x.pieceNo === i + 1);
               const cls = p?.status === "done" ? "d" : p?.status === "scrapped" ? "x" : i + 1 === pieceNo ? "c" : "";
@@ -96,9 +96,9 @@ export function ProcessBar() {
           <div className="rn-sp" />
           {nextOp && <span className="rn-lbl rn-next">next: {nextOp.label} {nextOp.title}</span>}
           {paused ? (
-            <button onClick={() => send({ type: "runStart", runId: run.id })}>Resume</button>
+            <button title="Resume the paused run" onClick={() => send({ type: "runStart", runId: run.id })}>Resume</button>
           ) : (
-            <button onClick={() => send({ type: "runPause", runId: run.id })}>Pause run</button>
+            <button title="Pause the run" onClick={() => send({ type: "runPause", runId: run.id })}>Pause run</button>
           )}
         </div>
       )}

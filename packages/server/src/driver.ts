@@ -24,8 +24,10 @@ import {
   type MachineIdentity,
   type MachineStatus,
   type Offsets,
+  type SafetyConfig,
   type UploadResult,
 } from "@mc/protocol";
+import { clampJog } from "./jogLimits.js";
 import type { Transport, TransportFactory } from "./transport.js";
 
 export type CommandSource = "ui" | "server" | "copilot" | "mcp";
@@ -46,6 +48,21 @@ export interface DriverOptions {
   /** After the last reply line, wait this long before treating a command as complete. */
   replyQuietMs: number;
   commandTimeoutMs: number;
+  /**
+   * Remembers "homed" across server restarts and reconnects. The firmware keeps homed until power-off,
+   * and a power-up reports MPos 0,0,0 (outside the Z1's travel, which ends at -1), so a remembered
+   * homed state for the same serial is restored unless the machine shows that power-up position.
+   */
+  homedMemory?: { load(): HomedRecord | undefined; save(r: HomedRecord | undefined): void };
+  /** Emulated continuous jog: keep this much motion (seconds at feed) queued ahead of the machine. */
+  contJogLeadS?: number;
+  /** Emulated continuous jog: length of each streamed step (seconds at feed). */
+  contJogChunkS?: number;
+}
+
+export interface HomedRecord {
+  serial: string;
+  at: number;
 }
 
 export const DEFAULT_DRIVER_OPTIONS: Omit<DriverOptions, "transport"> = {
@@ -79,10 +96,25 @@ export interface DriverEvents {
   log: [string];
 }
 
+interface ContJog {
+  axis: JogAxis;
+  dir: 1 | -1;
+  feed: number;
+  travel: SafetyConfig["travel"] | undefined;
+  source: CommandSource;
+  /** Where the streamed steps so far will leave the axis (machine coords). */
+  commanded: number;
+  start: number;
+  atLimit: boolean;
+  timer: NodeJS.Timeout | undefined;
+}
+
 interface PendingCommand {
   line: string;
   source: CommandSource;
   expectReply: boolean;
+  /** Don't emit "sent" (streamed continuous-jog steps; the start/stop are logged instead). */
+  silent: boolean;
   resolve: (lines: string[]) => void;
   reject: (e: Error) => void;
 }
@@ -135,8 +167,13 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
    * without an alarm, false when a homing cycle starts or alarm 2 (homing fail) / 15 (not homed) shows.
    */
   homed: boolean | undefined;
+  /** True when homed was restored from homedMemory (not observed this connection). */
+  homedRestored = false;
   private homeRequested = false;
   private homingSeen = false;
+  /** After (re)connecting: decide once whether a remembered homed state still holds. */
+  private homedRestorePending = false;
+  private contJog: ContJog | undefined;
 
   constructor(opts: DriverOptions) {
     super();
@@ -194,13 +231,13 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
   // ---------- commands ----------
 
   /** Queue a command line; resolves with reply lines. */
-  command(line: string, source: CommandSource, opts: { expectReply?: boolean } = {}): Promise<string[]> {
+  command(line: string, source: CommandSource, opts: { expectReply?: boolean; silent?: boolean } = {}): Promise<string[]> {
     const t = line.trim();
     if (!t) return Promise.resolve([]);
     if (this.opts.readOnly && !isReadOnlyCommand(t)) return Promise.reject(new ReadOnlyError(t));
     if (this.state !== "connected" && this.state !== "stale") return Promise.reject(new Error(`Machine not connected (${this.state})`));
     return new Promise((resolve, reject) => {
-      this.queue.push({ line: t, source, expectReply: opts.expectReply ?? true, resolve, reject });
+      this.queue.push({ line: t, source, expectReply: opts.expectReply ?? true, silent: opts.silent ?? false, resolve, reject });
       this.pump();
     });
   }
@@ -305,17 +342,43 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
     return parseOffsets(await this.command("$#", source));
   }
 
+  private setHomed(v: boolean | undefined, restored = false): void {
+    this.homed = v;
+    this.homedRestored = v === true && restored;
+    this.homedRestorePending = false;
+    const serial = this.identity?.serial;
+    if (v === true && serial && !restored) this.opts.homedMemory?.save({ serial, at: Date.now() });
+    if (v === false) this.opts.homedMemory?.save(undefined);
+  }
+
+  private restoreHomed(s: MachineStatus): void {
+    if (!this.homedRestorePending || this.homed !== undefined) return;
+    const serial = this.identity?.serial;
+    if (!serial) return; // identity arrives a moment after the first status
+    this.homedRestorePending = false;
+    const rec = this.opts.homedMemory?.load();
+    if (!rec || rec.serial !== serial) return;
+    const p = s.mpos;
+    const powerUpPosition = Math.abs(p.x) < 1e-6 && Math.abs(p.y) < 1e-6 && Math.abs(p.z) < 1e-6;
+    if (powerUpPosition || s.state === "Alarm") {
+      this.opts.homedMemory?.save(undefined);
+      return;
+    }
+    this.setHomed(true, true);
+  }
+
   private trackHoming(s: MachineStatus): void {
     if (s.state === "Home") this.homingSeen = true;
     // `play` only runs when homed (firmware raises alarm 15 otherwise), so a job in progress proves it.
-    if (this.homed === undefined && s.progress !== undefined && (s.state === "Run" || s.state === "Pause" || s.state === "Tool" || s.state === "Hold")) this.homed = true;
+    if (this.homed === undefined && s.progress !== undefined && (s.state === "Run" || s.state === "Pause" || s.state === "Tool" || s.state === "Hold")) this.setHomed(true);
     if (s.state === "Alarm" && (s.haltReason === 2 || s.haltReason === 15)) {
-      this.homed = false;
+      this.setHomed(false);
       this.homeRequested = false;
     } else if (this.homeRequested && this.homingSeen && s.state !== "Home") {
       this.homeRequested = false;
-      this.homed = s.state !== "Alarm";
+      this.setHomed(s.state !== "Alarm");
     }
+    this.restoreHomed(s);
   }
 
   /** Relative step jog. Stock Z1 `$J` sends no `ok`, so don't wait for one. */
@@ -324,20 +387,67 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
     await this.command(`$J ${axis.toUpperCase()}${round(distance)} F${round(feed)}`, source, { expectReply: false });
   }
 
-  /** Continuous jog (`$J -c`); keep alive via poll loop; stop with jogStop(). UNVERIFIED on stock Z1. */
-  async jogStart(axis: JogAxis, direction: 1 | -1, feed: number, source: CommandSource): Promise<void> {
-    await this.command(`$J -c ${axis.toUpperCase()}${direction} F${round(feed)}`, source, { expectReply: false });
+  /**
+   * Continuous jog while a button is held. Stock Z1 firmware (1.0.12) has no `$J -c` (that is Carvera
+   * community firmware 2.1+), so this streams short `$J` steps, keeping about `contJogLeadS` of motion
+   * queued ahead of the reported position, each clamped to the travel envelope. Releasing stops the
+   * stream; the machine finishes what is already queued (at most about lead + chunk at the jog feed).
+   */
+  async jogStart(axis: JogAxis, direction: 1 | -1, feed: number, source: CommandSource, travel?: SafetyConfig["travel"]): Promise<void> {
+    if (!Number.isFinite(feed) || feed <= 0) throw new Error("bad jog");
+    if (this.opts.readOnly) throw new ReadOnlyError("jog");
+    const at = this.lastStatus?.mpos[axis];
+    if (at === undefined || !this.transport) throw new Error("Machine not connected (no position for that axis)");
+    this.stopContJog();
     this.jogging = true;
+    const j: ContJog = { axis, dir: direction, feed, travel, source, commanded: at, start: at, atLimit: false, timer: undefined };
+    this.contJog = j;
+    this.emit("sent", `<jog ${axis.toUpperCase()}${direction > 0 ? "+" : "-"} continuous F${round(feed)}>`, source);
+    this.contJogTick();
+    j.timer = setInterval(() => this.contJogTick(), 100);
   }
 
   jogStop(source: CommandSource): void {
     if (!this.jogging) return;
     this.jogging = false;
+    const j = this.stopContJog();
+    if (j) this.emit("sent", `<jog stop: commanded ${round(Math.abs(j.commanded - j.start))}${j.axis === "a" ? "°" : " mm"}${j.atLimit ? ", stopped at travel limit" : ""}>`, source);
     try {
       this.realtime("jogStop", source);
     } catch {
       /* not connected; nothing to stop */
     }
+  }
+
+  private stopContJog(): ContJog | undefined {
+    const j = this.contJog;
+    if (j) clearInterval(j.timer);
+    this.contJog = undefined;
+    return j;
+  }
+
+  private contJogTick(): void {
+    const j = this.contJog;
+    const st = this.lastStatus;
+    if (!j || !st || !this.transport) return;
+    // extra status poll while jogging so the lead tracks the real position closely
+    this.transport.write(realtimeFrame(REALTIME.status));
+    if (this.queue.length > 0) return; // don't pile steps behind other commands
+    const v = j.feed / 60; // mm/s (deg/s for A)
+    const at = st.mpos[j.axis];
+    if (at === undefined) return;
+    const ahead = (j.commanded - at) * j.dir;
+    if (ahead > v * (this.opts.contJogLeadS ?? 0.3)) return;
+    const chunk = Math.max(0.05, v * (this.opts.contJogChunkS ?? 0.15));
+    const from = { x: st.mpos.x, y: st.mpos.y, z: st.mpos.z, [j.axis]: j.commanded };
+    const d = clampJog(j.axis, j.dir * chunk, from, j.travel);
+    if (d === 0) {
+      if (!j.atLimit) this.emit("log", `continuous jog ${j.axis.toUpperCase()} reached the travel limit`);
+      j.atLimit = true;
+      return;
+    }
+    j.commanded += d;
+    this.command(`$J ${j.axis.toUpperCase()}${round(d)} F${round(j.feed)}`, j.source, { expectReply: false, silent: true }).catch(() => this.stopContJog());
   }
 
   // ---------- internals ----------
@@ -348,9 +458,9 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
     if (!cmd) return;
     const timeout = setTimeout(() => this.finishActive(), this.opts.commandTimeoutMs);
     this.active = { cmd, lines: [], quietTimer: undefined, timeout };
-    this.emit("sent", cmd.line, cmd.source);
+    if (!cmd.silent) this.emit("sent", cmd.line, cmd.source);
     if (/^(\$H|G28(\.2)?)$/i.test(cmd.line)) {
-      this.homed = false; // firmware clears the homed flags when a homing cycle starts
+      this.setHomed(false); // firmware clears the homed flags when a homing cycle starts
       this.homeRequested = true;
       this.homingSeen = false;
     }
@@ -452,6 +562,8 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
       this.lastFrameAt = Date.now();
       this.lastStatusAt = 0;
       this.homed = undefined;
+      this.homedRestored = false;
+      this.homedRestorePending = true;
       this.homeRequested = false;
       t.onData((chunk) => this.onData(chunk));
       t.onClose((reason) => {
@@ -503,6 +615,7 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
   private teardown(reason: string): void {
     this.stopPolling();
     this.jogging = false;
+    this.stopContJog();
     const t = this.transport;
     this.transport = undefined;
     this.failAll(reason);

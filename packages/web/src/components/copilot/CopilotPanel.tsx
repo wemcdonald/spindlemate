@@ -72,6 +72,7 @@ export function CopilotHeader() {
     <div className="cp-head">
       <select
         aria-label="Conversation"
+        title="Switch to another copilot conversation"
         value={conversationId ?? ""}
         disabled={off}
         onChange={(e) => {
@@ -85,7 +86,7 @@ export function CopilotHeader() {
           </option>
         ))}
       </select>
-      <button className="small" disabled={off} onClick={() => send({ type: "copilotNew" })}>
+      <button className="small" disabled={off} title="Start a new copilot conversation" onClick={() => send({ type: "copilotNew" })}>
         New
       </button>
     </div>
@@ -184,6 +185,7 @@ export function CopilotBody() {
           {turnRunning ? (
             <button
               className="danger"
+              title="Stop the copilot's current reply"
               onClick={() => {
                 if (conversationId !== undefined) send({ type: "copilotCancel", conversationId });
               }}
@@ -191,7 +193,7 @@ export function CopilotBody() {
               Cancel
             </button>
           ) : (
-            <button className="primary" disabled={off || text.trim() === ""} onClick={submit}>
+            <button className="primary" disabled={off || text.trim() === ""} title="Send (Enter)" onClick={submit}>
               Send
             </button>
           )}

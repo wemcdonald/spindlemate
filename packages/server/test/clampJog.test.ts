@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SAFETY_CONFIG } from "@mc/protocol";
-import { clampJog } from "../src/app.js";
+import { clampJog } from "../src/jogLimits.js";
 
 const travel = DEFAULT_SAFETY_CONFIG.travel; // X/Y [-206,-1], Z [-102,-1]
 

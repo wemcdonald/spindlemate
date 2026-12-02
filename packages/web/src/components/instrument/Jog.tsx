@@ -89,7 +89,7 @@ export function Jog({ compact }: { compact?: boolean }) {
     <button
       className={cls}
       disabled={disabled}
-      title={block}
+      title={block ?? (mode === "cont" ? `Hold to move ${label} continuously; release to stop` : `Move ${label} by ${mode} ${axis === "a" ? "°" : "mm"}`)}
       aria-label={`Jog ${label}`}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -140,18 +140,20 @@ export function Jog({ compact }: { compact?: boolean }) {
         </div>
       </div>
       <div className="seg" role="group" aria-label="Step size (mm)">
+        <span className="seg-l" title="Distance per press">Step mm</span>
         {STEPS.map((s) => (
-          <button key={s} className={mode === s ? "on" : ""} aria-pressed={mode === s} onClick={() => setMode(s)}>
+          <button key={s} className={mode === s ? "on" : ""} aria-pressed={mode === s} onClick={() => setMode(s)} title={`Each press moves ${s} mm`}>
             {s}
           </button>
         ))}
-        <button className={mode === "cont" ? "on" : ""} aria-pressed={mode === "cont"} onClick={() => setMode("cont")} title="Continuous: moves while the button is held">
+        <button className={mode === "cont" ? "on" : ""} aria-pressed={mode === "cont"} onClick={() => setMode("cont")} title="Continuous: moves while the button is held. The Z1 has no native continuous jog, so this streams short steps; it can coast a few mm after release at high feed.">
           Cont
         </button>
       </div>
       <div className="seg feed-seg" role="group" aria-label="Jog feed (mm/min)">
+        <span className="seg-l" title="Jog speed">Feed mm/min</span>
         {FEEDS.map((f) => (
-          <button key={f} className={feed === f ? "on" : ""} aria-pressed={feed === f} onClick={() => setFeed(f)}>
+          <button key={f} className={feed === f ? "on" : ""} aria-pressed={feed === f} onClick={() => setFeed(f)} title={`Jog at ${f} mm/min (${(f / 60).toFixed(f < 600 ? 1 : 0)} mm/s)`}>
             {f}
           </button>
         ))}

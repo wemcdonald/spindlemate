@@ -117,11 +117,11 @@ function CreateRun({ onDone }: { onDone: () => void }) {
           </label>
           <label>
             <span className="rn-lbl">Quantity</span>
-            <input className="rn-in mono" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+            <input className="rn-in mono" inputMode="numeric" title="Number of pieces to make" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
           </label>
           <label>
             <span className="rn-lbl">Order</span>
-            <select className="rn-in" value={order} onChange={(e) => setOrder(e.target.value as RunOrder)}>
+            <select className="rn-in" title="Run every op on one piece before the next, or one op across all pieces first" value={order} onChange={(e) => setOrder(e.target.value as RunOrder)}>
               <option value="piece_major">Piece by piece (all ops per piece)</option>
               <option value="op_major">Op by op (all pieces per op)</option>
             </select>
@@ -178,14 +178,14 @@ export function RunPanel() {
         )}
         <div className="rn-sp" />
         {run && run.status === "draft" && (
-          <button className="rn-primary" onClick={() => send({ type: "runStart", runId: run.id })}>
+          <button className="rn-primary" title="Start this run" onClick={() => send({ type: "runStart", runId: run.id })}>
             Start run
           </button>
         )}
-        {run?.status === "active" && <button onClick={() => send({ type: "runPause", runId: run.id })}>Pause</button>}
-        {run?.status === "paused" && <button onClick={() => send({ type: "runStart", runId: run.id })}>Resume</button>}
+        {run?.status === "active" && <button title="Pause the run" onClick={() => send({ type: "runPause", runId: run.id })}>Pause</button>}
+        {run?.status === "paused" && <button title="Resume the paused run" onClick={() => send({ type: "runStart", runId: run.id })}>Resume</button>}
         {run && live && !confirmAbort && (
-          <button className="rn-danger" onClick={() => setConfirmAbort(true)}>
+          <button className="rn-danger" title="Abort the whole run (asks to confirm)" onClick={() => setConfirmAbort(true)}>
             Abort
           </button>
         )}
@@ -204,7 +204,7 @@ export function RunPanel() {
             </button>
           </>
         )}
-        <button onClick={() => setCreating(!creating)}>{creating ? "Close" : "New run"}</button>
+        <button title="Create a run: a batch of pieces through a process" onClick={() => setCreating(!creating)}>{creating ? "Close" : "New run"}</button>
       </div>
 
       {creating && <CreateRun onDone={() => setCreating(false)} />}
@@ -228,7 +228,7 @@ export function RunPanel() {
               <div className="rn-empty">Select a piece on the board to see its traveler.</div>
             )}
             {selected && (
-              <button className="rn-linkbtn" onClick={() => select(undefined)}>
+              <button className="rn-linkbtn" title="Stop viewing a chosen piece and follow the one being made" onClick={() => select(undefined)}>
                 Follow current piece
               </button>
             )}

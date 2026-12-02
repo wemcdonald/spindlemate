@@ -34,6 +34,8 @@ const bind = env["BIND"] ?? "127.0.0.1";
 const port = Number(env["PORT"] ?? 8080);
 const discoveryPort = env["DISCOVERY_PORT"] === "off" ? undefined : Number(env["DISCOVERY_PORT"] ?? 3333);
 
+const store = new Store(env["DB_PATH"] ?? fileURLToPath(new URL("../../../data/events.db", import.meta.url)));
+const settings = new Settings(store.db);
 const driver = new MachineDriver({
   ...DEFAULT_DRIVER_OPTIONS,
   host,
@@ -41,11 +43,10 @@ const driver = new MachineDriver({
   transport: transportFor(transport),
   readOnly,
   discoveryPort,
+  homedMemory: { load: () => settings.get("homed"), save: (r) => settings.set("homed", r) },
 });
-const store = new Store(env["DB_PATH"] ?? fileURLToPath(new URL("../../../data/events.db", import.meta.url)));
 const library = new Library(store.db, env["FILES_DIR"] ?? fileURLToPath(new URL("../../../data/files", import.meta.url)), analyzeGcode);
 const jobs = new JobService(driver, library);
-const settings = new Settings(store.db);
 const auth = new Auth(store.db, settings);
 const camera = new CameraBroker(
   new Z1CameraSource({ host: () => driver.host, socketFactory: socketFactoryFor(transport) }),

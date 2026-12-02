@@ -28,6 +28,7 @@ function BedSheet() {
         className="sheet-grab"
         aria-expanded={open}
         aria-label={open ? "Hide jog pad" : "Show jog pad"}
+        title={open ? "Hide jog pad (swipe down)" : "Show jog pad (swipe up)"}
         onPointerDown={(e) => (start.current = e.clientY)}
         onPointerUp={(e) => {
           const s0 = start.current;
@@ -117,7 +118,7 @@ export function PhoneMain() {
       <StopButton className="mstop" />
       <nav className="mnav" aria-label="Sections">
         {NAV.map(([id, label, Ico]) => (
-          <button key={id} className={m === id ? "on" : ""} aria-current={m === id ? "page" : undefined} onClick={() => useUi.setState({ mobile: id })}>
+          <button key={id} className={m === id ? "on" : ""} title={`Go to ${label}`} aria-current={m === id ? "page" : undefined} onClick={() => useUi.setState({ mobile: id })}>
             <Ico />
             {label}
             {id === "copilot" && unread && <span className="unread" aria-label="unread" />}

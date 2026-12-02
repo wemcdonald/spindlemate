@@ -80,13 +80,13 @@ function GitSection({ part }: { part: PartDetail }) {
         <span className={`rn-pill${part.behind > 0 ? " warn" : ""}`}>↓ {part.behind} behind</span>
       </div>
       <div className="rn-actions rn-left">
-        <button disabled={!isGit} onClick={() => send({ type: "partFetch", partId: part.id })}>
+        <button disabled={!isGit} title="Fetch from the git remote" onClick={() => send({ type: "partFetch", partId: part.id })}>
           Fetch
         </button>
-        <button disabled={!isGit || (part.behind === 0 && !(mine && mine.commits.length > 0))} onClick={() => send({ type: "partPull", partId: part.id })}>
+        <button disabled={!isGit || (part.behind === 0 && !(mine && mine.commits.length > 0))} title="Pull remote changes into this part" onClick={() => send({ type: "partPull", partId: part.id })}>
           Pull
         </button>
-        <button disabled={!isGit || part.ahead === 0} onClick={() => send({ type: "partPush", partId: part.id })}>
+        <button disabled={!isGit || part.ahead === 0} title="Push local commits to the git remote" onClick={() => send({ type: "partPush", partId: part.id })}>
           Push
         </button>
       </div>
@@ -135,8 +135,8 @@ function FactsSection({ part }: { part: PartDetail }) {
       </ul>
       <div className="rn-addfact">
         <input className="rn-in" placeholder="Add a fact (e.g. T2 finishes 0.13 under)" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-        <input className="rn-in mono rn-in-tags" placeholder="tags: tool:T2" value={tags} onChange={(e) => setTags(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-        <button disabled={text.trim() === ""} onClick={add}>
+        <input className="rn-in mono rn-in-tags" title="Optional tags for this fact, e.g. tool:T2" placeholder="tags: tool:T2" value={tags} onChange={(e) => setTags(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <button disabled={text.trim() === ""} title="Save this fact to the part's notes" onClick={add}>
           Add
         </button>
       </div>

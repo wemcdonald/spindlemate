@@ -163,10 +163,10 @@ function SafetySection({ safety }: { safety: SafetyConfig }) {
           onChange={(e) => setNewDeny(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && addDeny()}
         />
-        <button onClick={addDeny} disabled={newDeny.trim() === ""}>Add</button>
+        <button onClick={addDeny} disabled={newDeny.trim() === ""} title="Always block commands starting with this text">Add</button>
       </div>
       <div className="btnrow">
-        <button className="active" disabled={!valid || busy} onClick={() => void submit()}>Save safety</button>
+        <button className="active" disabled={!valid || busy} title="Save the limits, confirmations and blocked commands" onClick={() => void submit()}>Save safety</button>
       </div>
     </fieldset>
   );
@@ -247,7 +247,7 @@ function AiSection({ ai }: { ai: PublicSettings["ai"] }) {
       </div>
       <div className="btnrow">
         <button className="active" disabled={busy || model.trim() === ""} onClick={() => void submit(false)}>Save AI</button>
-        {ai.hasApiKey && <button className="danger" disabled={busy} onClick={() => void submit(true)}>Clear API key</button>}
+        {ai.hasApiKey && <button className="danger" disabled={busy} title="Delete the stored API key" onClick={() => void submit(true)}>Clear API key</button>}
       </div>
     </fieldset>
   );
@@ -302,7 +302,7 @@ function AccountSection({ hasPassword }: { hasPassword: boolean }) {
       <div className="btnrow tight">
         <input type="password" autoComplete="new-password" placeholder="New password (8+ characters)" value={pw} onChange={(e) => setPw(e.target.value)} />
         <button className="active" disabled={busy || pw === ""} onClick={() => void submit()}>{hasPassword ? "Change" : "Set"}</button>
-        {hasPassword && <button onClick={() => void logout()}>Sign out</button>}
+        {hasPassword && <button title="Sign out of this browser" onClick={() => void logout()}>Sign out</button>}
       </div>
       <div className="dim small">Changing the password signs out every other session.</div>
     </fieldset>
@@ -479,8 +479,8 @@ function RotarySection() {
         ))}
       </div>
       <div className="btnrow" style={{ marginTop: 8 }}>
-        <button disabled={!ok} onClick={apply}>Apply</button>
-        <button onClick={reset}>Defaults</button>
+        <button disabled={!ok} title="Use these drawing sizes for the 4th-axis module on the bed" onClick={apply}>Apply</button>
+        <button title="Restore the default drawing sizes" onClick={reset}>Defaults</button>
       </div>
     </fieldset>
   );
@@ -508,8 +508,8 @@ function MachineSection() {
       </div>
       <div className="btnrow" style={{ marginTop: 8 }}>
         <button disabled={off} onClick={() => send({ type: "release" })} title="Disconnect so another app (Makera CAM) can use the machine">Release</button>
-        <button disabled={off} onClick={() => send({ type: "reconnect" })}>Reconnect</button>
-        <button disabled={off} onClick={() => send({ type: "diagnose" })}>Read diagnose</button>
+        <button disabled={off} title="Reconnect to the machine after a Release or a lost link" onClick={() => send({ type: "reconnect" })}>Reconnect</button>
+        <button disabled={off} title="Ask the machine for its diagnose report" onClick={() => send({ type: "diagnose" })}>Read diagnose</button>
         <NotifyButton />
       </div>
       {diagnose && (

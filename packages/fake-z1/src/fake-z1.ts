@@ -153,6 +153,10 @@ export class FakeZ1 {
   state: SimState = "Idle";
   homed = false;
   mpos: Vec = { x: -10, y: -10, z: -10 };
+  /** Queued $J step targets (machine coords) behind the current move. */
+  private jogQueue: Vec[] = [];
+  /** Lines received, for tests. */
+  readonly received: string[] = [];
   /** A axis, degrees (machine). Moves instantly. */
   a = 0;
   /** FuncSetting bit 0 (A homing enabled). */
@@ -291,6 +295,7 @@ export class FakeZ1 {
   }
   raiseAlarm(code: number): void {
     this.motion = undefined;
+    this.jogQueue = [];
     this.pendingOk = [];
     this.haltReason = code;
     this.state = "Alarm";
@@ -360,6 +365,7 @@ export class FakeZ1 {
         break;
       case 0x18: // soft reset
         this.motion = undefined;
+        this.jogQueue = [];
         this.job = undefined;
         this.pendingOk = [];
         if (this.state !== "Alarm") this.state = "Idle";
@@ -420,6 +426,8 @@ export class FakeZ1 {
   }
 
   private onCommand(line: string): void {
+    this.received.push(line);
+    if (this.received.length > 5000) this.received.splice(0, 1000);
     if (!line) return;
     const parts = line.split(/\s+/);
     const cmd = parts[0]!;
@@ -772,6 +780,24 @@ export class FakeZ1 {
       return;
     }
     const relative = !up.includes("G90");
+    // Stock firmware queues jogs in the planner: a $J sent while one is moving runs after it,
+    // relative to where the queued motion ends.
+    const m = this.motion;
+    if (m?.kind === "move" && this.state !== "Alarm") {
+      const from = this.jogQueue.at(-1) ?? m.target;
+      const save = this.mpos;
+      this.mpos = { ...from };
+      const t = this.target(w, relative, up.includes("G53"));
+      this.mpos = save;
+      if (this.outOfLimits(t)) {
+        this.raiseAlarm(10);
+        this.text("ALARM:10\n");
+        return;
+      }
+      if (w["F"] !== undefined && w["F"] > 0) this.feed = w["F"];
+      this.jogQueue.push(t);
+      return;
+    }
     this.beginMove(this.target(w, relative, up.includes("G53")), w);
   }
 
@@ -912,6 +938,12 @@ export class FakeZ1 {
 
   // ---- motion simulation ----
   private endMotion(): void {
+    const next = this.jogQueue.shift();
+    if (next && this.motion?.kind === "move" && this.state === "Run") {
+      this.motion = { kind: "move", target: next };
+      return;
+    }
+    this.jogQueue = [];
     this.motion = undefined;
     if (this.state === "Run" || this.state === "Home" || this.state === "Hold") this.state = "Idle";
     const ok = this.pendingOk;

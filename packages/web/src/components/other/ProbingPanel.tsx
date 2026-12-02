@@ -34,7 +34,7 @@ function Form(props: { title: string; blurb: string; valid: boolean; onSubmit: (
       <div className="dim small">{props.blurb} Creates a plan you approve; every descent asks again.</div>
       <div className="grid2">{props.children}</div>
       <div className="btnrow">
-        <button className="active" disabled={!props.valid || link !== "open" || readOnly} title={readOnly ? RO_TIP : undefined} onClick={props.onSubmit}>
+        <button className="active" disabled={!props.valid || link !== "open" || readOnly} title={readOnly ? RO_TIP : "Create a plan from these values for you to review and approve"} onClick={props.onSubmit}>
           Create plan
         </button>
       </div>
@@ -62,7 +62,7 @@ function useZFields() {
   const fields = (
     <>
       <label className="check">
-        <input type="checkbox" checked={useCurrent} onChange={(e) => setUseCurrent(e.target.checked)} />
+        <input type="checkbox" title="Probe at the spindle's current X/Y instead of entering a position" checked={useCurrent} onChange={(e) => setUseCurrent(e.target.checked)} />
         Use current XY position
       </label>
       {!useCurrent && (
@@ -72,7 +72,7 @@ function useZFields() {
         </>
       )}
       <F label="Rapid down (mm)" value={rapidDown} onChange={setRapidDown} hint="Optional fast descent before probing" />
-      <F label="Max probe depth (mm)" value={maxDepth} onChange={setMaxDepth} required />
+      <F label="Max probe depth (mm)" value={maxDepth} onChange={setMaxDepth} required hint="Gives up if no contact within this distance" />
       <F label="Feed (mm/min)" value={feed} onChange={setFeed} />
     </>
   );
@@ -98,7 +98,7 @@ function ProbeZForm() {
       {z.fields}
       <label className="field">
         <span className="dim small">Zero WCS Z at contact</span>
-        <select value={zeroWcs} onChange={(e) => setZeroWcs(e.target.value)}>
+        <select title="After contact, set this work offset's Z to zero (G10 L20); blank leaves offsets unchanged" value={zeroWcs} onChange={(e) => setZeroWcs(e.target.value)}>
           <option value="">Don't change offsets</option>
           {["G54", "G55", "G56", "G57", "G58", "G59"].map((w) => (
             <option key={w} value={w}>
@@ -220,7 +220,7 @@ function ProbeStatus() {
     <fieldset className="settings-section">
       <legend>Probe</legend>
       <div className="btnrow">
-        <span className="chip">Active tool {tool === undefined ? "?" : `T${tool}`}</span>
+        <span className="chip" title="Tool currently loaded; the probe must be the active tool">Active tool {tool === undefined ? "?" : `T${tool}`}</span>
         {probe ? (
           <>
             <span className={`v ${probe.registered ? "ok" : "bad"}`}>{probe.registered ? `${probe.which ?? ""} probe registered` : "probe not registered"}</span>

@@ -33,7 +33,7 @@ function Meters() {
   return (
     <div className="meters">
       <div className="meter">
-        <div className="lbl">Feed</div>
+        <div className="lbl" title="Feed rate: current / target (mm/min), with override % if not 100">Feed</div>
         <div className="v">
           {st?.feed ? st.feed.current.toFixed(0) : "---"}
           <small>/{st?.feed ? st.feed.target.toFixed(0) : "-"}</small>
@@ -41,7 +41,7 @@ function Meters() {
         </div>
       </div>
       <div className="meter">
-        <div className="lbl">Spindle</div>
+        <div className="lbl" title="Spindle speed: current / target (RPM; k = thousands), with override %">Spindle</div>
         <div className="v">
           {st?.spindle ? kfmt(st.spindle.current) : "---"}
           <small>/{st?.spindle ? kfmt(st.spindle.target) : "-"}</small>
@@ -49,8 +49,8 @@ function Meters() {
         </div>
       </div>
       <div className="meter">
-        <div className="lbl">Tool</div>
-        <div className="v" title={toolState ? `REFMZ ${toolState.refMz ?? "?"} · TOOLMZ ${toolState.toolMz ?? "?"}` : undefined}>
+        <div className="lbl" title="Active tool number (T) and its tool length offset (TLO, mm)">Tool</div>
+        <div className="v" title={toolState ? `REFMZ ${toolState.refMz ?? "?"} · TOOLMZ ${toolState.toolMz ?? "?"}` : "Active tool number and tool length offset (TLO, mm)"}>
           {tool === undefined ? "---" : tool === 9999 ? "T9999" : `T${tool}`}
           <small> {tlo !== undefined ? tlo.toFixed(3) : ""}</small>
         </div>
@@ -82,14 +82,14 @@ function Override({ label, kind, current, off }: { label: string; kind: "feed" |
         step={5}
         value={value}
         disabled={off !== undefined}
-        title={off}
+        title={off ?? `${label} override: scale ${kind === "feed" ? "feed rate" : "spindle speed"} from 10% to 200%`}
         aria-label={`${label} override`}
         onChange={(e) => setDraft(Number(e.target.value))}
         onPointerUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
         onKeyUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
       />
       <b className="mono">{value}%</b>
-      <button className="small" disabled={off !== undefined} onClick={() => { setDraft(100); commit(100); }}>100</button>
+      <button className="small" disabled={off !== undefined} title={off ?? `Reset ${label.toLowerCase()} override to 100%`} onClick={() => { setDraft(100); commit(100); }}>100</button>
     </label>
   );
 }
@@ -112,7 +112,7 @@ function JobCard() {
       <div className={`job tone-${tone}`}>
         <div className="job-h">
           <h4 title={job.path}>{name}</h4>
-          <span className={`v ${tone === "warn" ? "ask" : tone}`}>{job.phase}</span>
+          <span className={`v ${tone === "warn" ? "ask" : tone}`} title="Job phase">{job.phase}</span>
         </div>
         {up !== undefined && job.phase === "uploading" && (
           <>
@@ -123,7 +123,7 @@ function JobCard() {
         {live && p && (
           <>
             <div className="bar"><div style={{ width: `${pct}%` }} /></div>
-            <p className="mono">
+            <p className="mono" title="Progress · current G-code line (L) · elapsed · estimated time left">
               {pct.toFixed(0)}% · L{p.lines.toLocaleString()} · {hms(p.elapsedSec)}
               {remaining !== undefined && ` · ~${hms(remaining)} left`}
             </p>
@@ -133,17 +133,17 @@ function JobCard() {
         {live && (
           <>
             <div className="acts">
-              <button disabled={off !== undefined || job.phase !== "running"} title={off} onClick={() => send({ type: "jobPause" })}>Pause</button>
-              <button disabled={off !== undefined || job.phase === "running"} title={off} onClick={() => send({ type: "jobResume" })}>
+              <button disabled={off !== undefined || job.phase !== "running"} title={off ?? "Pause the running job"} onClick={() => send({ type: "jobPause" })}>Pause</button>
+              <button disabled={off !== undefined || job.phase === "running"} title={off ?? (job.phase === "toolchange" ? "Tool change done: continue the job" : "Resume the paused job")} onClick={() => send({ type: "jobResume" })}>
                 {job.phase === "toolchange" ? "Continue" : "Resume"}
               </button>
               {asking ? (
                 <span className="confirm">
-                  <button className="danger solid" onClick={() => { setAsking(false); send({ type: "jobAbort" }); }}>Abort</button>
-                  <button onClick={() => setAsking(false)}>No</button>
+                  <button className="danger solid" title="Abort the job now" onClick={() => { setAsking(false); send({ type: "jobAbort" }); }}>Abort</button>
+                  <button title="Keep the job going" onClick={() => setAsking(false)}>No</button>
                 </span>
               ) : (
-                <button disabled={off !== undefined} title={off} onClick={() => setAsking(true)}>Abort…</button>
+                <button disabled={off !== undefined} title={off ?? "Abort the job (asks to confirm)"} onClick={() => setAsking(true)}>Abort…</button>
               )}
             </div>
             <div className="ovrs">
@@ -175,7 +175,7 @@ function QuickActions() {
           <Icon.probe />
           Probe Z
         </button>
-        <button disabled={cmd !== undefined} title={cmd ?? "Feed hold (Esc)"} onClick={feedHold}>
+        <button disabled={cmd !== undefined} title={cmd ?? "Feed hold (Esc): pause motion"} onClick={feedHold}>
           <Icon.hold />
           Hold
         </button>
@@ -183,7 +183,7 @@ function QuickActions() {
           className={light ? "lit" : ""}
           aria-pressed={light}
           disabled={cmd !== undefined}
-          title={cmd ?? `Light ${light ? "off" : "on"}`}
+          title={cmd ?? `Turn the machine light ${light ? "off (M822)" : "on (M821)"}`}
           onClick={() => {
             send({ type: "command", line: light ? "M822" : "M821" });
             setLightLocal(!light);
@@ -192,7 +192,7 @@ function QuickActions() {
           <Icon.light />
           Light
         </button>
-        <button disabled={cmd !== undefined} title={cmd ?? "Unlock ($X)"} onClick={() => send({ type: "unlock" })}>
+        <button disabled={cmd !== undefined} title={cmd ?? "Clear an alarm lock ($X); does not home"} onClick={() => send({ type: "unlock" })}>
           <Icon.unlock />
           Unlock
         </button>

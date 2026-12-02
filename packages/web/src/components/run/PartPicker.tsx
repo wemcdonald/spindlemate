@@ -50,7 +50,7 @@ export function PartPicker() {
 
   return (
     <div className="rn-picker" ref={root}>
-      <button className={`rn-picker-btn${openPartId ? "" : " none"}`} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}>
+      <button className={`rn-picker-btn${openPartId ? "" : " none"}`} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="Open, create or import a part">
         <span className="rn-picker-ico" aria-hidden>
           ◩
         </span>

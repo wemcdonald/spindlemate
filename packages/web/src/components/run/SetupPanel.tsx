@@ -26,10 +26,10 @@ function NumIn({ value, onChange, placeholder }: { value: number | undefined; on
   );
 }
 
-function VecIn({ label, v, onChange }: { label: string; v: Vec3; onChange: (v: Vec3) => void }) {
+function VecIn({ label, tip, v, onChange }: { label: string; tip: string; v: Vec3; onChange: (v: Vec3) => void }) {
   return (
     <div className="rn-vec">
-      <span className="rn-lbl">{label}</span>
+      <span className="rn-lbl" title={tip}>{label}</span>
       {(["x", "y", "z"] as const).map((k) => (
         <NumIn key={k} placeholder={k.toUpperCase()} value={v[k]} onChange={(n) => onChange({ ...v, [k]: n ?? 0 })} />
       ))}
@@ -62,14 +62,14 @@ function StockEditor({ stock, onChange }: { stock: StockModel | undefined; onCha
       </label>
       {stock?.kind === "box" && (
         <>
-          <VecIn label="min" v={stock.min} onChange={(min) => onChange({ ...stock, min })} />
-          <VecIn label="max" v={stock.max} onChange={(max) => onChange({ ...stock, max })} />
+          <VecIn label="min" tip="Stock box corner with the smallest X, Y, Z (machine mm)" v={stock.min} onChange={(min) => onChange({ ...stock, min })} />
+          <VecIn label="max" tip="Stock box corner with the largest X, Y, Z (machine mm)" v={stock.max} onChange={(max) => onChange({ ...stock, max })} />
         </>
       )}
       {stock?.kind === "cylinder" && (
         <>
           <label>
-            <span className="rn-lbl">Axis</span>
+            <span className="rn-lbl" title="Axis the bar lies along (A = on the rotary)">Axis</span>
             <select className="rn-in" value={stock.axis} onChange={(e) => onChange({ ...stock, axis: e.target.value as "x" | "y" | "a" })}>
               <option value="x">X</option>
               <option value="y">Y</option>
@@ -77,14 +77,14 @@ function StockEditor({ stock, onChange }: { stock: StockModel | undefined; onCha
             </select>
           </label>
           <label>
-            <span className="rn-lbl">Diameter</span>
+            <span className="rn-lbl" title="Bar diameter (mm)">Diameter</span>
             <NumIn value={stock.diameter} onChange={(n) => onChange({ ...stock, diameter: n ?? 0 })} />
           </label>
           <label>
-            <span className="rn-lbl">Length</span>
+            <span className="rn-lbl" title="Bar length along its axis (mm)">Length</span>
             <NumIn value={stock.length} onChange={(n) => onChange({ ...stock, length: n ?? 0 })} />
           </label>
-          <VecIn label="origin" v={stock.origin} onChange={(origin) => onChange({ ...stock, origin })} />
+          <VecIn label="origin" tip="Centre of the bar's end face, on its axis (machine mm)" v={stock.origin} onChange={(origin) => onChange({ ...stock, origin })} />
         </>
       )}
     </div>
@@ -100,7 +100,7 @@ function SetupCard({ setup, usedBy, onChange }: { setup: Setup; usedBy: string[]
           <input className="rn-in" value={setup.name} onChange={(e) => onChange({ ...setup, name: e.target.value })} />
         </label>
         <label>
-          <span className="rn-lbl">Fixture</span>
+          <span className="rn-lbl" title="Optional fixture identifier for this setup">Fixture</span>
           <input
             className="rn-in"
             placeholder="none"
@@ -109,7 +109,7 @@ function SetupCard({ setup, usedBy, onChange }: { setup: Setup; usedBy: string[]
           />
         </label>
         <label>
-          <span className="rn-lbl">WCS slot</span>
+          <span className="rn-lbl" title="Work coordinate system (G54-G59) this setup's offsets are stored in">WCS slot</span>
           <select className="rn-in mono" value={setup.wcs} onChange={(e) => onChange({ ...setup, wcs: e.target.value as WcsSlot })}>
             {WCS.map((w) => (
               <option key={w}>{w}</option>
@@ -117,7 +117,7 @@ function SetupCard({ setup, usedBy, onChange }: { setup: Setup; usedBy: string[]
           </select>
         </label>
         <label>
-          <span className="rn-lbl">Clearance Z</span>
+          <span className="rn-lbl" title="Safe Z height for rapid moves in this setup; blank uses the global value">Clearance Z</span>
           <NumIn value={setup.clearanceZ} placeholder="global" onChange={(n) => onChange({ ...setup, clearanceZ: n })} />
         </label>
       </div>
@@ -159,10 +159,10 @@ function Editor({ process }: { process: Process }) {
         </div>
       ))}
       <div className="rn-actions rn-left">
-        <button disabled={!dirty} onClick={() => setSetups(process.setups)}>
+        <button disabled={!dirty} title="Discard unsaved edits to the setups" onClick={() => setSetups(process.setups)}>
           Revert
         </button>
-        <button className="rn-primary" disabled={!dirty} onClick={() => send({ type: "processSave", process: { ...process, setups } })}>
+        <button className="rn-primary" disabled={!dirty} title="Save these setups to the process" onClick={() => send({ type: "processSave", process: { ...process, setups } })}>
           Save setups
         </button>
         <span className="rn-faint mono">{process.name} v{process.version}</span>

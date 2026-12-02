@@ -282,8 +282,8 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
         <div className="confirmq" role="alert">
           <div>{pause.prompt}</div>
           <div className="btnrow">
-            <button className="primary" onClick={() => actions.continue(plan.id)}>Yes, continue</button>
-            <button className="danger" onClick={() => actions.cancel(plan.id)}>No, cancel plan</button>
+            <button className="primary" title="Continue running the plan" onClick={() => actions.continue(plan.id)}>Yes, continue</button>
+            <button className="danger" title="Cancel the rest of the plan" onClick={() => actions.cancel(plan.id)}>No, cancel plan</button>
           </div>
         </div>
       )}
@@ -293,8 +293,8 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
             Paused ({pause.kind.replace("_", " ")}): {pause.message}
           </div>
           <div className="btnrow">
-            <button onClick={() => actions.continue(plan.id)}>Continue</button>
-            <button className="danger" onClick={actions.stop}>Stop plan</button>
+            <button title="Continue running the plan" onClick={() => actions.continue(plan.id)}>Continue</button>
+            <button className="danger" title="Stop the plan and halt the machine" onClick={actions.stop}>Stop plan</button>
           </div>
         </div>
       )}
@@ -308,7 +308,7 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
         )}
       </ol>
       {plan.steps.length > LONG && expanded && (
-        <button className="link small fold-toggle" onClick={() => setExpanded(false)}>
+        <button className="link small fold-toggle" title="Fold the auto steps back into one row" onClick={() => setExpanded(false)}>
           Collapse auto steps
         </button>
       )}
@@ -327,22 +327,22 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
           {asked ? (
             <span className="confirm">
               <span className="dim small">Run this plan ({plan.mode.replaceAll("_", " ")})?</span>
-              <button className="primary" disabled={approveOff !== undefined} onClick={() => { setAsked(false); actions.approve(plan.id); }}>Run</button>
-              <button onClick={() => setAsked(false)}>Cancel</button>
+              <button className="primary" disabled={approveOff !== undefined} title="Approve and run the plan" onClick={() => { setAsked(false); actions.approve(plan.id); }}>Run</button>
+              <button title="Go back without running" onClick={() => setAsked(false)}>Cancel</button>
             </span>
           ) : (
             <>
-              <button className="primary" disabled={approveOff !== undefined} title={approveOff} onClick={() => setAsked(true)}>Approve</button>
-              <button onClick={() => actions.decline(plan.id)}>Decline</button>
+              <button className="primary" disabled={approveOff !== undefined} title={approveOff ?? "Approve this plan (asks once more before running)"} onClick={() => setAsked(true)}>Approve</button>
+              <button title="Reject this plan; nothing runs" onClick={() => actions.decline(plan.id)}>Decline</button>
             </>
           )}
           <span className="sp" />
-          {approveOff ? <span className="small bad blocked-why">{approveOff}</span> : <span className="lbl">checked ✓</span>}
+          {approveOff ? <span className="small bad blocked-why">{approveOff}</span> : <span className="lbl" title="The plan passed the server's safety checks">checked ✓</span>}
         </div>
       )}
       {live && pause === undefined && (
         <div className="plan-f">
-          <button className="danger solid" onClick={actions.stop}>Stop plan</button>
+          <button className="danger solid" title="Stop the plan and halt the machine" onClick={actions.stop}>Stop plan</button>
           <span className="sp" />
           <span className="lbl">step {(plan.current ?? 0) + 1} / {plan.steps.length}</span>
         </div>

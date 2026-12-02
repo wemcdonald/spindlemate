@@ -13,7 +13,7 @@ function Item({ t }: { t: Toast }) {
         <strong>{t.title}</strong>
         {t.body && <div className="small">{t.body}</div>}
       </div>
-      <button className="link" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>✕</button>
+      <button className="link" aria-label="Dismiss" title="Dismiss" onClick={() => dismissToast(t.id)}>✕</button>
     </div>
   );
 }

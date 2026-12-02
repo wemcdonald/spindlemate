@@ -42,7 +42,7 @@ function Ident() {
   return (
     <div className="ident">
       <b title={name}>{name}</b>
-      <span>{sub}</span>
+      <span title="Firmware version and machine address">{sub}</span>
     </div>
   );
 }
@@ -72,12 +72,12 @@ function AiLockPill() {
   const since = lock.since !== undefined ? ` · ${fmtAge(now - lock.since)}` : "";
   return (
     <span className="ailock" title="One AI agent at a time may propose and run plans. Humans are never locked out.">
-      <span className="pill ai">
+      <span className="pill ai" title="Which AI agent currently holds the hardware lock">
         <Icon.bolt />
         AI: {holderName(lock)}
         {since}
       </span>
-      <button className="small" disabled={link !== "open"} onClick={() => send({ type: "aiLockRelease" })} aria-label="Revoke the AI hardware lock">
+      <button className="small" disabled={link !== "open"} title={link !== "open" ? "Not connected" : "Take the hardware lock back from the AI agent"} onClick={() => send({ type: "aiLockRelease" })} aria-label="Revoke the AI hardware lock">
         Revoke
       </button>
     </span>
@@ -87,9 +87,9 @@ function AiLockPill() {
 function Presets() {
   const preset = useUi((s) => s.preset);
   return (
-    <div className="presets" role="tablist" aria-label="Layout preset">
+    <div className="presets" role="tablist" aria-label="Layout preset" title="Pane layout preset">
       {PRESETS.map((p) => (
-        <button key={p} role="tab" aria-selected={preset === p} className={preset === p ? "on" : ""} onClick={() => applyPreset(p)}>
+        <button key={p} role="tab" aria-selected={preset === p} className={preset === p ? "on" : ""} title={`Switch to the ${PRESET_LABEL[p]} layout`} onClick={() => applyPreset(p)}>
           {PRESET_LABEL[p]}
         </button>
       ))}
@@ -124,14 +124,14 @@ export function TopBar({ phone }: { phone: boolean }) {
       <div className="sp" />
       {!phone && <Presets />}
       {!phone && (
-        <button className="kbar" onClick={() => useUi.setState({ paletteOpen: true })} aria-label="Open command palette" aria-keyshortcuts="Meta+K Control+K">
+        <button className="kbar" onClick={() => useUi.setState({ paletteOpen: true })} aria-label="Open command palette" aria-keyshortcuts="Meta+K Control+K" title="Command palette: run commands, open files, ask the copilot (Cmd/Ctrl+K)">
           <Icon.search />
           <span>Command or ask…</span>
           <kbd>⌘K</kbd>
         </button>
       )}
       {phone && (
-        <button className="iconbtn" onClick={() => useUi.setState({ paletteOpen: true })} aria-label="Open command palette">
+        <button className="iconbtn" onClick={() => useUi.setState({ paletteOpen: true })} aria-label="Open command palette" title="Command palette">
           <Icon.search />
         </button>
       )}

@@ -35,6 +35,8 @@ export interface UiState {
   readOnly: boolean;
   /** Server's inference (the Z1 can't be asked): true after a clean $H this power cycle. */
   homed: boolean | undefined;
+  /** Remembered from before a server restart, not seen on this connection. */
+  homedRestored: boolean;
   connection: ConnectionState;
   identity: MachineIdentity | undefined;
   status: MachineStatus | undefined;
@@ -109,6 +111,7 @@ export const useStore = create<UiState>(() => ({
   link: "connecting",
   readOnly: false,
   homed: undefined,
+  homedRestored: false,
   connection: "disconnected",
   identity: undefined,
   status: undefined,

@@ -130,7 +130,7 @@ function LibraryTab() {
         }}
       >
         <span className="dim">Drop G-code here or</span>
-        <button onClick={() => input.current?.click()}>Choose files</button>
+        <button title="Pick G-code files to add to the library" onClick={() => input.current?.click()}>Choose files</button>
         <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => {
           if (e.target.files) void upload(e.target.files);
           e.target.value = "";
@@ -153,8 +153,8 @@ function LibraryTab() {
             </div>
             {statsView(f)}
             <div className="btnrow tight">
-              <button className={previewId === f.id ? "on" : ""} onClick={() => showOnBed(f.id)}>{previewId === f.id ? "On bed" : "Show on bed"}</button>
-              <button className="primary" disabled={block !== undefined} title={block} onClick={() => send({ type: "runLibraryFile", id: f.id })}>Run</button>
+              <button className={previewId === f.id ? "on" : ""} title="Draw this file's toolpath on the bed (does not run it)" onClick={() => showOnBed(f.id)}>{previewId === f.id ? "On bed" : "Show on bed"}</button>
+              <button className="primary" disabled={block !== undefined} title={block ?? "Run this library file on the machine"} onClick={() => send({ type: "runLibraryFile", id: f.id })}>Run</button>
               <ConfirmButton
                 label="Delete"
                 id={f.id}
@@ -184,7 +184,7 @@ function SdTab() {
     <>
       <div className="btnrow tight">
         <span className="dim fname">{filesDir}</span>
-        <button disabled={link !== "open"} onClick={() => list(filesDir)}>Refresh</button>
+        <button disabled={link !== "open"} title="Re-read the SD card folder listing" onClick={() => list(filesDir)}>Refresh</button>
       </div>
       <div className="filelist">
         {canUp && <div className="fileitem dir" onClick={() => list(up)}>..</div>}
@@ -198,7 +198,7 @@ function SdTab() {
                 <span className="dim small">{fmtSize(f.size)} · {fmtDate(f.modified)}</span>
               </div>
               <div className="btnrow tight">
-                <button disabled={block !== undefined} title={block} onClick={() => send({ type: "runSdFile", path: full(f.name) })}>Run</button>
+                <button disabled={block !== undefined} title={block ?? "Run this file from the machine's SD card"} onClick={() => send({ type: "runSdFile", path: full(f.name) })}>Run</button>
                 <ConfirmButton
                   label="Delete"
                   id={f.name}
@@ -229,8 +229,8 @@ export function FilesPanel() {
   return (
     <div className="tab-pad files">
       <div className="seg files-seg" role="tablist" aria-label="File source">
-        <button role="tab" aria-selected={tab === "library"} className={tab === "library" ? "on" : ""} onClick={() => setTab("library")}>Library</button>
-        <button role="tab" aria-selected={tab === "sd"} className={tab === "sd" ? "on" : ""} onClick={() => setTab("sd")}>Machine SD</button>
+        <button role="tab" aria-selected={tab === "library"} title="Files stored on this controller" className={tab === "library" ? "on" : ""} onClick={() => setTab("library")}>Library</button>
+        <button role="tab" aria-selected={tab === "sd"} title="Files stored on the machine's SD card" className={tab === "sd" ? "on" : ""} onClick={() => setTab("sd")}>Machine SD</button>
       </div>
       {tab === "library" ? <LibraryTab /> : <SdTab />}
     </div>

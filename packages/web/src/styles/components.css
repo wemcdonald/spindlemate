@@ -338,6 +338,17 @@
 .jogpad .feed-seg {
   margin-top: 4px;
 }
+.jogpad .seg-l {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 58px;
+  padding: 0 4px 0 6px;
+  font-size: 10px;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
 .jogpad.disabled .cross,
 .jogpad.disabled .zcol {
   filter: saturate(0.2);

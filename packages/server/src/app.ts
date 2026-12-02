@@ -8,13 +8,12 @@ import {
   type ClientMessage,
   type ConsoleLine,
   type EventsPage,
-  type JogAxis,
-  type SafetyConfig,
   type ServerMessage,
   type SessionInfo,
 } from "@mc/protocol";
 import type { WebSocket } from "ws";
 import { MachineDriver } from "./driver.js";
+import { clampJog } from "./jogLimits.js";
 import type { Store } from "./store.js";
 import type { Library } from "./library.js";
 import { SD_GCODE_DIR, type JobService } from "./jobs.js";
@@ -49,19 +48,6 @@ export type AppPlugin = (app: FastifyInstance, ctx: { broadcast: (m: ServerMessa
 
 const CONSOLE_KEEP = 500;
 
-/**
- * Shorten a relative step jog so it ends inside the travel envelope (with a 0.001 mm margin).
- * Returns 0 when the axis is already at (or past) the limit in that direction. A/B pass through.
- */
-export function clampJog(axis: JogAxis, distance: number, mpos: { x: number; y: number; z: number } | undefined, travel: SafetyConfig["travel"] | undefined): number {
-  if (!travel || !mpos || (axis !== "x" && axis !== "y" && axis !== "z")) return distance;
-  const cur = mpos[axis];
-  const lo = travel.min[axis] + 0.001;
-  const hi = travel.max[axis] - 0.001;
-  // Never extend a move, only shorten it; outside the envelope, moving back in is unrestricted.
-  const target = distance > 0 ? Math.min(cur + distance, Math.max(cur, hi)) : Math.max(cur + distance, Math.min(cur, lo));
-  return Math.round((target - cur) * 1000) / 1000;
-}
 /** Client messages that move the machine or change its state; refused while a plan runs. */
 const MANUAL = new Set<ClientMessage["type"]>(["command", "home", "unlock", "jogStep", "jogStart", "runLibraryFile", "runSdFile", "jobResume", "override", "deleteSdFile"]);
 
@@ -107,8 +93,8 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     broadcast({ type: "status", status });
     if (driver.homed !== lastHomed) {
       lastHomed = driver.homed;
-      broadcast({ type: "homed", homed: driver.homed });
-      store.log("machine", "homed", { homed: driver.homed });
+      broadcast({ type: "homed", homed: driver.homed, restored: driver.homedRestored });
+      store.log("machine", "homed", { homed: driver.homed, restored: driver.homedRestored });
     }
   });
   driver.on("diagnose", (diagnose) => broadcast({ type: "diagnose", diagnose }));
@@ -264,6 +250,7 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
       type: "hello",
       readOnly: driver.opts.readOnly,
       homed: driver.homed,
+      homedRestored: driver.homedRestored,
       connection: driver.connection,
       identity: driver.identity,
       status: driver.lastStatus,
@@ -321,7 +308,7 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
       case "jogStart":
         lastHeartbeat = Date.now();
         jogOwner = socket;
-        await driver.jogStart(m.axis, m.direction, m.feed, "ui");
+        await driver.jogStart(m.axis, m.direction, m.feed, "ui", settings.get("safety").travel);
         return;
       case "jogStop":
         jogOwner = undefined;
