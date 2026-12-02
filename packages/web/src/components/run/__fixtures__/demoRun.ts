@@ -111,8 +111,8 @@ const ref = { runId: demoRun.id, piece: 4, opId: "op10" };
 
 export const demoRequests: Record<string, HumanRequest> = {
   align: { kind: "align", ...ref, round: 3, magnitude: 0.07, angleDeg: 61, instruction: "Tap the 61° side by about 0.05 mm", trend: [0.31, 0.12, 0.07] },
-  start_op: { kind: "start_op", ...ref, opId: "op20", title: "Setup 1 · dish + hole", blockedBy: [] },
-  blocked: { kind: "start_op", ...ref, opId: "op40", title: "Setup 2 · rough", blockedBy: ["Tool T2 not loaded (active T1)", "G55 not active"] },
+  start_op: { kind: "start_op", ...ref, opId: "op20", title: "Setup 1 · dish + hole", blockedBy: [], warnings: [] },
+  blocked: { kind: "start_op", ...ref, opId: "op40", title: "Setup 2 · rough", blockedBy: ["Machine is Run, not Idle"], warnings: ["Needs T2; the active tool is T1."] },
   checklist: { kind: "checklist", ...ref, items: ["Chips cleared from chuck jaws", "Bar seated against stop", "Chuck tightened"] },
   measure: { kind: "measure", ...ref, opId: "op50", features: ops.flatMap((o) => (o.kind === "measure" ? o.features.slice(0, 1) : [])).slice(0, 1) },
   approve_adjust: {

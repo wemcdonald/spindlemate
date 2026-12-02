@@ -59,6 +59,7 @@ export function requestLabel(r: HumanRequest): string {
 
 function StartOp({ r }: { r: Extract<HumanRequest, { kind: "start_op" }> }) {
   const blocked = r.blockedBy.length > 0;
+  const warned = r.warnings.length > 0;
   return (
     <div className="rn-ask rn-ask-start">
       <div className="rn-ask-main">
@@ -70,9 +71,21 @@ function StartOp({ r }: { r: Extract<HumanRequest, { kind: "start_op" }> }) {
             ))}
           </ul>
         )}
+        {warned && (
+          <ul className="rn-warnings" aria-label="Check before starting">
+            {r.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        )}
       </div>
-      <button className="rn-primary" disabled={blocked} onClick={() => send({ type: "opStart", ...ref(r) })}>
-        Start
+      <button
+        className="rn-primary"
+        disabled={blocked}
+        title={warned ? "Start it: you've checked the points above" : undefined}
+        onClick={() => send({ type: "opStart", ...ref(r), acknowledge: warned ? true : undefined })}
+      >
+        {warned ? "Start anyway" : "Start"}
       </button>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { OpKind, PartDetail, Process, Setup } from "@mc/protocol";
+import { workOriginName, type OpKind, type PartDetail, type Process, type Setup } from "@mc/protocol";
 import { errorMessage } from "../../api.ts";
 import { useProjectStore } from "../../projectStore.ts";
 import { cleanStreak } from "./actor.ts";
@@ -9,6 +9,8 @@ import { NoProcess } from "./EmptyStates.tsx";
 import { StepForm } from "./StepForms.tsx";
 import { addOp, deleteOp, duplicateOp, groupSteps, KIND_INFO, KIND_ORDER, localProblems, mergeProblems, moveOp, moveOpTo, newOp, nextOpId, opDetail, problemCount, type Problems } from "./stepModel.ts";
 import { gcodeFiles } from "./usePart.ts";
+import { RunSetupButton, RunStepButton } from "./RunHere.tsx";
+import { Code } from "../shell/Code.tsx";
 
 /** Menu of step kinds, in plain words. */
 function KindPicker({ onPick, label, className }: { onPick: (k: OpKind) => void; label: string; className?: string }) {
@@ -127,15 +129,18 @@ function SaveBar({ part, working, base, problems }: { part: PartDetail; working:
   );
 }
 
-function SetupHead({ setup, count, from }: { setup: Setup | undefined; count: number; from: number }) {
+function SetupHead({ setup, count, from, saved, runBlock }: { setup: Setup | undefined; count: number; from: number; saved: Process | undefined; runBlock: string | undefined }) {
+  const savedSetup = setup && saved?.setups.find((x) => x.id === setup.id);
   return (
     <div className="pv-setup-h">
       {setup ? (
         <>
           <b>{setup.name}</b>
-          <span className="pv-wcs" title="This setup's work offset slot">
-            {setup.wcs}
+          <span className="pv-wcs" title="The work origin this setup's zero is kept in">
+            {workOriginName(setup.wcs)}
+            <Code c={setup.wcs} />
           </span>
+          {saved && savedSetup && <RunSetupButton setup={savedSetup} process={saved} disabled={runBlock} />}
         </>
       ) : (
         <>
@@ -158,6 +163,7 @@ function StepsEditor({ part, working, base, saved }: { part: PartDetail; working
   const files = gcodeFiles(part);
   const live = localProblems(working, files);
   const problems = mergeProblems(serverProblems, { ...live, general: [] });
+  const runBlock = isDirty({ working, base }) ? "Save your changes first: runs use the saved steps" : undefined;
   const groups = groupSteps(working);
   const runList = Object.values(runs);
   const stale = saved && base && saved !== base && saved.version !== base.version && isDirty({ working, base });
@@ -198,7 +204,7 @@ function StepsEditor({ part, working, base, saved }: { part: PartDetail; working
       )}
       {groups.map((g, gi) => (
         <section key={`${g.setupId ?? "bench"}-${gi}`} className={`pv-setup${g.setup ? "" : " bench"}`} aria-label={g.setup ? g.setup.name : "Bench steps"}>
-          <SetupHead setup={g.setup} count={g.items.length} from={g.items[0]?.index ?? 0} />
+          <SetupHead setup={g.setup} count={g.items.length} from={g.items[0]?.index ?? 0} saved={saved} runBlock={runBlock} />
           {g.setupId !== undefined && gi === groups.findIndex((x) => x.setupId === g.setupId) && <ProblemList items={problems.setups[g.setupId]} />}
           <ol className="pv-rows">
             {g.items.map(({ op, index }) => {
@@ -244,6 +250,10 @@ function StepsEditor({ part, working, base, saved }: { part: PartDetail; working
                       </span>
                     ) : null}
                     <ActorChip op={op} streak={cleanStreak(op.id, working.id, runList)} />
+                    {saved && (() => {
+                      const savedOp = saved.ops.find((o) => o.id === op.id);
+                      return savedOp ? <RunStepButton op={savedOp} process={saved} disabled={runBlock} /> : null;
+                    })()}
                     <span className="pv-rowacts">
                       <button className="ghost small" aria-label={`Move step ${index + 1} up`} title="Move up" disabled={index === 0} onClick={() => editProcess((p) => moveOp(p, index, -1))}>
                         ↑

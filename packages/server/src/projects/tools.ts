@@ -280,6 +280,10 @@ async function runNextOp(p: Projects, v: ProjectViews, runId: string | undefined
     return { runId: run.id, request: req, note: "Cuts are only started by Will. I asked him to press Start." };
   }
   if (req.blockedBy.length) return { runId: run.id, request: req, note: `Blocked: ${req.blockedBy.join("; ")}` };
+  if (req.warnings.length) {
+    p.runs.emit("notify", "warning", `Check before ${op?.label ?? req.opId}: ${op?.title ?? ""}`, req.warnings.join(" "));
+    return { runId: run.id, request: req, note: `Will has to confirm this step first (it assumes things that may not hold): ${req.warnings.join(" ")} I asked him to start it in the UI.` };
+  }
   if (holder) {
     const refusal = p.lock.require(holder);
     if (refusal) throw new Error(refusal);

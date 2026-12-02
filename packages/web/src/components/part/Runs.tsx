@@ -12,6 +12,7 @@ import { ActorChip, KindChip, SectionTitle } from "./bits.tsx";
 import type { PartSection } from "./Overview.tsx";
 import { fmtNum, groupSteps, opDetail, requirementText, tolText } from "./stepModel.ts";
 import { partRuns } from "./usePart.ts";
+import { StepStarter } from "./RunHere.tsx";
 import "../run/run.css";
 
 /** The run this view follows: the person's pick, else the newest active, paused, then any. */
@@ -74,8 +75,7 @@ function NowCard({ run, process }: { run: Run; process: Process }) {
         <span className="lbl">Not started</span>
         <h3>{run.name}</h3>
         <p className="dim">
-          {run.quantity} piece{run.quantity === 1 ? "" : "s"}, {run.order === "piece_major" ? "one piece through every step, then the next" : "each step on every piece, then the next step"}. Nothing moves until you start it, and each machine step still waits for
-          your Start.
+          {run.quantity} piece{run.quantity === 1 ? "" : "s"}, {ORDER_TEXT[run.order]}. Nothing moves until you start it, and each machine step still waits for your Start. You can start any step from the board or from Steps.
         </p>
         <div className="pv-acts left">
           <button className="primary" onClick={() => send({ type: "runStart", runId: run.id })}>
@@ -281,10 +281,12 @@ function PieceStrip({ run, process }: { run: Run; process: Process }) {
 function RunBoard({ run, process }: { run: Run; process: Process }) {
   const selected = useProjectStore((s) => s.selected);
   const select = useProjectStore((s) => s.selectPiece);
-  const ops = process.ops;
+  const [cell, setCell] = useState<{ piece: number; opId: string } | undefined>(undefined);
+  const ops = process.ops.filter((o) => !run.scope || run.scope.includes(o.id));
   const curPiece = run.cursor?.piece;
   const rows = Array.from({ length: run.quantity }, (_, i) => i + 1);
-  const firstPending = rows.find((n) => {
+  const cellOp = cell ? process.ops.find((o) => o.id === cell.opId) : undefined;
+  const firstPending = run.order !== "piece_major" ? undefined : rows.find((n) => {
     const p = run.pieces.find((x) => x.pieceNo === n);
     return n !== curPiece && (!p || p.status === "pending") && n > (curPiece ?? 0);
   });
@@ -296,9 +298,9 @@ function RunBoard({ run, process }: { run: Run; process: Process }) {
         <thead>
           <tr>
             <th />
-            {ops.map((o, i) => (
+            {ops.map((o) => (
               <th key={o.id} title={o.title}>
-                {i + 1} · {o.title}
+                {process.ops.indexOf(o) + 1} · {o.title}
               </th>
             ))}
           </tr>
@@ -318,8 +320,16 @@ function RunBoard({ run, process }: { run: Run; process: Process }) {
                   if (piece?.status === "scrapped" && tone === "pending") tone = "bad";
                   const kv = keyValue(rec, op);
                   return (
-                    <td key={op.id} className={`c-${tone}`} onClick={() => select({ runId: run.id, piece: n })}>
-                      {isCur && !kv.main ? <div className="pv-cv">{rec?.status === "awaiting_human" ? "your turn" : "running…"}</div> : <div className="pv-cv mono">{kv.main}</div>}
+                    <td
+                      key={op.id}
+                      className={`c-${tone}${cell?.piece === n && cell.opId === op.id ? " picked" : ""}`}
+                      title={`Piece ${n} · ${op.title}: click to see it and run it`}
+                      onClick={() => {
+                        select({ runId: run.id, piece: n });
+                        setCell(cell?.piece === n && cell.opId === op.id ? undefined : { piece: n, opId: op.id });
+                      }}
+                    >
+                      {isCur && !kv.main ? <div className="pv-cv">{rec?.status === "awaiting_human" ? "your turn" : rec?.status === "running" ? "running…" : "next"}</div> : <div className="pv-cv mono">{kv.main}</div>}
                       <div className="pv-cs mono">{kv.sub}</div>
                     </td>
                   );
@@ -340,13 +350,28 @@ function RunBoard({ run, process }: { run: Run; process: Process }) {
           )}
         </tbody>
       </table>
+      {cell && cellOp && run.status !== "done" && run.status !== "aborted" && (
+        <div className="rh-cell">
+          <StepStarter run={run} piece={cell.piece} op={cellOp} onDone={() => setCell(undefined)} />
+          <button className="link small" onClick={() => setCell(undefined)}>
+            Close
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
+const ORDER_TEXT: Record<RunOrder, string> = {
+  piece_major: "one piece through every step, then the next",
+  op_major: "each step on every piece, then the next step",
+  setup_major: "every piece through each setup, then the next setup",
+};
+
 function CreateRun({ part, process, onDone }: { part: PartDetail; process: Process; onDone: () => void }) {
   const [quantity, setQuantity] = useState("1");
-  const [order, setOrder] = useState<RunOrder>("piece_major");
+  // with two or more setups, change the fixture once per setup rather than once per piece
+  const [order, setOrder] = useState<RunOrder>(process.setups.length >= 2 ? "setup_major" : "piece_major");
   const [name, setName] = useState("");
   const q = Number(quantity);
   const valid = Number.isInteger(q) && q >= 1 && q <= 999;
@@ -371,7 +396,8 @@ function CreateRun({ part, process, onDone }: { part: PartDetail; process: Proce
         </label>
         <label className="pv-field pv-wide">
           <span className="lbl">Order</span>
-          <select className="pv-in" value={order} onChange={(e) => setOrder(e.target.value === "op_major" ? "op_major" : "piece_major")}>
+          <select className="pv-in" aria-label="Order" value={order} onChange={(e) => setOrder(e.target.value as RunOrder)}>
+            <option value="setup_major">Every piece through each setup, then the next setup</option>
             <option value="piece_major">One piece through every step, then the next</option>
             <option value="op_major">Each step on every piece, then the next step</option>
           </select>

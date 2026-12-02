@@ -115,16 +115,16 @@ test.describe.serial("Part view", () => {
       await expect(pv.getByRole("region", { name: "Setup 2: rotary chuck" }).locator(".pv-actor").first()).toHaveText("You");
       await page.screenshot({ path: `${OUT}part-steps-${theme}.png` });
       // a probe step opened: routine settings, outputs read back in plain words
-      await pv.getByRole("button", { name: /Probe the bar axis and X0/ }).click();
+      await pv.getByRole("button", { name: /^Probe the bar axis and X0/ }).click();
       await expect(pv.getByText("Probe moves (run in order")).toBeVisible();
       await shotOpenStep(page, `${OUT}part-step-probe-${theme}.png`);
-      await pv.getByRole("button", { name: /Probe the bar axis and X0/ }).click();
+      await pv.getByRole("button", { name: /^Probe the bar axis and X0/ }).click();
       // the adjust step: the expression helper lists values from earlier steps
-      await pv.getByRole("button", { name: /Set the finish allowance/ }).click();
+      await pv.getByRole("button", { name: /^Set the finish allowance/ }).click();
       await expect(pv.locator(".pv-valchip", { hasText: "op60.stem_d" })).toBeVisible();
       await expect(pv.locator(".pv-ref").first()).toContainText("stem_d from step 6");
       await shotOpenStep(page, `${OUT}part-step-adjust-${theme}.png`);
-      await pv.getByRole("button", { name: /Set the finish allowance/ }).click();
+      await pv.getByRole("button", { name: /^Set the finish allowance/ }).click();
       await section(page, "Setups");
       await expect(pv.getByRole("textbox", { name: "Setup name" })).toHaveCount(2);
       await page.screenshot({ path: `${OUT}part-setups-${theme}.png` });

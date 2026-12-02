@@ -243,7 +243,8 @@ describe("registerProjects (WS)", () => {
     expect(s.p.lock.state.holder).toBeUndefined();
     await h({ type: "partFact", partId: "menorah-insert", text: "from the UI", tags: [] });
     await until(() => sent.some((m) => m.type === "parts"));
-    await expect(h({ type: "opStart", runId: run.run.id, piece: 2, opId: "op10" })).rejects.toThrow(/run is on piece 1/);
+    // out of order needs Will's acknowledgement of the warnings
+    await expect(h({ type: "opStart", runId: run.run.id, piece: 2, opId: "op10" })).rejects.toThrow(/^Check first: It isn't the run's next step \(that's piece 1/);
   });
 
   it("the default system prompt is v2 and explains parts, runs and the lock", () => {

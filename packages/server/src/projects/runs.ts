@@ -52,7 +52,8 @@ import type { SubmitOptions } from "../plans.js";
 import type { Store } from "../store.js";
 import { buildRoutine, type RoutineParams } from "../routines.js";
 import { sanitizeName } from "../library.js";
-import { evaluate, ExprError, fillTemplate, fmtNum, scopeOf, type Scope } from "./expr.js";
+import { evaluate, ExprError, fillTemplate, fmtNum, refsOf, scopeOf, templateExprs, type Scope } from "./expr.js";
+import { valueLabel, workOriginName } from "@mc/protocol";
 import type { ProcessVersions } from "./process.js";
 import type { ActiveFileUse } from "./parts.js";
 
@@ -275,6 +276,10 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   private adjusts = new Map<string, PreparedAdjust>();
   private adhoc = new Map<string, PreparedAdjust>();
   private startedBy = new Map<string, Actor>();
+  /** The setup of the last machine step started (for "is that setup mounted?"). In memory only. */
+  private lastMachineSetup: { processId: string; setupId: string; name: string } | undefined;
+  /** Cuts whose setup's work origin read 0 when last checked: the warning text, by op key. */
+  private originUnset = new Map<string, string>();
   private chains = new Map<string, Promise<unknown>>();
   private lastRequests = "";
   private refreshTimer: NodeJS.Timeout | undefined;
@@ -380,29 +385,47 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
 
   // ---------- run lifecycle ----------
 
-  createRun(i: { processId: string; quantity: number; order: RunOrder; name: string | undefined }): Run {
+  createRun(i: { processId: string; quantity: number; order: RunOrder; name: string | undefined; scope?: string[] | undefined }): Run {
     const proc = this.deps.processes.latest(i.processId);
     if (!proc) throw new Error(`No process ${i.processId}`);
     const quantity = Math.floor(i.quantity);
     if (!(quantity >= 1 && quantity <= 999)) throw new Error("Quantity must be 1-999");
+    const scope = i.scope && i.scope.length ? proc.ops.filter((o) => i.scope!.includes(o.id)).map((o) => o.id) : undefined;
+    const missing = (i.scope ?? []).filter((id) => !proc.ops.some((o) => o.id === id));
+    if (missing.length) throw new Error(`No step ${missing.join(", ")} in ${proc.name}`);
+    const scopedName = (): string | undefined => {
+      if (!scope) return undefined;
+      const ops = proc.ops.filter((o) => scope.includes(o.id));
+      const setups = [...new Set(ops.map((o) => o.setupId))];
+      const whole = setups.length === 1 && setups[0] !== undefined && proc.ops.filter((o) => o.setupId === setups[0]).every((o) => scope.includes(o.id));
+      if (whole) return `${proc.name}: ${proc.setups.find((x) => x.id === setups[0])?.name ?? setups[0]}`;
+      return ops.length === 1 ? `${proc.name}: ${ops[0]!.label} ${ops[0]!.title}` : `${proc.name}: ${ops.length} steps`;
+    };
     const now = Date.now();
     const run: Run = {
       id: randomUUID(),
       partId: proc.partId,
       processId: proc.id,
       processVersion: proc.version,
-      name: i.name?.trim() || `${proc.name} ×${quantity}`,
+      name: i.name?.trim() || scopedName() || `${proc.name} ×${quantity}`,
       quantity,
       order: i.order,
       status: "draft",
       cursor: undefined,
-      pieces: Array.from({ length: quantity }, (_, k) => ({ pieceNo: k + 1, label: undefined, status: "pending", ops: proc.ops.map((o) => freshRecord(o.id)), notes: [] })),
+      scope,
+      pieces: Array.from({ length: quantity }, (_, k) => ({
+        pieceNo: k + 1,
+        label: undefined,
+        status: "pending",
+        ops: proc.ops.filter((o) => !scope || scope.includes(o.id)).map((o) => freshRecord(o.id)),
+        notes: [],
+      })),
       createdAt: now,
       updatedAt: now,
       opDurations: {},
     };
     this.runs.set(run.id, run);
-    this.log("run.created", { runId: run.id, processId: proc.id, version: proc.version, quantity, order: i.order });
+    this.log("run.created", { runId: run.id, processId: proc.id, version: proc.version, quantity, order: i.order, scope });
     this.touch(run);
     return run;
   }
@@ -480,18 +503,36 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
 
   // ---------- op actions (from the UI, copilot or MCP) ----------
 
-  startOp(runId: string, piece: number, opId: string, by: Actor): Promise<void> {
+  /**
+   * Start a machine step (cut, probe, align). Any step can be started: one that isn't the current
+   * step is moved to first, and the run goes back to its order after it. What it assumes (order,
+   * tool, setup, work origin, reused values) comes back as warnings, which Will acknowledges; an AI
+   * can't acknowledge them, so it asks Will instead.
+   */
+  startOp(runId: string, piece: number, opId: string, by: Actor, opts: { acknowledge?: boolean | undefined } = {}): Promise<void> {
     return this.serial(runId, async () => {
+      const run = this.mustOpen(runId);
+      const peek = this.peek(runId, piece, opId);
+      if (!MACHINE_OPS.has(peek.op.kind)) throw new Error(`${peek.op.label} is a ${peek.op.kind} op; it is answered, not started`);
+      if (peek.op.kind === "cut" && by !== "ui") throw new Error(`Only a person starts a cut. Ask Will to press Start for ${peek.op.label} (${peek.op.title}).`);
+      const atCur = run.status === "active" && run.cursor?.piece === piece && run.cursor.opId === opId;
+      if (atCur && !["pending", "ready", "blocked"].includes(peek.rec.status)) throw new Error(`${peek.op.label} is ${peek.rec.status}`);
+      await this.checkOrigin(peek);
+      const warnings = this.warningsSync(peek);
+      if (warnings.length && (by !== "ui" || opts.acknowledge !== true)) {
+        if (by !== "ui") throw new Error(`Will needs to confirm ${peek.op.label} on piece ${piece} first: ${warnings.join(" ")} Ask him to start it in the UI.`);
+        throw new Error(`Check first: ${warnings.join(" ")}`);
+      }
+      if (!atCur) await this.moveTo(run, piece, opId, by);
       const c = this.atCursor(runId, piece, opId);
-      if (!MACHINE_OPS.has(c.op.kind)) throw new Error(`${c.op.label} is a ${c.op.kind} op; it is answered, not started`);
-      if (c.op.kind === "cut" && by !== "ui") throw new Error(`Only a person starts a cut. Ask Will to press Start for ${c.op.label} (${c.op.title}).`);
       if (!["pending", "ready", "blocked"].includes(c.rec.status)) throw new Error(`${c.op.label} is ${c.rec.status}`);
       const blocked = await this.blockedBy(c);
       if (blocked.length) throw new Error(`Can't start ${c.op.label}: ${blocked.join("; ")}`);
       c.rec.status = "running";
       c.rec.startedAt = Date.now();
       this.startedBy.set(c.key, by);
-      this.log("run.op.started", this.tag(c, { by }));
+      if (c.setup) this.lastMachineSetup = { processId: c.proc.id, setupId: c.setup.id, name: c.setup.name };
+      this.log("run.op.started", this.tag(c, { by, acknowledged: warnings.length ? warnings : undefined }));
       this.touch(c.run);
       try {
         if (c.op.kind === "cut") await this.startCut(c as Ctx & { op: CutOp });
@@ -500,6 +541,60 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       } catch (e) {
         this.fail(c, [{ label: "start", ok: false, detail: (e as Error).message }]);
       }
+    });
+  }
+
+  /** What starting this step now would assume (warnings) and why it couldn't start (blockedBy). Changes nothing. */
+  checkOp(runId: string, piece: number, opId: string): Promise<{ warnings: string[]; blockedBy: string[] }> {
+    return this.serial(runId, async () => {
+      const c = this.peek(runId, piece, opId);
+      await this.checkOrigin(c);
+      const atCur = c.run.cursor?.piece === piece && c.run.cursor.opId === opId;
+      // a step moved to gets its preflight then; don't report "preflight is running" before that
+      const blockedBy = MACHINE_OPS.has(c.op.kind) ? this.blockedSync(c).filter((b) => atCur || !/^Preflight/.test(b)) : [];
+      if (c.run.cursor && !atCur) {
+        const cur = this.ctx(runId, c.run.cursor.piece, c.run.cursor.opId);
+        if (cur.rec.status === "running") blockedBy.unshift(`${cur.op.label} is running on piece ${cur.trav.pieceNo}; wait for it to finish`);
+      }
+      return { warnings: this.warningsSync(c), blockedBy };
+    });
+  }
+
+  /** Move the run to any step (a checklist, a measurement, or a machine step to start later). */
+  gotoOp(runId: string, piece: number, opId: string, by: Actor, opts: { acknowledge?: boolean | undefined } = {}): Promise<void> {
+    return this.serial(runId, async () => {
+      const run = this.mustOpen(runId);
+      const c = this.peek(runId, piece, opId);
+      await this.checkOrigin(c);
+      const warnings = this.warningsSync(c);
+      if (warnings.length && (by !== "ui" || opts.acknowledge !== true)) {
+        if (by !== "ui") throw new Error(`Will needs to confirm moving to ${c.op.label} on piece ${piece}: ${warnings.join(" ")}`);
+        throw new Error(`Check first: ${warnings.join(" ")}`);
+      }
+      await this.moveTo(run, piece, opId, by);
+    });
+  }
+
+  /** Keep the suggested next steps inside one setup and/or some pieces until they're done ("Run setup"). */
+  setFocus(runId: string, focus: { setupId: string | undefined; pieces: number[] | undefined } | undefined): Promise<Run> {
+    return this.serial(runId, async () => {
+      const run = this.mustOpen(runId);
+      const proc = this.processOf(run);
+      if (focus?.setupId !== undefined && !proc.setups.some((x) => x.id === focus.setupId)) throw new Error(`No setup ${focus.setupId} in ${proc.name}`);
+      run.focus = focus && (focus.setupId !== undefined || focus.pieces?.length) ? { setupId: focus.setupId, pieces: focus.pieces?.length ? focus.pieces : undefined } : undefined;
+      this.log("run.focus", { runId, focus: run.focus });
+      // move on to the focus now unless the current step has started
+      if (run.status !== "active") run.status = "active";
+      const cur = run.cursor ? this.ctx(runId, run.cursor.piece, run.cursor.opId) : undefined;
+      const curIn = cur && run.focus && (run.focus.setupId === undefined || cur.op.setupId === run.focus.setupId) && (!run.focus.pieces || run.focus.pieces.includes(cur.trav.pieceNo));
+      if (!cur || (!curIn && cur.rec.status !== "running")) {
+        if (cur) this.leave(cur);
+        run.cursor = this.nextCursor(run, proc);
+        if (!run.cursor) this.complete(run);
+        else await this.arrive(run);
+      }
+      this.touch(run);
+      return run;
     });
   }
 
@@ -661,18 +756,41 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
 
   // ---------- internals: cursor ----------
 
+  /** The suggested next step: the first open one in the run's order, inside its focus while that has any. */
   private nextCursor(run: Run, proc: Process): Run["cursor"] {
     const live = run.pieces.filter((t) => t.status !== "scrapped").sort((a, b) => a.pieceNo - b.pieceNo);
     const open = (t: Traveler, opId: string) => {
       const r = t.ops.find((x) => x.opId === opId);
       return r !== undefined && !FINISHED.has(r.status);
     };
-    if (run.order === "piece_major") {
-      for (const t of live) for (const o of proc.ops) if (open(t, o.id)) return { piece: t.pieceNo, opId: o.id };
-    } else {
-      for (const o of proc.ops) for (const t of live) if (open(t, o.id)) return { piece: t.pieceNo, opId: o.id };
+    const first = (pieces: Traveler[], ops: Op[]): Run["cursor"] => {
+      if (run.order === "piece_major") {
+        for (const t of pieces) for (const o of ops) if (open(t, o.id)) return { piece: t.pieceNo, opId: o.id };
+      } else if (run.order === "op_major") {
+        for (const o of ops) for (const t of pieces) if (open(t, o.id)) return { piece: t.pieceNo, opId: o.id };
+      } else {
+        // setup_major: each run of steps in one setup (in process order), on every piece, then the next
+        const groups: Op[][] = [];
+        for (const o of ops) {
+          const g = groups[groups.length - 1];
+          if (g && g[0]!.setupId === o.setupId) g.push(o);
+          else groups.push([o]);
+        }
+        for (const g of groups) for (const t of pieces) for (const o of g) if (open(t, o.id)) return { piece: t.pieceNo, opId: o.id };
+      }
+      return undefined;
+    };
+    const f = run.focus;
+    if (f) {
+      const c = first(
+        live.filter((t) => !f.pieces || f.pieces.includes(t.pieceNo)),
+        proc.ops.filter((o) => f.setupId === undefined || o.setupId === f.setupId),
+      );
+      if (c) return c;
+      this.log("run.focus.done", { runId: run.id, focus: f });
+      run.focus = undefined;
     }
-    return undefined;
+    return first(live, proc.ops);
   }
 
   private async ensureCursor(run: Run): Promise<void> {
@@ -752,7 +870,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     }
     if (r.status === "ready" || r.status === "blocked" || r.status === "pending") {
       if (!MACHINE_OPS.has(c.op.kind)) return undefined;
-      return { kind: "start_op", ...base, title: `${c.op.label}: ${c.op.title}`, blockedBy: this.blockedSync(c) };
+      return { kind: "start_op", ...base, title: `${c.op.label}: ${c.op.title}`, blockedBy: this.blockedSync(c), warnings: this.warningsSync(c) };
     }
     if (r.status !== "awaiting_human") return undefined;
     switch (c.op.kind) {
@@ -788,8 +906,16 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     const phase = this.deps.jobs.state.phase;
     if (["uploading", "starting", "running", "paused", "toolchange"].includes(phase)) out.push(`A job is ${phase}`);
     for (const req of c.op.requires) {
+      // the tool in the spindle and the order of steps are warnings (warningsSync), not blocks
+      if (req.kind === "tool" || req.kind === "op_passed") continue;
       const why = this.requirementFails(c, req, st);
       if (why) out.push(why);
+    }
+    for (const ref of this.refsUsed(c.op)) {
+      if (c.trav.ops.find((x) => x.opId === ref.op)?.values[ref.name] !== undefined) continue;
+      if (this.lastValue(c.run, ref.op, ref.name)) continue;
+      const from = c.proc.ops.find((o) => o.id === ref.op);
+      out.push(`It needs ${valueLabel(from, ref.name)} (${ref.op}.${ref.name}), which no piece has yet: run ${from ? `${from.label} (${from.title})` : ref.op} first`);
     }
     if (c.op.kind === "cut") {
       const pf = this.preflights.get(c.key);
@@ -990,7 +1116,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
             const values = flattenCaptures(p.results);
             const op = c.op as Extract<Op, { kind: "probe" }>;
             const scopeVals = { ...values };
-            for (const [name, expr] of Object.entries(op.outputs)) scopeVals[name] = evaluate(expr, scopeOf(scopeVals, this.opsValues(c.trav)));
+            for (const [name, expr] of Object.entries(op.outputs)) scopeVals[name] = evaluate(expr, scopeOf(scopeVals, this.opsValues(c)));
             return await this.finishOp(c, scopeVals);
           }
           case "align":
@@ -1086,7 +1212,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
 
   private async alignRound(c: Ctx, captures: Record<string, number>, by: Actor): Promise<void> {
     const op = c.op as AlignOp;
-    const ops = this.opsValues(c.trav);
+    const ops = this.opsValues(c);
     const vals: Record<string, number> = { ...captures };
     const magnitude = evaluate(op.error.magnitude, scopeOf(vals, ops));
     vals["magnitude"] = magnitude;
@@ -1299,12 +1425,186 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
 
   // ---------- internals: lookup ----------
 
-  private opsValues(t: Traveler): Record<string, Record<string, number>> {
-    return Object.fromEntries(t.ops.map((r) => [r.opId, r.values]));
+  /**
+   * Earlier steps' values for this piece's expressions: the piece's own, and for any this step uses
+   * that the piece doesn't have (a short run, a step started out of order), the last ones recorded.
+   */
+  private opsValues(c: Ctx): Record<string, Record<string, number>> {
+    const own: Record<string, Record<string, number>> = Object.fromEntries(c.trav.ops.map((r) => [r.opId, { ...r.values }]));
+    for (const ref of this.refsUsed(c.op)) {
+      if (own[ref.op]?.[ref.name] !== undefined) continue;
+      const last = this.lastValue(c.run, ref.op, ref.name, c.trav.pieceNo);
+      if (last) (own[ref.op] ??= {})[ref.name] = last.value;
+    }
+    return own;
   }
 
   private scope(c: Ctx): Scope {
-    return scopeOf(c.rec.values, this.opsValues(c.trav));
+    return scopeOf(c.rec.values, this.opsValues(c));
+  }
+
+  /** The earlier values an op's expressions use ({ op, name }), from its checks, outputs, changes and templates. */
+  private refsUsed(op: Op): { op: string; name: string }[] {
+    const exprs: string[] = op.passIf.map((g) => g.expr);
+    const params = (ps: Record<string, number | string> | undefined) => {
+      for (const v of Object.values(ps ?? {})) if (typeof v === "string") exprs.push(v);
+    };
+    if (op.kind === "probe") {
+      exprs.push(...Object.values(op.outputs));
+      params(op.params);
+    }
+    if (op.kind === "adjust") exprs.push(...op.changes.map((x) => x.expr));
+    if (op.kind === "align") {
+      exprs.push(op.error.magnitude);
+      if (op.error.angleDeg) exprs.push(op.error.angleDeg);
+      exprs.push(...templateExprs(op.instruction));
+      if (op.present) exprs.push(...templateExprs(op.present));
+      params(op.measure.params);
+    }
+    const out = new Map<string, { op: string; name: string }>();
+    for (const e of exprs) {
+      let refs: ReturnType<typeof refsOf>;
+      try {
+        refs = refsOf(e);
+      } catch {
+        continue;
+      }
+      for (const r of refs) if (r.op !== undefined && r.op !== op.id) out.set(`${r.op}.${r.name}`, { op: r.op, name: r.name });
+    }
+    return [...out.values()];
+  }
+
+  /** The last recorded value of opId.name: this run's other pieces first, then earlier runs of the same process. */
+  private lastValue(run: Run, opId: string, name: string, notPiece?: number): { value: number; piece: number; runId: string; runName: string; at: number } | undefined {
+    let best: { value: number; piece: number; runId: string; runName: string; at: number } | undefined;
+    const consider = (r: Run) => {
+      for (const t of r.pieces) {
+        if (r.id === run.id && t.pieceNo === notPiece) continue;
+        const rec = t.ops.find((x) => x.opId === opId);
+        const v = rec?.values[name];
+        if (rec === undefined || v === undefined) continue;
+        const at = rec.finishedAt ?? rec.startedAt ?? r.updatedAt;
+        if (!best || at > best.at) best = { value: v, piece: t.pieceNo, runId: r.id, runName: r.name, at };
+      }
+    };
+    consider(run);
+    if (best) return best;
+    for (const r of this.list(50)) if (r.id !== run.id && r.processId === run.processId) consider(r);
+    return best;
+  }
+
+  /**
+   * What starting this step now assumes, in plain words: it's out of order, it was already done,
+   * earlier steps on the piece aren't, the tool in the spindle isn't the one it expects, it reuses
+   * values from another piece or run, a different setup was on the machine last, or its setup's
+   * work origin isn't set.
+   */
+  private warningsSync(c: Ctx): string[] {
+    const w: string[] = [];
+    const run = c.run;
+    const proc = c.proc;
+    const n = c.trav.pieceNo;
+    const name = (id: string) => {
+      const o = proc.ops.find((x) => x.id === id);
+      return o ? `${o.label} (${o.title})` : id;
+    };
+    const time = (t: number | undefined) => (t === undefined ? "" : ` at ${new Date(t).toTimeString().slice(0, 5)}`);
+    const cur = run.cursor;
+    const atCur = run.status === "active" && cur?.piece === n && cur.opId === c.op.id;
+    if (cur && !atCur) w.push(`It isn't the run's next step (that's piece ${cur.piece} · ${name(cur.opId)}). The run goes back to its order after this.`);
+    if (FINISHED.has(c.rec.status)) w.push(`It's already ${c.rec.status} on piece ${n}${time(c.rec.finishedAt)}. Running it again replaces its results.`);
+    const idx = proc.ops.findIndex((o) => o.id === c.op.id);
+    const undone = proc.ops.slice(0, idx).filter((o) => {
+      const r = c.trav.ops.find((x) => x.opId === o.id);
+      return r !== undefined && !FINISHED.has(r.status);
+    });
+    if (undone.length) w.push(`Earlier steps on piece ${n} aren't done: ${undone.slice(0, 3).map((o) => name(o.id)).join(", ")}${undone.length > 3 ? ` and ${undone.length - 3} more` : ""}.`);
+    const st = this.deps.machine.lastStatus;
+    for (const req of c.op.requires) {
+      if (req.kind === "op_passed" && !undone.some((o) => o.id === req.op)) {
+        const r = c.trav.ops.find((x) => x.opId === req.op);
+        if (!(r && (r.status === "passed" || r.status === "overridden"))) w.push(`It's meant to run after ${name(req.op)} passes on piece ${n}.`);
+      }
+      if (req.kind === "tool") {
+        const why = this.requirementFails(c, req, st);
+        if (why) w.push(`${why}.`);
+      }
+    }
+    for (const ref of this.refsUsed(c.op)) {
+      if (c.trav.ops.find((x) => x.opId === ref.op)?.values[ref.name] !== undefined) continue;
+      const last = this.lastValue(run, ref.op, ref.name, n);
+      if (!last) continue; // a block: blockedSync says which step to run first
+      const from = proc.ops.find((o) => o.id === ref.op);
+      w.push(
+        `It uses ${valueLabel(from, ref.name)} from ${name(ref.op)}, which piece ${n} doesn't have: it reuses ${fmtNum(last.value)} from piece ${last.piece}${last.runId !== run.id ? ` of "${last.runName}"` : ""}${time(last.at)}. That's only right if nothing has moved since.`,
+      );
+    }
+    if (MACHINE_OPS.has(c.op.kind) && c.setup && this.lastMachineSetup && (this.lastMachineSetup.processId !== proc.id || this.lastMachineSetup.setupId !== c.setup.id)) {
+      // in order, a finished step of this setup on this piece (mount, chuck) means it's been set up
+      const mounted = proc.ops.slice(0, idx).some((o) => o.setupId === c.setup!.id && FINISHED.has(c.trav.ops.find((x) => x.opId === o.id)?.status ?? "pending"));
+      if (!atCur || !mounted) w.push(`The last machine step was in ${this.lastMachineSetup.name}; this one is in ${c.setup.name}. Is that setup on the machine?`);
+    }
+    const origin = this.originUnset.get(c.key);
+    if (origin) w.push(origin);
+    return w;
+  }
+
+  /** For a cut: is its setup's work origin set? (Reads it; the answer is kept for warningsSync.) */
+  private async checkOrigin(c: Ctx): Promise<void> {
+    if (c.op.kind !== "cut" || !c.setup) return;
+    const o = await this.deps.readWcs(c.setup.wcs).catch(() => undefined);
+    if (o && [o.x, o.y, o.z].every((v) => Math.abs(v) < 1e-6)) this.originUnset.set(c.key, `${workOriginName(c.setup.wcs)} (${c.setup.wcs}), the zero for ${c.setup.name}, isn't set: it reads 0.`);
+    else this.originUnset.delete(c.key);
+  }
+
+  /** A step as it would be started now, without adding a record to its piece. */
+  private peek(runId: string, piece: number, opId: string): Ctx {
+    const run = this.mustOpen(runId);
+    const proc = this.processOf(run);
+    const op = proc.ops.find((o) => o.id === opId);
+    if (!op) throw new Error(`No op ${opId} in ${proc.name} v${proc.version}`);
+    const trav = run.pieces.find((t) => t.pieceNo === piece);
+    if (!trav) throw new Error(`No piece ${piece} in run ${run.name}`);
+    if (trav.status === "scrapped") throw new Error(`Piece ${piece} is scrapped`);
+    const rec = trav.ops.find((r) => r.opId === opId) ?? freshRecord(opId);
+    const setup = op.setupId ? proc.setups.find((s) => s.id === op.setupId) : undefined;
+    return { run, proc, op, trav, rec, setup, key: keyOf(runId, piece, opId) };
+  }
+
+  /** Put the current step back to pending if nothing has happened on it yet (moving elsewhere). */
+  private leave(c: Ctx): void {
+    if (!["ready", "blocked", "awaiting_human"].includes(c.rec.status)) return;
+    c.rec.status = "pending";
+    c.rec.startedAt = undefined;
+    this.adjusts.delete(c.key);
+    this.preflights.delete(c.key);
+  }
+
+  /** Make (piece, opId) the current step: any step, in or out of order; a finished or failed one starts over. */
+  private async moveTo(run: Run, piece: number, opId: string, by: Actor): Promise<void> {
+    const cur = run.cursor;
+    if (cur && !(cur.piece === piece && cur.opId === opId)) {
+      const cc = this.ctx(run.id, cur.piece, cur.opId);
+      if (cc.rec.status === "running") throw new Error(`${cc.op.label} is running on piece ${cur.piece}; wait for it to finish (or stop it) first`);
+      this.leave(cc);
+    }
+    if (run.status !== "active") {
+      run.status = "active";
+      this.log("run.started", { runId: run.id });
+    }
+    const c = this.ctx(run.id, piece, opId);
+    if (FINISHED.has(c.rec.status) || c.rec.status === "failed") {
+      this.log("run.op.rerun", this.tag(c, { previous: c.rec.status, values: c.rec.values }));
+      const keep = { planIds: c.rec.planIds, offsetChanges: c.rec.offsetChanges };
+      Object.assign(c.rec, freshRecord(opId), keep);
+      this.preflights.delete(c.key);
+      this.adjusts.delete(c.key);
+    }
+    if (c.trav.status === "done" || c.trav.status === "pending") c.trav.status = "in_progress";
+    run.cursor = { piece, opId };
+    this.log("run.op.moved", this.tag(c, { by, from: cur }));
+    await this.arrive(run);
+    this.touch(run);
   }
 
   private mustOpen(id: string): Run {

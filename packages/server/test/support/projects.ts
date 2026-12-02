@@ -159,7 +159,12 @@ export async function actAsHuman(p: Projects, plans: Pick<PlanService, "pending"
             break;
           }
         }
-        await p.runs.startOp(runId, req.piece, req.opId, "ui");
+        {
+          // Will reads the warnings (out of order, setup, work origin ...) and presses Start anyway
+          const fresh = p.runs.requests().find((r) => r.runId === runId && r.kind === "start_op");
+          if (fresh?.kind === "start_op" && fresh.warnings.length) log.push(`warned:${fresh.warnings.join(" | ")}`);
+        }
+        await p.runs.startOp(runId, req.piece, req.opId, "ui", { acknowledge: true });
         break;
       case "checklist":
         await p.runs.checklistDone(runId, req.piece, req.opId);

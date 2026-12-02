@@ -224,9 +224,12 @@ describe("RunEngine", () => {
     await t.projects.runs.startRun(run.id);
     await t.projects.runs.idle(run.id);
     const r = req(t, run.id);
-    expect(r?.kind === "start_op" && r.blockedBy).toEqual(["Needs T2; the active tool is T1"]);
+    // the tool in the spindle is something to check, not a block: Start asks Will to confirm it
+    expect(r?.kind === "start_op" && r.blockedBy).toEqual([]);
+    expect(r?.kind === "start_op" && r.warnings).toEqual(["Needs T2; the active tool is T1."]);
     await expect(t.projects.runs.startOp(run.id, 1, "op10", "copilot")).rejects.toThrow(/Only a person starts a cut/);
     await expect(t.projects.runs.startOp(run.id, 1, "op10", "mcp")).rejects.toThrow(/Only a person starts a cut/);
+    await expect(t.projects.runs.startOp(run.id, 1, "op10", "ui")).rejects.toThrow(/^Check first: Needs T2; the active tool is T1\./);
     t.ms.tool.tool = 2;
     t.jobs.failNext = "Alarm during job (code 10)";
     await t.projects.runs.startOp(run.id, 1, "op10", "ui");
@@ -270,6 +273,98 @@ describe("RunEngine", () => {
     await until(() => t.projects.runs.get(run.id)!.status === "done");
     expect(reads).toBe(1);
     expect(t.projects.runs.get(run.id)!.pieces[0]!.ops[0]!.values).toEqual({ crown_x55: 14.236, face_x: -12.004 });
+  });
+
+  const TWO_SETUPS = [
+    "name: Two setups",
+    "setups:",
+    "  - { id: s1, name: Vise, wcs: G54 }",
+    "  - { id: s2, name: Rotary, wcs: G55 }",
+    "ops:",
+    "  - { id: op10, title: Clamp, kind: manual, setup: s1, checklist: [a] }",
+    "  - { id: op20, title: Measure the dish, kind: measure, setup: s1, features: [{ name: dish_d, nominal: 30, tol: 0.5 }] }",
+    "  - { id: op30, title: Chuck, kind: manual, setup: s2, checklist: [b] }",
+    '  - { id: op40, title: Check the dish, kind: measure, setup: s2, features: [{ name: stem_d, nominal: 20, tol: 1 }], passIf: ["op20.dish_d > 29"] }',
+    "",
+  ].join("\n");
+
+  /** Answer whatever the cursor asks (checklist / measurement), returning "piece:op". */
+  const answer = async (t: T, runId: string): Promise<string> => {
+    const c = t.projects.runs.get(runId)!.cursor!;
+    const op = t.projects.processes.latest(t.processId)!.ops.find((o) => o.id === c.opId)!;
+    if (op.kind === "manual") await t.projects.runs.checklistDone(runId, c.piece, c.opId);
+    else if (op.kind === "measure") await t.projects.runs.measure(runId, c.piece, c.opId, Object.fromEntries(op.features.map((f) => [f.name, f.nominal])));
+    return `${c.piece}:${c.opId}`;
+  };
+
+  it("setup by setup: every piece through Setup 1's steps, then every piece through Setup 2", async () => {
+    const t = await setup({ process: TWO_SETUPS });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 2, order: "setup_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    const order: string[] = [];
+    for (let i = 0; i < 8; i++) order.push(await answer(t, run.id));
+    expect(order).toEqual(["1:op10", "1:op20", "2:op10", "2:op20", "1:op30", "1:op40", "2:op30", "2:op40"]);
+    expect(t.projects.runs.get(run.id)!.status).toBe("done");
+  });
+
+  it("any step can be chosen: warnings first, then the run goes back to its order", async () => {
+    const t = await setup({ process: TWO_SETUPS });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 2, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    expect(t.projects.runs.get(run.id)!.cursor).toEqual({ piece: 1, opId: "op10" });
+    const chk = await t.projects.runs.checkOp(run.id, 2, "op30");
+    expect(chk.blockedBy).toEqual([]);
+    expect(chk.warnings).toEqual([
+      "It isn't the run's next step (that's piece 1 · Op 10 (Clamp)). The run goes back to its order after this.",
+      "Earlier steps on piece 2 aren't done: Op 10 (Clamp), Op 20 (Measure the dish).",
+    ]);
+    await expect(t.projects.runs.gotoOp(run.id, 2, "op30", "ui")).rejects.toThrow(/^Check first: It isn't the run's next step/);
+    await expect(t.projects.runs.gotoOp(run.id, 2, "op30", "copilot", { acknowledge: true })).rejects.toThrow(/Will needs to confirm/);
+    await t.projects.runs.gotoOp(run.id, 2, "op30", "ui", { acknowledge: true });
+    let r = t.projects.runs.get(run.id)!;
+    expect(r.cursor).toEqual({ piece: 2, opId: "op30" });
+    expect(r.pieces[0]!.ops.find((o) => o.opId === "op10")!.status).toBe("pending"); // left untouched
+    expect(t.projects.runs.requests().find((q) => q.runId === run.id)).toMatchObject({ kind: "checklist", piece: 2, opId: "op30" });
+    await t.projects.runs.checklistDone(run.id, 2, "op30");
+    r = t.projects.runs.get(run.id)!;
+    expect(r.cursor).toEqual({ piece: 1, opId: "op10" }); // back to the order
+    // a finished step can run again: it starts over
+    expect((await t.projects.runs.checkOp(run.id, 2, "op30")).warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^It's already passed on piece 2 at \d\d:\d\d\. Running it again replaces its results\.$/)]));
+    await t.projects.runs.gotoOp(run.id, 2, "op30", "ui", { acknowledge: true });
+    expect(t.projects.runs.get(run.id)!.pieces[1]!.ops.find((o) => o.opId === "op30")!.status).toBe("awaiting_human");
+  });
+
+  it("Run setup: the suggested next steps stay in that setup until every piece has done it", async () => {
+    const t = await setup({ process: TWO_SETUPS });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 2, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    await t.projects.runs.setFocus(run.id, { setupId: "s1", pieces: undefined });
+    const order: string[] = [];
+    for (let i = 0; i < 5; i++) order.push(await answer(t, run.id));
+    // piece major inside the focus (1:op10, 1:op20, 2:op10, 2:op20), then the normal order resumes
+    expect(order).toEqual(["1:op10", "1:op20", "2:op10", "2:op20", "1:op30"]);
+    expect(t.projects.runs.get(run.id)!.focus).toBeUndefined();
+  });
+
+  it("a short run of one step reuses the last values recorded, and says where they came from", async () => {
+    const t = await setup({ process: TWO_SETUPS });
+    const full = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: "first" });
+    await t.projects.runs.startRun(full.id);
+    await answer(t, full.id); // op10
+    await t.projects.runs.measure(full.id, 1, "op20", { dish_d: 29.8 });
+    await t.projects.runs.abortRun(full.id);
+    const short = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined, scope: ["op40"] });
+    expect(short.name).toBe("Two setups: Op 40 Check the dish");
+    expect(short.pieces[0]!.ops.map((o) => o.opId)).toEqual(["op40"]);
+    await t.projects.runs.startRun(short.id);
+    const chk = await t.projects.runs.checkOp(short.id, 1, "op40");
+    expect(chk.warnings).toEqual([expect.stringMatching(/^It uses Dish d from Op 20 \(Measure the dish\), which piece 1 doesn't have: it reuses 29\.8 from piece 1 of "first" at \d\d:\d\d\. That's only right if nothing has moved since\.$/)]);
+    const rec = await t.projects.runs.measure(short.id, 1, "op40", { stem_d: 20 });
+    expect(rec.status).toBe("passed"); // passIf op20.dish_d > 29 used the reused 29.8
+    expect(t.projects.runs.get(short.id)!.status).toBe("done");
+    // a whole setup gets the setup's name
+    const s2 = t.projects.runs.createRun({ processId: t.processId, quantity: 2, order: "setup_major", name: undefined, scope: ["op30", "op40"] });
+    expect(s2.name).toBe("Two setups: Rotary");
   });
 
   it("op-major order sends every piece through an op before the next op", async () => {

@@ -51,6 +51,8 @@ export interface ProjectState {
   suggestions: Suggestion[];
   /** Selected piece in the run board / traveler. */
   selected: PieceSelection | undefined;
+  /** Answers to opCheck (what starting a step now assumes), by "runId|piece|opId". */
+  opChecks: Record<string, { warnings: string[]; blockedBy: string[]; at: number }>;
   selectRun: (runId: string | undefined) => void;
   selectPiece: (sel: PieceSelection | undefined) => void;
 }
@@ -58,6 +60,7 @@ export interface ProjectState {
 export const useProjectStore = create<ProjectState>((set) => ({
   parts: [],
   openPartId: undefined,
+  opChecks: {},
   part: undefined,
   partUpdates: undefined,
   runs: {},
@@ -101,6 +104,8 @@ function summaryOf(p: PartDetail): PartSummary {
  * Handle project-related server messages. Returns true when the message was consumed, so the
  * shell's ws.ts can skip it.
  */
+export const opCheckKey = (runId: string, piece: number, opId: string): string => `${runId}|${piece}|${opId}`;
+
 export function handleProjectMessage(m: ServerMessage): boolean {
   const set = useProjectStore.setState;
   switch (m.type) {
@@ -130,6 +135,9 @@ export function handleProjectMessage(m: ServerMessage): boolean {
       return true;
     case "runs":
       set({ runs: Object.fromEntries(m.runs.map((r) => [r.id, r])) });
+      return true;
+    case "opCheck":
+      set((s) => ({ opChecks: { ...s.opChecks, [opCheckKey(m.runId, m.piece, m.opId)]: { warnings: m.warnings, blockedBy: m.blockedBy, at: Date.now() } } }));
       return true;
     case "process":
       set((s) => ({ processes: { ...s.processes, [m.process.id]: m.process } }));

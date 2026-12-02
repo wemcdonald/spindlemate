@@ -289,7 +289,12 @@ export interface Process {
 // Run, piece, traveler
 // ---------------------------------------------------------------------------
 
-export type RunOrder = "piece_major" | "op_major";
+/**
+ * Which step the run suggests next. piece_major: one piece through every step, then the next piece.
+ * op_major: each step on every piece, then the next step. setup_major: every piece through one
+ * setup's steps, then every piece through the next setup (one fixture change per setup).
+ */
+export type RunOrder = "piece_major" | "op_major" | "setup_major";
 
 export type OpStatus = "pending" | "blocked" | "ready" | "running" | "awaiting_human" | "passed" | "failed" | "skipped" | "overridden";
 
@@ -333,8 +338,12 @@ export interface Run {
   quantity: number;
   order: RunOrder;
   status: RunStatus;
-  /** The piece/op the run is on (undefined when done/draft). */
+  /** The piece/op the run is on (undefined when done/draft). Any step can be chosen; the order picks the next one after it. */
   cursor: { piece: number; opId: string } | undefined;
+  /** A short run's steps (from "Run" in Steps): pieces hold only these; other values reuse the last ones recorded. */
+  scope?: string[] | undefined;
+  /** Keep the suggested next step inside one setup and/or some pieces ("Run setup"); cleared once they're done. */
+  focus?: { setupId: string | undefined; pieces: number[] | undefined } | undefined;
   pieces: Traveler[];
   createdAt: number;
   updatedAt: number;
@@ -344,7 +353,8 @@ export interface Run {
 
 /** What the UI's attention strip / process bar should ask right now. */
 export type HumanRequest =
-  | { kind: "start_op"; runId: string; piece: number; opId: string; title: string; blockedBy: string[] }
+  /** blockedBy: why it can't start. warnings: what to check first (Start asks to confirm them). */
+  | { kind: "start_op"; runId: string; piece: number; opId: string; title: string; blockedBy: string[]; warnings: string[] }
   | { kind: "checklist"; runId: string; piece: number; opId: string; items: string[] }
   | { kind: "measure"; runId: string; piece: number; opId: string; features: ExpectedFeature[] }
   | { kind: "approve_adjust"; runId: string; piece: number; opId: string; diff: OffsetDiff[] }
@@ -436,6 +446,8 @@ export type ProjectServerMessage =
   | { type: "openPart"; partId: string | undefined }
   | { type: "run"; run: Run }
   | { type: "runs"; runs: Run[] }
+  /** Answer to opCheck: why the step can't start, and what to check before starting it. */
+  | { type: "opCheck"; runId: string; piece: number; opId: string; blockedBy: string[]; warnings: string[] }
   | { type: "process"; process: Process }
   | { type: "humanRequests"; requests: HumanRequest[] }
   | { type: "toolState"; tool: ToolState; probe: ProbeState }
@@ -453,11 +465,18 @@ export type ProjectClientMessage =
   | { type: "partPush"; partId: string }
   | { type: "partFact"; partId: string; text: string; tags: string[] }
   | { type: "processSave"; process: Process }
-  | { type: "runCreate"; processId: string; quantity: number; order: RunOrder; name: string | undefined }
+  | { type: "runCreate"; processId: string; quantity: number; order: RunOrder; name: string | undefined; scope?: string[] | undefined; start?: boolean | undefined }
+  /** Suggested next steps stay in this setup / these pieces until they're done ("Run setup"). */
+  | { type: "runFocus"; runId: string; setupId: string | undefined; pieces: number[] | undefined }
+  /** What starting this step now assumes: the server answers with an opCheck message. */
+  | { type: "opCheck"; runId: string; piece: number; opId: string }
+  /** Move the run to this step (any step, in or out of order). `acknowledge`: Will has seen the warnings. */
+  | { type: "opGoto"; runId: string; piece: number; opId: string; acknowledge?: boolean | undefined }
   | { type: "runStart"; runId: string }
   | { type: "runPause"; runId: string }
   | { type: "runAbort"; runId: string }
-  | { type: "opStart"; runId: string; piece: number; opId: string }
+  /** Start a machine step; a step that isn't the current one is moved to first. `acknowledge`: Will has seen the warnings. */
+  | { type: "opStart"; runId: string; piece: number; opId: string; acknowledge?: boolean | undefined }
   | { type: "opChecklistDone"; runId: string; piece: number; opId: string }
   | { type: "opMeasure"; runId: string; piece: number; opId: string; values: Record<string, number> }
   | { type: "opApproveAdjust"; runId: string; piece: number; opId: string }

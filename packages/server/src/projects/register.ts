@@ -192,10 +192,22 @@ export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsW
           return true;
         }
         case "runCreate": {
-          const run = p.runs.createRun({ processId: m.processId, quantity: m.quantity, order: m.order, name: m.name });
+          const run = p.runs.createRun({ processId: m.processId, quantity: m.quantity, order: m.order, name: m.name, scope: m.scope });
           reply({ type: "run", run });
+          if (m.start) await p.runs.startRun(run.id);
           return true;
         }
+        case "runFocus":
+          await p.runs.setFocus(m.runId, { setupId: m.setupId, pieces: m.pieces });
+          return true;
+        case "opCheck": {
+          const r = await p.runs.checkOp(m.runId, m.piece, m.opId);
+          reply({ type: "opCheck", runId: m.runId, piece: m.piece, opId: m.opId, ...r });
+          return true;
+        }
+        case "opGoto":
+          await p.runs.gotoOp(m.runId, m.piece, m.opId, "ui", { acknowledge: m.acknowledge });
+          return true;
         case "runStart":
           await p.runs.startRun(m.runId);
           return true;
@@ -209,7 +221,7 @@ export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsW
           await p.runs.adoptProcess(m.runId, m.version);
           return true;
         case "opStart":
-          await p.runs.startOp(m.runId, m.piece, m.opId, "ui");
+          await p.runs.startOp(m.runId, m.piece, m.opId, "ui", { acknowledge: m.acknowledge });
           return true;
         case "opChecklistDone":
           await p.runs.checklistDone(m.runId, m.piece, m.opId);
