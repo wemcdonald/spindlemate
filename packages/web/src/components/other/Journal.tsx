@@ -4,7 +4,7 @@ import { api, errorMessage } from "../../api.ts";
 import { PLAN_RUNNING_TIP } from "../../gate.ts";
 import { usePlanRunning } from "../../plans.ts";
 import { useStore } from "../../store.ts";
-import { useUi } from "../../ui.ts";
+import { openTab, useUi } from "../../ui.ts";
 import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
 
@@ -192,6 +192,32 @@ function Row({ e }: { e: Entry }) {
   );
 }
 
+/** First-run text: what the panel is for, and one thing to do. */
+function JournalEmpty({ mode }: { mode: "journal" | "console" }) {
+  if (mode === "console") {
+    return (
+      <div className="teach">
+        <b>Nothing sent yet</b>
+        <p>
+          Lines you type below go straight to the machine, and its replies show here. Try <code>$#</code> to read the work offsets.
+        </p>
+        <button className="small" onClick={() => document.querySelector<HTMLInputElement>(".mdi input")?.focus()}>
+          Type a command
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="teach">
+      <b>The journal is empty</b>
+      <p>It records every command, file run, probe and offset change, with what caused it, so you can check or undo what happened.</p>
+      <button className="small" onClick={() => openTab("console")}>
+        Open the Console
+      </button>
+    </div>
+  );
+}
+
 const PAGE = 200;
 
 export function Journal({ mode }: { mode: "journal" | "console" }) {
@@ -269,6 +295,8 @@ export function Journal({ mode }: { mode: "journal" | "console" }) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [entries, mode]);
 
+  const filtered = query.trim() !== "" || (mode === "journal" && kinds.size < KINDS.length);
+
   const toggle = (k: Kind) =>
     setKinds((s) => {
       const n = new Set(s);
@@ -308,7 +336,7 @@ export function Journal({ mode }: { mode: "journal" | "console" }) {
         {entries.map((e) => (
           <Row key={e.key} e={e} />
         ))}
-        {entries.length === 0 && <div className="empty">{loading ? "Loading…" : "Nothing matches."}</div>}
+        {entries.length === 0 && (loading || filtered ? <div className="empty">{loading ? "Loading…" : "Nothing matches."}</div> : <JournalEmpty mode={mode} />)}
         {mode === "journal" && next !== undefined && (
           <div className="jmore">
             <button className="small" disabled={loading} title="Load earlier entries" onClick={() => void load(next)}>

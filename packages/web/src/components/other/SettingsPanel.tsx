@@ -9,7 +9,7 @@ import { useProjectStore } from "../../projectStore.ts";
 import { useUi } from "../../ui.ts";
 import { DEFAULT_ROTARY_DIMS, type RotaryDims } from "../../bed/rotary.ts";
 
-type WritableKey = "safety" | "approvalMode" | "ai" | "camera";
+type WritableKey = "safety" | "approvalMode" | "ai" | "camera" | "features";
 
 async function save(key: WritableKey, body: unknown, label: string): Promise<boolean> {
   try {
@@ -486,10 +486,97 @@ function RotarySection() {
   );
 }
 
+/** Plain words for suggestion triggers (FeatureSettings.neverSuggest holds their ids). */
+const TRIGGER_LABEL: Record<string, string> = {
+  file_repeat: "Running the same file again",
+  multi_file_session: "Several files with hand work in between",
+  probe_then_typed_offset: "A probe followed by an offset typed by hand",
+  repo_without_process: "A repo or folder with no steps yet",
+  wcs_changed_since_last_run: "A WCS that changed since the file last ran",
+  manual_tool_calibrate: "Measuring the tool length by hand after a tool change",
+};
+
+function FeatureRow(props: { name: string; what: string; status: string; on: boolean | undefined }) {
+  return (
+    <li className="feat">
+      <div>
+        <b>{props.name}</b>
+        <span className="dim small">{props.what}</span>
+      </div>
+      <span className={`chip ${props.on === true ? "ok" : props.on === false ? "" : "faint"}`}>{props.status}</span>
+    </li>
+  );
+}
+
+/** Settings → Features: the opt-in helpers, what each does, and whether it's on. */
+function FeaturesSection({ settings }: { settings: PublicSettings }) {
+  const parts = useProjectStore((s) => s.parts.length);
+  // shown at once while saving; the server's broadcast settles it (a failed save falls back)
+  const [pending, setPending] = useState<PublicSettings["features"] | undefined>(undefined);
+  const f = pending ?? settings.features;
+  const busy = pending !== undefined;
+  const put = async (next: PublicSettings["features"]) => {
+    setPending(next);
+    await save("features", next, "Features");
+    setPending(undefined);
+  };
+  const tokens = settings.mcpTokens.length;
+  return (
+    <fieldset className="settings-section features" aria-labelledby="features-legend">
+      <legend id="features-legend">Features</legend>
+      <p className="dim small">Optional helpers on top of the plain controller. Jogging, running files and the safety checks work without any of them.</p>
+      <label className="feat-toggle">
+        <input type="checkbox" checked={f.suggestions} disabled={busy} onChange={(e) => void put({ ...f, suggestions: e.target.checked })} />
+        <span>
+          <b>Suggestions</b>
+          <span className="dim small">The lightbulb in the top bar offers help when something you did could be saved or automated, like running the same file twice. One at a time.</span>
+        </span>
+      </label>
+      {f.neverSuggest.length > 0 && (
+        <div className="never">
+          <div className="lbl">Not suggested again</div>
+          <ul>
+            {f.neverSuggest.map((t) => (
+              <li key={t}>
+                <span>{TRIGGER_LABEL[t] ?? t}</span>
+                <button className="small" disabled={busy} title="Offer this kind of suggestion again" onClick={() => void put({ ...f, neverSuggest: f.neverSuggest.filter((x) => x !== t) })}>
+                  Allow again
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <ul className="feats" aria-label="Optional features">
+        <FeatureRow
+          name="Copilot"
+          what="Chat about the machine and the loaded file. Anything that moves the machine is a plan that waits for your OK."
+          status={settings.ai.hasApiKey ? "API key set" : "no API key saved"}
+          on={settings.ai.hasApiKey}
+        />
+        <FeatureRow name="Parts and runs" what="Keep a job's files, setups and steps so you can make it again, with a piece count and a traveler per piece." status={parts > 0 ? `${parts} Part${parts === 1 ? "" : "s"}` : "no Parts yet"} on={parts > 0} />
+        <FeatureRow name="Camera" what="Watch the bed through the Z1's built-in camera (More → Camera)." status="Z1 camera" on={true} />
+        <FeatureRow name="MCP access" what="Let outside AI agents read the machine and propose plans, each with its own token (see MCP access below)." status={tokens > 0 ? `${tokens} token${tokens === 1 ? "" : "s"}` : "no tokens"} on={tokens > 0} />
+        <FeatureRow name="Notifications" what="An alert on your phone when a run needs you." status="not yet" on={undefined} />
+      </ul>
+      <p className="dim small">
+        Safety features are always on and aren't listed: jogs stop at the travel limits, <code>G10 L2</code> is never sent (on the Z1 it clears the tool length), probe registration is tracked, and every offset change goes in the journal with its cause.
+      </p>
+    </fieldset>
+  );
+}
+
+function FeaturesBlock() {
+  const settings = useStore((s) => s.settings);
+  if (!settings) return null;
+  return <FeaturesSection settings={settings} />;
+}
+
 export function SettingsPanel() {
   return (
     <div className="tab-pad settings">
       <MachineSection />
+      <FeaturesBlock />
       <RotarySection />
       <SettingsBody />
     </div>
