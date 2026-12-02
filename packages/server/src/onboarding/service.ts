@@ -261,7 +261,7 @@ export class DraftService {
       const text = this.readRepo(h, partId, src.path).toString("utf8");
       return new TextEncoder().encode(rewriteWcs(text, src.rewrite.from, src.rewrite.to));
     }
-    throw new DraftError(`${path} has no source.`, h.draft.id);
+    throw new DraftError(`${path} isn't a file from the session or the library, so there is nothing to copy into the part.`, h.draft.id);
   }
 
   private readRepo(h: Held, partId: string, path: string): Buffer {

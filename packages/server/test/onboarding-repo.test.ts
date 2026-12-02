@@ -177,6 +177,12 @@ describe("draftFromScan: the bracket repo (M3)", () => {
     expect(c.verdict).toBe("blocked");
     expect(c.steps[1]!.categories).toContain("out_of_travel");
   });
+
+  it("keeps a G10 L2 from a probe file as written, and the classifier blocks it", () => {
+    const r = probeLinesToPlan(["G91", "G38.2 Z-10 F100", "G10 L2 P1 Z-40"], { title: "t", summary: "s", start: "G54" })!;
+    expect(r.plan.steps[2]).toMatchObject({ description: "Offset write as the file has it (G10 L2 P1 Z-40)", gcode: ["G10 L2 P1 Z-40"] });
+    expect(classifyPlan(snapshot(), r.plan.steps, DEFAULT_SAFETY_CONFIG).steps[2]!.categories).toContain("unsafe_offset");
+  });
 });
 
 describe("draftFromScan: no README (plate)", () => {

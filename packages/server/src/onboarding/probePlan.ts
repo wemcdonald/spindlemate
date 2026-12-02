@@ -135,6 +135,11 @@ export function probeLinesToPlan(lines: string[], o: { title: string; summary: s
       });
       continue;
     }
+    if (/\bG\s*0*(10|92)(?![\d])/.test(up)) {
+      // G10 L2 / G92 and friends: kept as written; the classifier blocks G10 L2 on the Z1.
+      push({ step: { description: `Offset write as the file has it (${code})`, gcode: [code], risk: "high" }, mergeable: false });
+      continue;
+    }
     if (sel && !motion) {
       active = `G${sel[1]}` as WcsSlot;
       selectedHere = true;
