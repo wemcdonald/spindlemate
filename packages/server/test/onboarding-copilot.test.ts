@@ -260,6 +260,17 @@ describe("onboarding plugin: draftShown and the empty session", () => {
     expect(onb.shown()).toBe(d.id);
     onb.publish(d);
     expect(broadcasts.at(-1)).toMatchObject({ type: "draft", draft: { id: d.id } });
+
+    // a save the suggested answers can't finish: the draft as it is now (blanks to fill), then why
+    const n = replies.length;
+    await send({ type: "draftSave", draftId: d.id });
+    const [now, why] = replies.slice(n) as [Extract<ServerMessage, { type: "draft" }>, Extract<ServerMessage, { type: "draftError" }>];
+    expect(now.type).toBe("draft");
+    expect(now.draft.questions.find((q) => q.id === "q-offset-s9")?.answer).toBe("measured");
+    expect(now.draft.ops.some((o) => o.op.kind === "measure")).toBe(true);
+    expect(why).toMatchObject({ type: "draftError", draftId: d.id, reason: undefined });
+    expect(why.message).toMatch(/say what you measure and what it should be/);
+
     await send({ type: "draftDiscard", draftId: d.id });
     expect(onb.shown()).toBeUndefined();
   });

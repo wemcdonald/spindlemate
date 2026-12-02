@@ -220,6 +220,10 @@ export function createOnboarding(o: OnboardingDeps): Onboarding {
               log("server", "notify", { level: "success", title, body });
               broadcast({ type: "notify", level: "success", title, body });
             } catch (e) {
+              // a failed save may have given open questions their suggested answers (and the
+              // steps those add, e.g. measure blanks): send the draft as it is now, then why
+              const now = drafts.get(m.draftId);
+              if (now) reply({ type: "draft", draft: now });
               fail(e);
             }
             return true;
