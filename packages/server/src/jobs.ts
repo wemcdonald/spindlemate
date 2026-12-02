@@ -5,6 +5,8 @@ import type { Library } from "./library.js";
 
 export const SD_GCODE_DIR = "/sd/gcodes";
 
+const ACTIVE: ReadonlySet<JobState["phase"]> = new Set(["uploading", "starting", "running", "paused", "toolchange"]);
+
 const IDLE: JobState = { phase: "idle", path: undefined, libraryId: undefined, upload: undefined, message: undefined, startedAt: undefined, endedAt: undefined };
 
 export interface JobEvents {
@@ -17,16 +19,27 @@ export interface JobEvents {
  * Firmware silently ignores `play` when not homed, so we confirm the start by
  * watching for Run/progress within startTimeoutMs.
  */
+/** Where the job state is kept so a restart knows which file the machine is playing. */
+export interface JobMemory {
+  load(): JobState | undefined;
+  save(s: JobState): void;
+}
+
 export class JobService extends EventEmitter<JobEvents> {
   private s: JobState = IDLE;
   private startTimer: NodeJS.Timeout | undefined;
+  /** The job that was active when the server last stopped, until the first status shows what became of it. */
+  private before: JobState | undefined;
 
   constructor(
     private driver: MachineDriver,
     private library: Library,
     private startTimeoutMs = 4000,
+    private memory: JobMemory | undefined = undefined,
   ) {
     super();
+    const saved = memory?.load();
+    if (saved && ACTIVE.has(saved.phase)) this.before = saved;
     driver.on("status", (st) => this.onStatus(st));
   }
 
@@ -36,11 +49,16 @@ export class JobService extends EventEmitter<JobEvents> {
 
   private set(patch: Partial<JobState>): void {
     this.s = { ...this.s, ...patch };
+    this.changed();
+  }
+
+  private changed(): void {
+    this.memory?.save(this.s);
     this.emit("job", this.s);
   }
 
   private busy(): boolean {
-    return ["uploading", "starting", "running", "paused", "toolchange"].includes(this.s.phase);
+    return ACTIVE.has(this.s.phase);
   }
 
   /** A job is uploading, starting, running, paused or at a tool change. */
@@ -120,11 +138,21 @@ export class JobService extends EventEmitter<JobEvents> {
 
   private onStatus(st: MachineStatus): void {
     const p = this.s.phase;
-    // Adopt a job started elsewhere (e.g. Makera Studio) so progress still shows.
+    // Adopt a job started elsewhere (e.g. Makera Studio) so progress still shows. A job this
+    // server started before it restarted keeps its file name.
     if (p === "idle" || p === "done" || p === "failed" || p === "aborted") {
+      const before = this.before;
+      this.before = undefined;
       if (st.progress && (st.state === "Run" || st.state === "Hold" || st.state === "Pause" || st.state === "Tool")) {
-        this.s = { ...IDLE, phase: phaseFor(st.state), startedAt: Date.now() - st.progress.elapsedSec * 1000, message: "Job started outside this server" };
-        this.emit("job", this.s);
+        const startedAt = Date.now() - st.progress.elapsedSec * 1000;
+        this.s = before && before.phase !== "uploading" ? { ...before, phase: phaseFor(st.state), upload: undefined, message: undefined } : { ...IDLE, phase: phaseFor(st.state), startedAt, message: "Job started outside this server" };
+        this.changed();
+      } else if (before) {
+        const name = before.path?.split("/").pop() ?? "The job";
+        const msg = before.phase === "uploading" || before.phase === "starting" ? `${name} didn't start: the server restarted first` : `${name} ended while the server was restarting, so it couldn't see how`;
+        this.s = { ...before, phase: "idle", upload: undefined, message: msg, endedAt: Date.now() };
+        this.changed();
+        this.emit("notify", "warning", "Job ended during a restart", msg);
       }
       return;
     }

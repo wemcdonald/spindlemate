@@ -263,7 +263,7 @@ async function proposeAdjustment(p: Projects, v: ProjectViews, input: z.output<t
   return {
     runId: run.id,
     diff: r.diff,
-    note: r.replaced ? "Replaced the adjust op's computed diff; Will approves it in the UI." : "Shown to Will as an adjustment to approve; nothing changes on the machine until he does.",
+    note: r.replaced ? "Replaced the adjust op's computed diff; Will approves it in the UI." : "Shown to Will as an adjustment to approve; nothing changes on the machine until Will approves it.",
   };
 }
 
@@ -277,12 +277,12 @@ async function runNextOp(p: Projects, v: ProjectViews, runId: string | undefined
   const op = p.processes.get(run.processId, run.processVersion)?.ops.find((o) => o.id === req.opId);
   if (op?.kind === "cut") {
     p.runs.emit("notify", "info", `Ready to start ${op.label}: ${op.title}`, req.blockedBy.length ? `Blocked: ${req.blockedBy.join("; ")}` : "Press Start when the machine and stock are ready.");
-    return { runId: run.id, request: req, note: "Cuts are only started by Will. I asked him to press Start." };
+    return { runId: run.id, request: req, note: "Cuts are only started by Will. I asked Will to press Start." };
   }
   if (req.blockedBy.length) return { runId: run.id, request: req, note: `Blocked: ${req.blockedBy.join("; ")}` };
   if (req.warnings.length) {
     p.runs.emit("notify", "warning", `Check before ${op?.label ?? req.opId}: ${op?.title ?? ""}`, req.warnings.join(" "));
-    return { runId: run.id, request: req, note: `Will has to confirm this step first (it assumes things that may not hold): ${req.warnings.join(" ")} I asked him to start it in the UI.` };
+    return { runId: run.id, request: req, note: `Will has to confirm this step first (it assumes things that may not hold): ${req.warnings.join(" ")} I asked Will to start it in the UI.` };
   }
   if (holder) {
     const refusal = p.lock.require(holder);
@@ -450,7 +450,7 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
     ),
     tool(
       "propose_adjustment",
-      "Propose offset changes for the current op of a run (e.g. finish allowance as a G55.Z shift). Shown to Will as a diff; applied with G10 L20 only after he approves. Needs the AI lock.",
+      "Propose offset changes for the current op of a run (e.g. finish allowance as a G55.Z shift). Shown to Will as a diff; applied with G10 L20 only after Will approves. Needs the AI lock.",
       adjustmentSchema,
       async (i, conv) => proposeAdjustment(p, v, i, "copilot", p.agents.holderFor(conv), partFor(conv)),
     ),

@@ -9,8 +9,10 @@ export interface PlanActions {
   approve: (id: string) => void;
   decline: (id: string) => void;
   continue: (id: string) => void;
+  /** After a restart cut a step short: go on from the next step instead of running it again. */
+  skip: (id: string) => void;
   stop: () => void;
-  /** End the plan at a confirm prompt without touching the machine. */
+  /** End the plan at a confirm prompt (or after a restart) without touching the machine. */
   cancel: (id: string) => void;
 }
 
@@ -288,7 +290,31 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
           </div>
         </div>
       )}
-      {pause && pause.kind !== "confirm" && (
+      {pause?.kind === "restarted" && (
+        <div className="confirmq warnq" role="alert">
+          <div>{pause.message}</div>
+          <div className="btnrow">
+            {pause.partial ? (
+              <>
+                <button className="primary" title="Run this step again from its start, checked against the machine first" onClick={() => actions.continue(plan.id)}>
+                  Run step {pause.step + 1} again
+                </button>
+                <button title="Leave this step as it is and go on from the next one" onClick={() => actions.skip(plan.id)}>
+                  Skip step {pause.step + 1}
+                </button>
+              </>
+            ) : (
+              <button className="primary" title="Carry on from this step" onClick={() => actions.continue(plan.id)}>
+                Continue
+              </button>
+            )}
+            <button className="danger" title="End the plan here without touching the machine" onClick={() => actions.cancel(plan.id)}>
+              Cancel plan
+            </button>
+          </div>
+        </div>
+      )}
+      {pause && pause.kind !== "confirm" && pause.kind !== "restarted" && (
         <div className="confirmq warnq" role="alert">
           <div>
             Paused ({pause.kind.replace("_", " ")}): {pause.message}

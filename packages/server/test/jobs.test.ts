@@ -55,6 +55,32 @@ async function setup() {
 const GCODE = new TextEncoder().encode(Array.from({ length: 200 }, (_, i) => `G1 X${-i * 0.1} F500`).join("\n"));
 
 describe("JobService vs fake-z1", () => {
+  it("a job playing across a server restart keeps its file name; one that ended meanwhile says so", async () => {
+    const { driver, library, jobs, fake } = await setup();
+    const mem = new Map<string, JobState>();
+    const memory = { load: () => mem.get("job"), save: (s: JobState) => void mem.set("job", s) };
+    const first = new JobService(driver, library, 1500, memory);
+    await driver.home("ui");
+    await until(() => fake.homed && driver.lastStatus?.state === "Idle");
+    const f = library.add("my part.nc", GCODE);
+    await first.runLibraryFile(f.id, "ui");
+    await until(() => first.state.phase === "running");
+    // The server restarts while the machine plays the file.
+    const second = new JobService(driver, library, 1500, memory);
+    await until(() => second.state.phase === "running");
+    expect(second.state).toMatchObject({ path: "/sd/gcodes/my part.nc", libraryId: f.id, message: undefined });
+    await until(() => second.state.phase === "done");
+    void jobs;
+    // A job that was active in memory but the machine is idle: it ended while the server was down.
+    mem.set("job", { ...second.state, phase: "running" });
+    const third = new JobService(driver, library, 1500, memory);
+    const notes: string[] = [];
+    third.on("notify", (_l, _t, body) => notes.push(body ?? ""));
+    await until(() => third.state.message !== undefined);
+    expect(third.state.phase).toBe("idle");
+    expect(notes).toEqual(["my part.nc ended while the server was restarting, so it couldn't see how"]);
+  });
+
   it("uploads and runs a library file to completion", async () => {
     const { driver, library, jobs, phases, notes, fake } = await setup();
     await driver.home("ui");

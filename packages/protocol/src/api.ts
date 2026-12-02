@@ -241,7 +241,7 @@ export type CopilotClientMessage =
   /** `confirmFirst`: the Run press also answers step 1's question (its prompt is shown next to Run). */
   | { type: "planApprove"; id: string; confirmFirst?: boolean }
   | { type: "planDecline"; id: string }
-  | { type: "planContinue"; id: string }
+  | { type: "planContinue"; id: string; /** after a restart cut a step short: skip it instead of running it again */ skip?: boolean | undefined }
   | { type: "planStop" }
   /** End a plan at a confirm prompt without touching the machine (else behaves like stop). */
   | { type: "planCancel"; id: string }

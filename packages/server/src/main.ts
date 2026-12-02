@@ -26,7 +26,7 @@ import { registerProjects } from "./projects/register.js";
 import { copilotDraftTools, withDraftContext } from "./onboarding/copilot.js";
 import { createOnboarding } from "./onboarding/plugin.js";
 import { copilotAgentHooks, copilotProjectTools, mcpHolder, mcpProjectTools, ProjectViews } from "./projects/tools.js";
-import type { WcsSlot } from "@mc/protocol";
+import type { JobState, WcsSlot } from "@mc/protocol";
 
 const env = process.env;
 const readOnly = env["READ_ONLY"] !== "0";
@@ -48,7 +48,7 @@ const driver = new MachineDriver({
   homedMemory: { load: () => settings.get("homed"), save: (r) => settings.set("homed", r) },
 });
 const library = new Library(store.db, env["FILES_DIR"] ?? fileURLToPath(new URL("../../../data/files", import.meta.url)), analyzeGcode);
-const jobs = new JobService(driver, library);
+const jobs = new JobService(driver, library, undefined, { load: () => store.getState<JobState>("job"), save: (s) => store.setState("job", s) });
 const auth = new Auth(store.db, settings);
 const camera = new CameraBroker(
   new Z1CameraSource({ host: () => driver.host, socketFactory: socketFactoryFor(transport) }),

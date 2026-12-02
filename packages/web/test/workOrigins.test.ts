@@ -11,7 +11,7 @@ const proc = {
     { id: "s1", name: "Setup 1: vise", wcs: "G54", fixtureId: undefined, stock: undefined, clearanceZ: undefined, model: undefined },
     { id: "s2", name: "Setup 2: rotary", wcs: "G54", fixtureId: undefined, stock: undefined, clearanceZ: undefined, model: undefined },
   ],
-  ops: [{ id: "op50", label: "Op 50", title: "Probe file", kind: "cut", setupId: "s2", requires: [], passIf: [], notes: undefined, file: "a.nc", segment: undefined, expect: [], stores: { crown_x55: { label: "Crown height at X55, A0°", from: "G59.Z" } } }],
+  ops: [{ id: "op50", label: "Op 50", title: "Probe file", kind: "cut", setupId: "s2", requires: [], passIf: [], notes: undefined, file: "a.nc", segment: undefined, expect: [], stores: { crown_x55: { label: "Crown height at X55, A0°", from: "G59.Z" }, crown_a90: { label: "Crown height at X55, A90°", from: "G59.1.Z" } } }],
 } as unknown as Process;
 
 describe("work origin picker rows", () => {
@@ -24,6 +24,9 @@ describe("work origin picker rows", () => {
     expect(originValues(g54)).toBe("X -100 · Y -90 · Z -46.327");
     const g59 = rows.find((r) => r.wcs === "G59")!;
     expect(originUse(g59)).toBe("probe data");
+    // G59.1 is its own slot, not G59's
+    expect(g59.holds).toEqual(["Crown height at X55, A0°"]);
+    expect(rows.find((r) => r.wcs === "G59.1")!.holds).toEqual(["Crown height at X55, A90°"]);
     expect(originDetail(g59)).toBe("Crown height at X55, A0°");
     const g57 = rows.find((r) => r.wcs === "G57")!;
     expect(g57.set).toBe(false);

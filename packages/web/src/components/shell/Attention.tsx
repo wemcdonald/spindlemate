@@ -124,6 +124,21 @@ export function attentionItems(s: UiState): AttentionItem[] {
           { label: "Show", kind: "plain", run: () => selectStep({ planId: p.id, step: pause.step }) },
         ],
       });
+    } else if (pause.kind === "restarted") {
+      out.push({
+        key: `plan-${p.id}-restarted-${pause.step}`,
+        level: "warn",
+        fromRun: false,
+        title: pause.message,
+        detail: `${p.title} · step ${pause.step + 1} of ${p.steps.length}`,
+        progress: undefined,
+        actions: [
+          { label: pause.partial ? `Run step ${pause.step + 1} again` : "Continue", kind: "primary", run: () => planActions.continue(p.id) },
+          ...(pause.partial ? [{ label: `Skip step ${pause.step + 1}`, kind: "plain" as const, run: () => planActions.skip(p.id) }] : []),
+          { label: "Cancel plan", kind: "plain", run: () => planActions.cancel(p.id) },
+          { label: "Show", kind: "plain", run: () => selectStep({ planId: p.id, step: pause.step }) },
+        ],
+      });
     } else {
       out.push({
         key: `plan-${p.id}-${pause.kind}`,

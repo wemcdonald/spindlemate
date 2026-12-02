@@ -360,6 +360,7 @@ test("suggestions: light theme, closes on outside click", async ({ page }) => {
   await open(page, { theme: "light" });
   await tap.ready;
   await showFileOnBed(page);
+  await expect(page.getByRole("button", { name: "Suggestions (none)" })).toBeVisible();
   tap.inject({ type: "suggestions", suggestions: [SUGGESTION] });
   await page.getByRole("button", { name: "Suggestions (1)" }).click();
   const pop = page.getByRole("dialog", { name: "Suggestion" });
@@ -373,6 +374,8 @@ test("a draft suggestion asks for the draft and opens the sheet beside the Copil
   const tap = await tapSocket(page);
   await open(page, { theme: "dark" });
   await tap.ready;
+  // the server's own (empty) list first, so it can't replace the injected one
+  await expect(page.getByRole("button", { name: "Suggestions (none)" })).toBeVisible();
   tap.inject({ type: "suggestions", suggestions: [SUGGESTION] });
   await page.getByRole("button", { name: "Suggestions (1)" }).click();
   await page.getByRole("dialog", { name: "Suggestion" }).getByRole("button", { name: "Make a Part from today" }).click();

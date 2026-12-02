@@ -347,14 +347,90 @@ describe("PlanService", () => {
     void driver;
   });
 
-  it("persists plans and marks orphaned active plans failed on restart", async () => {
+  const restart = (svc: PlanService, driver: ScriptedDriver, store: Store) => new PlanService({ ...(svc as unknown as { deps: ConstructorParameters<typeof PlanService>[0] }).deps, driver, store });
+
+  it("a plan paused at a question comes back paused there after a restart; Continue carries on", async () => {
     const { svc, store, driver } = setup();
     const p = await svc.submit(zProbe, "mcp");
     await svc.approve(p.id);
     await until(() => p.status === "paused");
-    const svc2 = new PlanService({ ...((svc as unknown as { deps: ConstructorParameters<typeof PlanService>[0] }).deps), driver, store });
-    expect(svc2.get(p.id)?.status).toBe("failed");
+    expect(p.pause).toMatchObject({ kind: "confirm", step: 1 });
+    const svc2 = restart(svc, driver, store);
+    const back = svc2.get(p.id)!;
+    expect(back.status).toBe("paused");
+    expect(back.pause).toMatchObject({ kind: "confirm", step: 1 });
+    expect(svc2.active?.id).toBe(p.id);
     expect(svc2.list(5).length).toBe(1);
+    driver.probeZ = -50;
+    svc2.continue(p.id);
+    await until(() => back.pause?.kind === "confirm" && back.pause.step === 2);
+    svc2.continue(p.id);
+    await until(() => back.status === "done");
+    expect(back.results["stockTop"]?.value).toBe(-50);
+  });
+
+  it("a step cut short by a restart waits for Will: skip it, or run it again from its start", async () => {
+    const { svc, store, driver } = setup();
+    const p = await svc.submit(zProbe, "mcp");
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    // As if the server died while step 2 was moving.
+    const mid = JSON.parse(JSON.stringify(p)) as Plan;
+    mid.status = "running";
+    mid.pause = undefined;
+    mid.current = 1;
+    mid.steps[1]!.status = "running";
+    mid.steps[1]!.startedAt = Date.now();
+    const save = (pl: Plan) => store.db.prepare("UPDATE plans SET status = ?, json = ? WHERE id = ?").run(pl.status, JSON.stringify(pl), pl.id);
+    save(mid);
+    const sent = driver.sent.length;
+    const svc2 = restart(svc, driver, store);
+    const back = svc2.get(p.id)!;
+    expect(back.pause).toMatchObject({ kind: "restarted", step: 1, partial: true });
+    expect(back.pause?.kind === "restarted" && back.pause.message).toMatch(/during step 2 \(Move down 20 mm\)/);
+    expect(back.steps[1]!.status).toBe("pending");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(driver.sent.length).toBe(sent); // nothing moves on its own
+    expect(() => svc2.continue(p.id, "ui", { skip: true })).not.toThrow();
+    await until(() => back.pause?.kind === "confirm");
+    expect(back.pause).toMatchObject({ kind: "confirm", step: 2 });
+    expect(back.steps[1]!.status).toBe("skipped");
+    expect(driver.sent.slice(sent)).toEqual([]);
+
+    // Again, this time running the step again: no second question for it.
+    save(mid);
+    const svc3 = restart(svc, driver, store);
+    const again = svc3.get(p.id)!;
+    expect(() => svc3.continue(p.id, "ui", { skip: false })).not.toThrow();
+    await until(() => again.pause?.kind === "confirm" && again.pause.step === 2);
+    expect(again.steps[1]!.status).toBe("done");
+    expect(driver.sent.slice(sent)).toContain("G53 G0 Z-21");
+  });
+
+  it("after a restart, proposed plans still wait for approval, and Cancel ends a restarted plan without touching the machine", async () => {
+    const { svc, store, driver } = setup();
+    const proposed = await svc.submit(zProbe, "copilot");
+    expect(proposed.status).toBe("proposed");
+    const svc2 = restart(svc, driver, store);
+    expect(svc2.pending().map((x) => [x.id, x.status])).toEqual([[proposed.id, "proposed"]]);
+    driver.probeZ = -50;
+    await svc2.approve(proposed.id);
+    await until(() => svc2.get(proposed.id)!.status === "paused");
+    // between steps 1 and 2 when the server stopped
+    const mid = JSON.parse(JSON.stringify(svc2.get(proposed.id))) as Plan;
+    mid.status = "running";
+    mid.pause = undefined;
+    mid.steps[1]!.status = "pending";
+    store.db.prepare("UPDATE plans SET status = 'running', json = ? WHERE id = ?").run(JSON.stringify(mid), mid.id);
+    const svc3 = restart(svc, driver, store);
+    const back = svc3.get(proposed.id)!;
+    expect(back.pause).toMatchObject({ kind: "restarted", step: 1, partial: false });
+    expect(() => svc3.continue(back.id, "ui", { skip: true })).toThrow(/Only a step the server restart interrupted/);
+    const rt = driver.realtimes.length;
+    await svc3.cancel(back.id);
+    expect(back.status).toBe("aborted");
+    expect(driver.realtimes.length).toBe(rt);
+    expect(svc3.active).toBeUndefined();
   });
 });
 

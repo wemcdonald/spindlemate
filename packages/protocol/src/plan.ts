@@ -142,7 +142,9 @@ export type PauseReason =
   | { kind: "probe_failed"; step: number; message: string }
   | { kind: "deviation"; step: number; message: string }
   | { kind: "link_lost"; step: number; message: string }
-  | { kind: "hold"; step: number; message: string };
+  | { kind: "hold"; step: number; message: string }
+  /** The server restarted while the plan was active. `partial`: the step had started, so some of it may have run. */
+  | { kind: "restarted"; step: number; message: string; partial: boolean };
 
 export interface Plan {
   id: string;

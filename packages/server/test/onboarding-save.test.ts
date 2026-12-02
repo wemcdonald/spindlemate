@@ -70,6 +70,22 @@ describe("draftSave, repo origin", () => {
     expect(r.store.page({ before: undefined, limit: 1, type: "draft.saved", source: undefined })[0]?.payload).toMatchObject({ recommendedApplied: [expect.stringMatching(/Yes, restore per setup$/)] });
   });
 
+  it("a draft being reviewed survives a server restart, answers and edits included", async () => {
+    const r = await rig();
+    const part = await r.parts.import(r.src, undefined);
+    const d = r.drafts.fromPart(part.id);
+    r.drafts.answer(d.id, "q-wcs-g54", "own_wcs");
+    const edited = r.drafts.update({ ...r.drafts.get(d.id)!, name: "Bracket, reviewed" });
+    // Restart: a new service over the same database.
+    const again = new DraftService({ parts: r.parts, processes: r.processes, library: r.library, store: r.store });
+    expect(again.get(d.id)).toEqual(edited);
+    const saved = await again.save(d.id);
+    expect(saved.process.name).toBe("Bracket, reviewed");
+    expect(saved.process.setups.map((s) => s.wcs)).toEqual(["G54", "G55"]);
+    // Saved drafts are gone after the next restart too.
+    expect(new DraftService({ parts: r.parts, processes: r.processes, library: r.library, store: r.store }).get(d.id)).toBeUndefined();
+  });
+
   it("own_wcs writes controller copies with G55 in the code (comments untouched) and commits them", async () => {
     const r = await rig();
     const part = await r.parts.import(r.src, undefined);

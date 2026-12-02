@@ -190,8 +190,14 @@ export type OpKind = "cut" | "probe" | "manual" | "measure" | "adjust" | "align"
 export interface StoredValue {
   /** what it measures, in plain words: "Crown height at X55, A0°" */
   label: string;
-  /** where the file puts it: a work origin and axis, "G59.Z" */
+  /** where the file puts it: a work origin and axis, "G59.Z" or "G59.1.Z" */
   from: string;
+}
+
+/** "G59.1.Z" → { slot: "G59.1", axis: "Z" }: the axis is after the last dot. Undefined if malformed. */
+export function storedSlot(from: string): { slot: string; axis: "X" | "Y" | "Z" | "A" | "B" } | undefined {
+  const m = /^(G5[4-9](?:\.[1-3])?)\.([XYZAB])$/i.exec(from.trim());
+  return m ? { slot: m[1]!.toUpperCase(), axis: m[2]!.toUpperCase() as "X" | "Y" | "Z" | "A" | "B" } : undefined;
 }
 
 interface OpBase {

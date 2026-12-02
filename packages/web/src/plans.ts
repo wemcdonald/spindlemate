@@ -9,6 +9,7 @@ export const planActions: PlanActions = {
   approve: (id) => send({ type: "planApprove", id, confirmFirst: true }),
   decline: (id) => send({ type: "planDecline", id }),
   continue: (id) => send({ type: "planContinue", id }),
+  skip: (id) => send({ type: "planContinue", id, skip: true }),
   stop: () => send({ type: "planStop" }),
   cancel: (id) => send({ type: "planCancel", id }),
 };

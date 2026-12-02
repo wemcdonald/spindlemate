@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import { workOriginName, type CaptureSpec, type ExpectedFeature, type Gate, type Op, type OpKind, type PartDetail, type PlanInput, type Process, type Requirement, type StepInput, type StoredValue, type WcsSlot } from "@mc/protocol";
+import { storedSlot, workOriginName, type CaptureSpec, type ExpectedFeature, type Gate, type Op, type OpKind, type PartDetail, type PlanInput, type Process, type Requirement, type StepInput, type StoredValue, type WcsSlot } from "@mc/protocol";
 import { NumIn, NumOrExprIn, ProblemList } from "./bits.tsx";
 import { ROUTINES, routineInfo } from "./routines.ts";
 import { blankFeature, changeKind, earlierValues, exprRefs, KIND_INFO, KIND_ORDER, ownValues, WCS_SLOTS, type ValueRef } from "./stepModel.ts";
@@ -478,7 +478,7 @@ function StoredList({ stores, onChange }: { stores: Record<string, StoredValue> 
   return (
     <div className="pv-list">
       {list.map(([k, v], i) => {
-        const [slot = "G59", axis = "Z"] = v.from.split(".");
+        const { slot, axis } = storedSlot(v.from) ?? { slot: "G59", axis: "Z" };
         const set = (patch: Partial<StoredValue>) => rebuild(list.map((x, j) => (j === i ? [x[0], { ...x[1], ...patch }] : x)));
         return (
           <div key={i} className="pv-named pv-named-l">

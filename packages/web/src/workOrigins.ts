@@ -1,4 +1,4 @@
-import { WORK_ORIGINS, workOriginName, workOriginNumber, type Process, type WcsName, type WcsOffset } from "@mc/protocol";
+import { storedSlot, WORK_ORIGINS, workOriginName, workOriginNumber, type Process, type WcsName, type WcsOffset } from "@mc/protocol";
 
 /**
  * What each work origin (G54 … G59.3) holds, for the Work origin picker: which of the open Part's
@@ -32,7 +32,7 @@ export function originRows(offsets: Partial<Record<WcsName, WcsOffset>>, process
     const holds: string[] = [];
     for (const op of process?.ops ?? []) {
       if (op.kind !== "cut") continue;
-      for (const st of Object.values(op.stores ?? {})) if (st.from.split(".")[0]?.toUpperCase() === wcs) holds.push(st.label);
+      for (const st of Object.values(op.stores ?? {})) if (storedSlot(st.from)?.slot === wcs) holds.push(st.label);
     }
     const set = offset !== undefined && [offset.x, offset.y, offset.z, offset.a].some((v) => Math.abs(v) > ZERO);
     return { wcs, number: workOriginNumber(wcs), name: workOriginName(wcs), uses, holds, offset, set, extended: wcs.includes("."), part: process !== undefined };

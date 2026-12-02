@@ -53,7 +53,7 @@ import type { Store } from "../store.js";
 import { buildRoutine, type RoutineParams } from "../routines.js";
 import { sanitizeName } from "../library.js";
 import { evaluate, ExprError, fillTemplate, fmtNum, refsOf, scopeOf, templateExprs, type Scope } from "./expr.js";
-import { valueLabel, workOriginName } from "@mc/protocol";
+import { storedSlot, valueLabel, workOriginName } from "@mc/protocol";
 import type { ProcessVersions } from "./process.js";
 import type { ActiveFileUse } from "./parts.js";
 
@@ -178,6 +178,51 @@ export interface AdjustmentInput {
 
 const keyOf = (runId: string, piece: number, opId: string) => `${runId}|${piece}|${opId}`;
 
+interface PlanWatch {
+  runId: string;
+  piece: number;
+  opId: string;
+  purpose: Purpose;
+  by: Actor;
+}
+interface JobWatch {
+  runId: string;
+  piece: number;
+  opId: string;
+  started: boolean;
+}
+/** The engine's in-flight state, kept in server_state so running steps survive a restart. */
+interface Inflight {
+  planWatch: [string, PlanWatch][];
+  jobWatch: JobWatch | undefined;
+  adjusts: [string, PreparedAdjust][];
+  adhoc: [string, PreparedAdjust][];
+  startedBy: [string, Actor][];
+}
+const INFLIGHT = "runs.inflight";
+const JOB_ACTIVE: ReadonlySet<JobState["phase"]> = new Set(["uploading", "starting", "running", "paused", "toolchange"]);
+
+/** A Map that reports every change (set, delete, clear). */
+class SavedMap<K, V> extends Map<K, V> {
+  constructor(private readonly changed: () => void) {
+    super();
+  }
+  override set(k: K, v: V): this {
+    super.set(k, v);
+    this.changed?.();
+    return this;
+  }
+  override delete(k: K): boolean {
+    const had = super.delete(k);
+    if (had) this.changed?.();
+    return had;
+  }
+  override clear(): void {
+    super.clear();
+    this.changed?.();
+  }
+}
+
 function freshRecord(opId: string): OpRecord {
   return { opId, status: "pending", startedAt: undefined, finishedAt: undefined, values: {}, measurements: [], rounds: [], offsetChanges: [], planIds: [], ran: undefined, gateResults: [], note: undefined };
 }
@@ -270,12 +315,23 @@ export function runEta(run: Run, process: Process | undefined): number | undefin
 
 export class RunEngine extends EventEmitter<RunEngineEvents> {
   private runs = new Map<string, Run>();
-  private planWatch = new Map<string, { runId: string; piece: number; opId: string; purpose: Purpose; by: Actor }>();
-  private jobWatch: { runId: string; piece: number; opId: string; started: boolean } | undefined;
+  /** What running steps wait on (plans, the job, prepared adjustments): saved on every change so a restart picks them up. */
+  private planWatch = new SavedMap<string, PlanWatch>(() => this.saveInflight());
+  private watchedJob: JobWatch | undefined;
+  private get jobWatch(): JobWatch | undefined {
+    return this.watchedJob;
+  }
+  private set jobWatch(w: JobWatch | undefined) {
+    this.watchedJob = w;
+    this.saveInflight();
+  }
+  /** The watched job came from before a restart: the next job event or idle status says what became of it. */
+  private jobUnseen = false;
+  private restoring = true;
   private preflights = new Map<string, PreflightResult & { path: string }>();
-  private adjusts = new Map<string, PreparedAdjust>();
-  private adhoc = new Map<string, PreparedAdjust>();
-  private startedBy = new Map<string, Actor>();
+  private adjusts = new SavedMap<string, PreparedAdjust>(() => this.saveInflight());
+  private adhoc = new SavedMap<string, PreparedAdjust>(() => this.saveInflight());
+  private startedBy = new SavedMap<string, Actor>(() => this.saveInflight());
   /** The setup of the last machine step started (for "is that setup mounted?"). In memory only. */
   private lastMachineSetup: { processId: string; setupId: string; name: string } | undefined;
   /** Cuts whose setup's work origin read 0 when last checked: the warning text, by op key. */
@@ -291,23 +347,67 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     db.exec(`CREATE TABLE IF NOT EXISTS runs (
       id TEXT PRIMARY KEY, created INTEGER NOT NULL, updated INTEGER NOT NULL, status TEXT NOT NULL, part TEXT, json TEXT NOT NULL
     ); CREATE INDEX IF NOT EXISTS runs_updated ON runs(updated);`);
+    const saved = deps.store.getState<Inflight>(INFLIGHT);
+    const watched = saved?.planWatch ?? [];
+    const finals: Plan[] = [];
     const rows = db.prepare("SELECT json FROM runs WHERE status IN ('draft','active','paused')").all() as { json: string }[];
     for (const r of rows) {
       const run = JSON.parse(r.json) as Run;
       for (const t of run.pieces)
-        for (const rec of t.ops)
-          if (rec.status === "running") {
-            rec.status = "failed";
-            rec.note = "The server restarted while this op was running. Check the machine, then retry or override.";
-            rec.gateResults = [...rec.gateResults, { label: "interrupted", ok: false, detail: rec.note }];
+        for (const rec of t.ops) {
+          const key = keyOf(run.id, t.pieceNo, rec.opId);
+          if (rec.status !== "running") continue;
+          // A step waiting on a plan keeps waiting: the plan came back too (paused, for Will to continue).
+          const pw = watched.find(([, w]) => keyOf(w.runId, w.piece, w.opId) === key);
+          const plan = pw ? deps.plans.get(pw[0]) : undefined;
+          if (pw && plan) {
+            this.planWatch.set(pw[0], pw[1]);
+            if (PLAN_FINAL.has(plan.status)) finals.push(plan);
+            continue;
           }
+          // A cut keeps watching its job: the machine plays the file on its own.
+          const jw = saved?.jobWatch;
+          if (jw && keyOf(jw.runId, jw.piece, jw.opId) === key) {
+            this.watchedJob = jw;
+            this.jobUnseen = true;
+            continue;
+          }
+          rec.status = "failed";
+          rec.note = "The server restarted while this op was running. Check the machine, then retry or override.";
+          rec.gateResults = [...rec.gateResults, { label: "interrupted", ok: false, detail: rec.note }];
+        }
       this.runs.set(run.id, run);
       this.persist(run);
     }
+    const live = (k: string) => this.runs.has(k.split("|")[0] ?? "");
+    for (const [k, v] of saved?.adjusts ?? []) if (live(k)) this.adjusts.set(k, v);
+    for (const [k, v] of saved?.adhoc ?? []) if (live(k)) this.adhoc.set(k, v);
+    for (const [k, v] of saved?.startedBy ?? []) if (live(k)) this.startedBy.set(k, v);
+    this.restoring = false;
+    this.saveInflight();
     deps.plans.on("plan", (p) => this.onPlan(p));
     deps.jobs.on("job", (j) => this.onJob(j));
-    deps.onStatus?.(() => this.scheduleRefresh());
+    deps.onStatus?.(() => {
+      this.checkUnseenJob();
+      this.scheduleRefresh();
+    });
     for (const run of this.runs.values()) void this.serial(run.id, () => this.ensureCursor(run));
+    // A plan that finished just before the restart, before its step heard about it.
+    for (const p of finals) this.onPlan(p);
+  }
+
+  private saveInflight(): void {
+    if (this.restoring) return;
+    const v: Inflight = { planWatch: [...this.planWatch], jobWatch: this.watchedJob, adjusts: [...this.adjusts], adhoc: [...this.adhoc], startedBy: [...this.startedBy] };
+    this.deps.store.setState(INFLIGHT, v);
+  }
+
+  /** After a restart: the machine reports Idle with no file playing, so the watched cut ended unseen. */
+  private checkUnseenJob(): void {
+    if (!this.jobUnseen || !this.watchedJob) return;
+    const st = this.deps.machine.lastStatus;
+    if (!st || JOB_ACTIVE.has(this.deps.jobs.state.phase)) return;
+    if ((st.state === "Idle" && !st.progress) || st.state === "Alarm") this.onJob(this.deps.jobs.state);
   }
 
   // ---------- queries ----------
@@ -520,7 +620,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       await this.checkOrigin(peek);
       const warnings = this.warningsSync(peek);
       if (warnings.length && (by !== "ui" || opts.acknowledge !== true)) {
-        if (by !== "ui") throw new Error(`Will needs to confirm ${peek.op.label} on piece ${piece} first: ${warnings.join(" ")} Ask him to start it in the UI.`);
+        if (by !== "ui") throw new Error(`Will needs to confirm ${peek.op.label} on piece ${piece} first: ${warnings.join(" ")} Ask Will to start it in the UI.`);
         throw new Error(`Check first: ${warnings.join(" ")}`);
       }
       if (!atCur) await this.moveTo(run, piece, opId, by);
@@ -1166,11 +1266,16 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   private onJob(j: JobState): void {
     const w = this.jobWatch;
     if (!w) return;
-    if (["uploading", "starting", "running", "paused", "toolchange"].includes(j.phase)) {
-      w.started = true;
+    const unseen = this.jobUnseen;
+    this.jobUnseen = false;
+    if (JOB_ACTIVE.has(j.phase)) {
+      if (!w.started) {
+        w.started = true;
+        this.saveInflight();
+      }
       return;
     }
-    if (!w.started) return;
+    if (!w.started && !unseen) return;
     this.jobWatch = undefined;
     void this.serial(w.runId, async () => {
       const run = this.runs.get(w.runId);
@@ -1182,9 +1287,13 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
         return;
       }
       if (c.rec.status !== "running") return;
-      if (j.phase === "done") {
+      if (j.phase === "done" && !unseen) {
         this.log("run.op.job_done", this.tag(c, { path: j.path }));
         await this.finishOp(c, await this.readStores(c));
+      } else if (unseen) {
+        const what = w.started ? "The cut ended while the server was restarting, so the server didn't see how it went." : "The server restarted before the cut started.";
+        this.log("run.op.job_unseen", this.tag(c, { started: w.started }));
+        this.fail(c, [{ label: "restart", ok: false, detail: `${what} Check the part, then override this step if it's good, or run it again.` }]);
       } else this.fail(c, [{ label: "job", ok: false, detail: `Job ${j.phase}${j.message ? `: ${j.message}` : ""}` }]);
     });
   }
@@ -1202,8 +1311,8 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     }
     const out: Record<string, number> = {};
     for (const [key, st] of Object.entries(stores)) {
-      const [slot, axis] = st.from.split(".");
-      const v = off.wcs[slot as keyof Offsets["wcs"]]?.[(axis ?? "").toLowerCase() as "x" | "y" | "z" | "a" | "b"];
+      const at = storedSlot(st.from);
+      const v = at ? off.wcs[at.slot as keyof Offsets["wcs"]]?.[at.axis.toLowerCase() as "x" | "y" | "z" | "a" | "b"] : undefined;
       if (typeof v === "number" && Number.isFinite(v)) out[key] = v;
     }
     this.log("run.op.stores_read", this.tag(c, { values: out }));

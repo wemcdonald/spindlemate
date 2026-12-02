@@ -10,7 +10,7 @@ import type { Copilot } from "./copilot.js";
 export interface PlanActions {
   approve(id: string, by?: "ui", opts?: { confirmFirst?: boolean }): Promise<Plan>;
   decline(id: string, by?: "ui"): Plan;
-  continue(id: string, by?: "ui"): Plan;
+  continue(id: string, by?: "ui", opts?: { skip?: boolean }): Plan;
   stop(by?: "ui"): Promise<void>;
   cancel(id: string, by?: "ui"): Promise<void>;
   submit(input: PlanInput, source: "ui"): Promise<Plan>;
@@ -87,7 +87,7 @@ export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExte
           plans.decline(m.id, "ui");
           return true;
         case "planContinue":
-          plans.continue(m.id, "ui");
+          plans.continue(m.id, "ui", { skip: m.skip === true });
           return true;
         case "planStop":
           await plans.stop("ui");

@@ -27,6 +27,27 @@ export class Store {
       payload TEXT NOT NULL
     ); CREATE INDEX IF NOT EXISTS events_ts ON events(ts);`);
     this.insert = this.db.prepare("INSERT INTO events (ts, source, type, payload) VALUES (?, ?, ?, ?)");
+    this.db.exec("CREATE TABLE IF NOT EXISTS server_state (k TEXT PRIMARY KEY, updated INTEGER NOT NULL, json TEXT NOT NULL)");
+  }
+
+  /**
+   * Work in progress that must survive a restart (the job being played, what a run is waiting on,
+   * open drafts), one JSON value per key. `undefined` removes the key.
+   */
+  setState(key: string, value: unknown): void {
+    if (value === undefined) this.db.prepare("DELETE FROM server_state WHERE k = ?").run(key);
+    else this.db.prepare("INSERT INTO server_state (k, updated, json) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET updated=excluded.updated, json=excluded.json").run(key, Date.now(), JSON.stringify(value));
+  }
+
+  getState<T>(key: string): T | undefined {
+    const r = this.db.prepare("SELECT json FROM server_state WHERE k = ?").get(key) as { json: string } | undefined;
+    return r ? (JSON.parse(r.json) as T) : undefined;
+  }
+
+  /** Every value whose key starts with `prefix`, by key. */
+  statesWithPrefix<T>(prefix: string): [string, T][] {
+    const rows = this.db.prepare("SELECT k, json FROM server_state WHERE substr(k, 1, ?) = ? ORDER BY updated").all(prefix.length, prefix) as { k: string; json: string }[];
+    return rows.map((r) => [r.k, JSON.parse(r.json) as T]);
   }
 
   log(source: string, type: string, payload: unknown): void {

@@ -229,7 +229,7 @@ function pick(desk: DraftDesk, draftId: string | undefined): ProcessDraft {
   const id = draftId ?? desk.shown();
   if (!id) throw new Error("No draft is open. Ask Will to open one: \"Make a Part from today\" or \"Draft steps from this Part's files\".");
   const d = desk.drafts.get(id);
-  if (!d) throw new Error(`The draft ${id} is gone (saved, discarded, or the server restarted).`);
+  if (!d) throw new Error(`The draft ${id} is gone (saved or discarded).`);
   return d;
 }
 

@@ -64,6 +64,8 @@ interface Held extends Drafted {
   scan: PartScan | undefined;
   entries: TimelineEntry[] | undefined;
   refining: Promise<ProcessDraft | undefined> | undefined;
+  /** When it was last saved to the database (drafts survive a restart). */
+  savedAt: number | undefined;
 }
 
 const DAY = 24 * 3600_000;
@@ -105,12 +107,31 @@ export function libraryLookup(library: DraftLibrary): LibraryLookup {
   };
 }
 
+const DRAFT_KEY = "draft:";
+const DRAFT_KEEP_MS = 30 * 24 * 3600_000;
+
 export class DraftService {
   private drafts = new Map<string, Held>();
   private now: () => number;
 
   constructor(private d: DraftServiceDeps) {
     this.now = d.now ?? Date.now;
+    // Drafts being reviewed survive a restart; ones left untouched for a month are dropped.
+    for (const [key, h] of d.store.statesWithPrefix<Held>(DRAFT_KEY)) {
+      if (this.now() - (h.savedAt ?? h.draft.createdAt) > DRAFT_KEEP_MS) d.store.setState(key, undefined);
+      else this.drafts.set(h.draft.id, { ...h, refining: undefined });
+    }
+  }
+
+  /** Save a draft's state after a change, so a restart doesn't lose it. */
+  private keep(h: Held): void {
+    h.savedAt = this.now();
+    this.d.store.setState(`${DRAFT_KEY}${h.draft.id}`, { ...h, refining: undefined });
+  }
+
+  private drop(id: string): void {
+    this.drafts.delete(id);
+    this.d.store.setState(`${DRAFT_KEY}${id}`, undefined);
   }
 
   get(id: string): ProcessDraft | undefined {
@@ -124,7 +145,7 @@ export class DraftService {
 
   private must(id: string): Held {
     const h = this.drafts.get(id);
-    if (!h) throw new DraftError("That draft is gone (the server restarted or it was discarded). Start it again.", id);
+    if (!h) throw new DraftError("That draft is gone (it was saved or discarded). Start it again.", id);
     return h;
   }
 
@@ -133,7 +154,9 @@ export class DraftService {
     if (!this.d.parts.exists(partId)) throw new DraftError(`There is no part ${partId}.`, undefined);
     const scan = scanPart(this.d.parts.path(partId));
     const x = draftFromScan(scan, partId, this.d.parts.manifest(partId).name);
-    this.drafts.set(x.draft.id, { ...x, rev: 0, scan, entries: undefined, refining: undefined });
+    const h: Held = { ...x, rev: 0, scan, entries: undefined, refining: undefined, savedAt: undefined };
+    this.drafts.set(x.draft.id, h);
+    this.keep(h);
     this.d.log?.("server", "draft.created", { id: x.draft.id, origin: "repo", partId, ops: x.draft.ops.length, drafter: "heuristic" });
     return x.draft;
   }
@@ -155,6 +178,7 @@ export class DraftService {
       if (r.used !== "copilot" || !now || now.rev !== rev) return undefined;
       now.draft = r.x.draft;
       now.ctx = r.x.ctx;
+      this.keep(now);
       return now.draft;
     })();
     h.refining = run.finally(() => {
@@ -176,7 +200,9 @@ export class DraftService {
     const span = from !== undefined || to !== undefined ? { from: from ?? entries[0]?.at ?? start, to: end } : defaultSpan(entries);
     if (!span || !entries.some((e) => e.at >= span.from && e.at <= span.to && !e.minor)) throw new DraftError("Nothing in the journal for that span: no files, probes or offsets to make steps from.", undefined, "empty_session");
     const x = draftFromSession(entries, span);
-    this.drafts.set(x.draft.id, { ...x, rev: 0, scan: undefined, entries, refining: undefined });
+    const h: Held = { ...x, rev: 0, scan: undefined, entries, refining: undefined, savedAt: undefined };
+    this.drafts.set(x.draft.id, h);
+    this.keep(h);
     this.d.log?.("server", "draft.created", { id: x.draft.id, origin: "session", from: span.from, to: span.to, ops: x.draft.ops.length, drafter: "heuristic" });
     return x.draft;
   }
@@ -193,6 +219,7 @@ export class DraftService {
       const x = draftFromSession(h.entries, sel, { name: incoming.name });
       h.draft = { ...x.draft, id: h.draft.id, createdAt: h.draft.createdAt };
       h.ctx = x.ctx;
+      this.keep(h);
       return h.draft;
     }
     h.draft = {
@@ -204,6 +231,7 @@ export class DraftService {
       questions: h.draft.questions.map((q) => ({ ...q, opIds: q.opIds.filter((id) => incoming.ops.some((o) => o.op.id === id)) })),
     };
     syncDerived(h);
+    this.keep(h);
     return h.draft;
   }
 
@@ -216,11 +244,12 @@ export class DraftService {
       throw new DraftError((e as Error).message, draftId);
     }
     syncDerived(h);
+    this.keep(h);
     return h.draft;
   }
 
   discard(draftId: string): void {
-    this.drafts.delete(draftId);
+    this.drop(draftId);
   }
 
   /** Write the draft into a Part and commit. Resolves the Part id. */
@@ -245,7 +274,7 @@ export class DraftService {
     }
     const res = d.origin.kind === "repo" ? await this.saveRepo(h, proc, d.origin.partId) : await this.saveSession(h, proc);
     this.d.log?.("ui", "draft.saved", { id: draftId, partId: res.partId, origin: d.origin.kind, version: res.process.version, drafter: h.ctx.drafter, recommendedApplied: applied });
-    this.drafts.delete(draftId);
+    this.drop(draftId);
     return res;
   }
 

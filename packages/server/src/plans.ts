@@ -106,6 +106,24 @@ const dist = (a: Vec3, b: Vec3) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - 
  * One active plan at a time. Pauses on confirm steps, alarms, probe failure, position
  * deviation, link loss and feed hold. Everything is persisted and logged.
  */
+/**
+ * Where a plan active at a restart resumes, as the pause it comes back with; undefined when every
+ * step had finished. A pause from before the restart is kept unless its step had started (feed hold,
+ * alarm or link loss mid-step): that step is only known to have partly run.
+ */
+export function restartPause(plan: Plan): PauseReason | undefined {
+  let i = plan.current ?? 0;
+  let step = plan.steps[i];
+  const midStep = step !== undefined && step.startedAt !== undefined && step.finishedAt === undefined;
+  if (midStep && step) {
+    return { kind: "restarted", step: i, partial: true, message: `The server restarted during step ${i + 1} (${step.description}). What it had sent may have run. Run the step again from its start, skip it, or cancel the plan.` };
+  }
+  if (plan.status === "paused" && plan.pause) return plan.pause;
+  while (step && (step.status === "done" || step.status === "skipped")) step = plan.steps[++i];
+  if (!step) return undefined;
+  return { kind: "restarted", step: i, partial: false, message: `The server restarted before step ${i + 1} (${step.description}). Continue to run it.` };
+}
+
 /** After Continue from a feed hold, how long a status may still say Hold before it counts as a new hold. */
 const HOLD_GRACE_MS = 3000;
 
@@ -115,6 +133,8 @@ export class PlanService extends EventEmitter<PlanEvents> {
   private running: string | undefined;
   private wake: (() => void) | undefined;
   private stopRequested = false;
+  /** Set by Continue with skip on a "restarted" pause. */
+  private skipRestarted = false;
   private stepText: string[] | undefined;
   private save: Database.Statement;
 
@@ -129,15 +149,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
       `INSERT INTO plans (id, created, updated, source, status, conversation, json) VALUES (@id, @createdAt, @updatedAt, @source, @status, @conversationId, @json)
        ON CONFLICT(id) DO UPDATE SET updated=excluded.updated, status=excluded.status, json=excluded.json`,
     );
-    // Plans that were active when the server died are not resumable: mark them failed.
-    const stale = db.prepare("SELECT json FROM plans WHERE status IN ('running','paused','proposed')").all() as { json: string }[];
-    for (const r of stale) {
-      const p = JSON.parse(r.json) as Plan;
-      p.status = p.status === "proposed" ? "declined" : "failed";
-      p.message = "Server restarted";
-      p.pause = undefined;
-      this.persist(p);
-    }
+    this.restore();
     deps.driver.on("connection", (c) => this.onConnection(c));
     deps.driver.on("status", (s) => this.onStatus(s));
     deps.driver.on("text", (l) => this.stepText?.push(l));
@@ -251,12 +263,22 @@ export class PlanService extends EventEmitter<PlanEvents> {
     return plan;
   }
 
-  /** Continue a paused plan: confirms the waiting step, or resumes after hold/alarm/deviation once cleared. */
-  continue(id: string, by: PlanSource = "ui"): Plan {
+  /**
+   * Continue a paused plan: confirms the waiting step, or resumes after hold/alarm/deviation once
+   * cleared. After a restart cut a step short, Continue runs that step again from its start, and
+   * `skip` goes on from the next step instead.
+   */
+  continue(id: string, by: PlanSource = "ui", opts: { skip?: boolean } = {}): Plan {
     const plan = this.must(id);
     if (plan.status !== "paused" || !plan.pause) throw new Error(`Plan is ${plan.status}, not paused`);
     const pause = plan.pause;
+    if (opts.skip && !(pause.kind === "restarted" && pause.partial)) throw new Error("Only a step the server restart interrupted can be skipped");
     if (pause.kind === "confirm") this.confirmed.get(id)?.add(pause.step);
+    if (pause.kind === "restarted") {
+      this.skipRestarted = opts.skip === true;
+      // "Run step N again": the step had passed its question before it started, and this is the answer.
+      if (pause.partial && !opts.skip) this.confirmed.get(id)?.add(pause.step);
+    }
     if (pause.kind === "hold") {
       // The next status reports can still say Hold while the resume lands: don't take that for a new hold.
       this.holdGraceUntil = Date.now() + HOLD_GRACE_MS;
@@ -266,7 +288,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
         /* link down; loop will notice */
       }
     }
-    this.deps.store.log(by, "plan.continued", { id, pause });
+    this.deps.store.log(by, "plan.continued", opts.skip ? { id, pause, skip: true } : { id, pause });
     plan.status = "running";
     plan.pause = undefined;
     this.update(plan);
@@ -308,7 +330,8 @@ export class PlanService extends EventEmitter<PlanEvents> {
    */
   async cancel(id: string, by: PlanSource = "ui"): Promise<void> {
     const plan = this.must(id);
-    if (plan.status === "paused" && plan.pause?.kind === "confirm" && this.running === plan.id) {
+    // Nothing is moving at a confirm prompt, or after a restart (this server sent nothing since).
+    if (plan.status === "paused" && (plan.pause?.kind === "confirm" || plan.pause?.kind === "restarted") && this.running === plan.id) {
       this.deps.store.log(by, "plan.cancelled", { id, step: plan.pause.step });
       this.finish(plan, "aborted", `Cancelled at step ${plan.pause.step + 1}`);
       this.wake?.();
@@ -342,9 +365,9 @@ export class PlanService extends EventEmitter<PlanEvents> {
 
   // ---------- execution ----------
 
-  private async loop(plan: Plan): Promise<void> {
+  private async loop(plan: Plan, from = 0): Promise<void> {
     try {
-      for (let i = 0; i < plan.steps.length; i++) {
+      for (let i = from; i < plan.steps.length; i++) {
         const step = plan.steps[i]!;
         plan.current = i;
         this.update(plan);
@@ -546,12 +569,95 @@ export class PlanService extends EventEmitter<PlanEvents> {
     this.deps.store.log(plan.source, "plan.paused", { id: plan.id, pause });
     this.update(plan);
     if (pause.kind !== "confirm") this.emit("notify", "warning", `Plan paused: ${plan.title}`, pause.message);
+    return this.waitWake(plan);
+  }
+
+  /** Resolves on Continue (wake); throws if the plan was stopped or cancelled meanwhile. */
+  private waitWake(plan: Plan): Promise<void> {
     return new Promise<void>((resolve) => {
       this.wake = () => {
         this.wake = undefined;
         resolve();
       };
     }).then(() => this.checkStop(plan));
+  }
+
+  // ---------- restart ----------
+
+  /**
+   * Plans active when the server stopped come back as they were: proposed plans wait for approval,
+   * and the running or paused plan comes back paused, never moving the machine on its own. A pause
+   * from before the restart (a confirm question, an alarm before a step) is kept. Otherwise it
+   * pauses as "restarted" at the step it had reached; if that step had started, Continue runs it
+   * again from its start and Skip goes on from the next step.
+   */
+  private restore(): void {
+    const rows = this.deps.store.db.prepare("SELECT json FROM plans WHERE status IN ('running','paused','proposed') ORDER BY updated DESC").all() as { json: string }[];
+    let active: Plan | undefined;
+    for (const r of rows) {
+      const p = JSON.parse(r.json) as Plan;
+      if (p.status === "proposed") {
+        this.plans.set(p.id, p);
+        continue;
+      }
+      if (active) {
+        // Only one plan can be active; an older one left over is not resumable.
+        p.status = "failed";
+        p.message = "Server restarted while another plan was active";
+        p.pause = undefined;
+        this.persist(p);
+        continue;
+      }
+      active = p;
+    }
+    if (!active) return;
+    const plan = active;
+    const pause = restartPause(plan);
+    this.plans.set(plan.id, plan);
+    if (!pause) {
+      // Every step had finished: it only missed being marked done.
+      this.finish(plan, "done", undefined);
+      return;
+    }
+    const step = plan.steps[pause.step];
+    if (pause.kind === "restarted" && step) {
+      step.status = "pending";
+      if (pause.partial) step.error = "Interrupted by a server restart";
+    }
+    plan.status = "paused";
+    plan.pause = pause;
+    plan.current = pause.step;
+    this.running = plan.id;
+    this.stopRequested = false;
+    this.confirmed.set(plan.id, new Set());
+    this.deps.store.log("server", "plan.restored", { id: plan.id, pause });
+    this.update(plan);
+    void this.resumeRestored(plan);
+  }
+
+  /** Wait for Will's Continue (or Skip), then carry on in the normal loop. */
+  private async resumeRestored(plan: Plan): Promise<void> {
+    try {
+      await this.waitWake(plan);
+    } catch {
+      return; // cancelled or stopped
+    }
+    let from = plan.current ?? 0;
+    const step = plan.steps[from];
+    if (step && this.skipRestarted) {
+      step.status = "skipped";
+      step.finishedAt = Date.now();
+      from++;
+    } else if (step && step.status !== "done") {
+      // Run it again from the start (re-checked against the live machine first).
+      step.startedAt = undefined;
+      step.finishedAt = undefined;
+      step.error = undefined;
+      step.output = [];
+      step.status = "pending";
+    }
+    this.skipRestarted = false;
+    await this.loop(plan, from);
   }
 
   private statusWaiters: (() => void)[] = [];

@@ -254,6 +254,7 @@ describe("RunEngine", () => {
       "    stores:",
       '      crown_x55: { label: "Crown height at X55, A0°", from: "g59.z" }',
       '      face_x: { label: "Free face X", from: "G55.X" }',
+      '      crown_a90: { label: "Crown height at X55, A90°", from: "G59.1.z" }',
       "",
     ].join("\n");
     let reads = 0;
@@ -261,18 +262,18 @@ describe("RunEngine", () => {
       process: proc,
       readOffsets: async () => {
         reads++;
-        return { wcs: { G55: { x: -12.004, y: 0, z: 14.211, a: 0, b: 0 }, G59: { x: 0, y: 0, z: 14.236, a: 0, b: 0 } } };
+        return { wcs: { G55: { x: -12.004, y: 0, z: 14.211, a: 0, b: 0 }, G59: { x: 0, y: 0, z: 14.236, a: 0, b: 0 }, "G59.1": { x: 0, y: 0, z: 14.252, a: 0, b: 0 } } };
       },
     });
     const op = t.projects.processes.latest(t.processId)!.ops[0]!;
-    expect(op.kind === "cut" && op.stores).toEqual({ crown_x55: { label: "Crown height at X55, A0°", from: "G59.Z" }, face_x: { label: "Free face X", from: "G55.X" } });
+    expect(op.kind === "cut" && op.stores).toEqual({ crown_x55: { label: "Crown height at X55, A0°", from: "G59.Z" }, face_x: { label: "Free face X", from: "G55.X" }, crown_a90: { label: "Crown height at X55, A90°", from: "G59.1.Z" } });
     const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
     await t.projects.runs.startRun(run.id);
     await t.projects.runs.idle(run.id);
     await t.projects.runs.startOp(run.id, 1, "op10", "ui");
     await until(() => t.projects.runs.get(run.id)!.status === "done");
     expect(reads).toBe(1);
-    expect(t.projects.runs.get(run.id)!.pieces[0]!.ops[0]!.values).toEqual({ crown_x55: 14.236, face_x: -12.004 });
+    expect(t.projects.runs.get(run.id)!.pieces[0]!.ops[0]!.values).toEqual({ crown_x55: 14.236, face_x: -12.004, crown_a90: 14.252 });
   });
 
   const TWO_SETUPS = [
@@ -408,6 +409,66 @@ describe("RunEngine", () => {
     expect(back.pieces[0]!.ops[0]!.status).toBe("failed");
     expect(back.pieces[0]!.ops[0]!.note).toMatch(/server restarted/i);
     expect(again.requests()[0]).toMatchObject({ kind: "gate_failed", opId: "op10" });
+  });
+
+  it("a cut playing when the server restarts keeps its step running; the job ending decides it", async () => {
+    const store = new Store(":memory:");
+    cleanups.push(() => store.close());
+    const t = await setup({ store, process: "name: Cut only\nops:\n  - { id: op10, title: Cut, kind: cut, file: gcode/finish.nc }\n  - { id: op20, title: B, kind: manual, checklist: [b] }\n" });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 2, order: "piece_major", name: "persist" });
+    await t.projects.runs.startRun(run.id);
+    await t.projects.runs.idle(run.id);
+    // As if the server died mid-cut: the step is running and the engine was watching the job.
+    const crash = () => {
+      const live = JSON.parse(JSON.stringify(t.projects.runs.get(run.id))) as typeof run;
+      live.pieces[0]!.ops[0]!.status = "running";
+      store.db.prepare("UPDATE runs SET json = ? WHERE id = ?").run(JSON.stringify(live), run.id);
+      store.setState("runs.inflight", { planWatch: [], jobWatch: { runId: run.id, piece: 1, opId: "op10", started: true }, adjusts: [], adhoc: [], startedBy: [] });
+    };
+    const engine = () =>
+      new RunEngine({ store, processes: t.projects.processes, parts: t.projects.parts, plans: t.plans, jobs: t.jobs, library: t.library, machine: t.machine, machineState: () => t.ms, readWcs: async () => undefined });
+    crash();
+    const a = engine();
+    expect(a.get(run.id)!.pieces[0]!.ops[0]!.status).toBe("running");
+    t.jobs.state = { ...t.jobs.state, phase: "running", path: "/sd/gcodes/finish.nc" };
+    t.jobs.emit("job", t.jobs.state); // adopted: the machine is still playing it
+    expect(a.get(run.id)!.pieces[0]!.ops[0]!.status).toBe("running");
+    t.jobs.state = { ...t.jobs.state, phase: "done" };
+    t.jobs.emit("job", t.jobs.state);
+    await until(() => a.get(run.id)!.pieces[0]!.ops[0]!.status === "passed");
+
+    // Ended while the server was down: it can't know how, so Will decides.
+    crash();
+    const b = engine();
+    t.jobs.state = { ...t.jobs.state, phase: "idle", message: "finish.nc ended while the server was restarting, so it couldn't see how" };
+    t.jobs.emit("job", t.jobs.state);
+    await until(() => b.get(run.id)!.pieces[0]!.ops[0]!.status === "failed");
+    expect(b.get(run.id)!.pieces[0]!.ops[0]!.note).toMatch(/^restart: The cut ended while the server was restarting, so the server didn't see how it went\. Check the part, then override this step if it's good, or run it again\.$/);
+  });
+
+  it("a probe step waiting on its plan when the server restarts finishes when that plan does", async () => {
+    const store = new Store(":memory:");
+    cleanups.push(() => store.close());
+    const t = await setup({ store, process: "name: Probe only\nops:\n  - { id: op10, title: Probe the top, kind: probe, routine: probeZ, params: { maxDepth: 40 }, outputs: { top: \"topZ + 0\" } }\n" });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: "probe" });
+    await t.projects.runs.startRun(run.id);
+    t.driver.probeZ = -42;
+    await t.projects.runs.startOp(run.id, 1, "op10", "ui");
+    await until(() => t.plans.pending().some((p) => p.status === "paused" && p.pause?.kind === "confirm"));
+    const planId = t.projects.runs.get(run.id)!.pieces[0]!.ops[0]!.planIds[0]!;
+    // Restart: a new plan service and engine over the same database.
+    const r2 = rig({ store });
+    cleanups.push(r2.cleanup);
+    r2.driver.probeZ = -42;
+    const back = r2.plans.get(planId)!;
+    expect(back.status).toBe("paused");
+    const e2 = new RunEngine({ store, processes: t.projects.processes, parts: t.projects.parts, plans: r2.plans, jobs: t.jobs, library: t.library, machine: t.machine, machineState: () => t.ms, readWcs: async () => undefined });
+    expect(e2.get(run.id)!.pieces[0]!.ops[0]!.status).toBe("running");
+    await until(() => {
+      for (const p of r2.plans.pending()) if (p.status === "paused") r2.plans.continue(p.id);
+      return e2.get(run.id)!.pieces[0]!.ops[0]!.status === "passed";
+    });
+    expect(e2.get(run.id)!.pieces[0]!.ops[0]!.values["top"]).toBe(-42);
   });
 
   it("an AI-proposed adjustment waits for approval, then writes G10 L20 P0", async () => {
