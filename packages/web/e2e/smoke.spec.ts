@@ -267,7 +267,8 @@ test("job strip: no file loaded, and the Open a Part menu", async ({ page }) => 
   const menu = page.getByRole("menu", { name: "Parts" });
   await expect(menu.getByRole("menuitem", { name: /Menorah insert/ })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "New Part…" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Import from git…" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Open a folder or repo" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Make one from today's session" })).toBeVisible();
   await page.screenshot({ path: `${OUT}desktop-strip-empty-menu-dark.png`, animations: "disabled" });
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();

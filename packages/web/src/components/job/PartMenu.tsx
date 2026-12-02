@@ -3,13 +3,19 @@ import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { openConcept } from "../../ui.ts";
 import { send } from "../../ws.ts";
+import { requestDraft, useDraftRequest } from "../part/draftRequest.ts";
 import { Popover } from "../shell/Popover.tsx";
 
-/** Open a recent Part, make a new one, or import one from git. The job strip's way into Parts. */
+/**
+ * The job strip's way into Parts. At the top, what a Part is for and the two ways to make one
+ * without writing anything (from today's session, or from a folder or repo); then the recent
+ * Parts, a new empty one, and "What's a Part?".
+ */
 export function PartMenu({ label = "Open a Part…", className }: { label?: string; className?: string | undefined }) {
   const parts = useProjectStore((s) => s.parts);
   const openPartId = useProjectStore((s) => s.openPartId);
   const off = useStore((s) => s.link !== "open");
+  const drafting = useDraftRequest((s) => s.pending !== undefined);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"menu" | "new" | "import">("menu");
   const [name, setName] = useState("");
@@ -36,8 +42,28 @@ export function PartMenu({ label = "Open a Part…", className }: { label?: stri
       <Popover anchor={btn} open={open} onClose={close} role={mode === "menu" ? "menu" : "dialog"} label="Parts" className="menu part-menu">
         {mode === "menu" && (
           <>
+            <div className="menu-teach">
+              <b>Make the same part more than once?</b>
+              <p>A Part keeps the files, how the stock is held and the steps between files, so the controller can walk you through each piece.</p>
+              <div className="menu-teach-acts">
+                <button
+                  role="menuitem"
+                  className="primary small"
+                  disabled={drafting}
+                  onClick={() => {
+                    close();
+                    requestDraft({ type: "draftFromSession", from: undefined, to: undefined });
+                  }}
+                >
+                  Make one from today's session
+                </button>
+                <button role="menuitem" className="small" onClick={() => setMode("import")}>
+                  Open a folder or repo
+                </button>
+              </div>
+            </div>
             <div className="menu-h lbl">Parts</div>
-            {recent.length === 0 && <div className="menu-empty">No Parts yet. A Part keeps a job's files, setups and steps so you can make it again.</div>}
+            {recent.length === 0 && <div className="menu-empty">No Parts yet.</div>}
             {recent.map((p) => (
               <button
                 key={p.id}
@@ -55,9 +81,6 @@ export function PartMenu({ label = "Open a Part…", className }: { label?: stri
             <div className="menu-sep" />
             <button role="menuitem" className="menu-item" onClick={() => setMode("new")}>
               New Part…
-            </button>
-            <button role="menuitem" className="menu-item" onClick={() => setMode("import")}>
-              Import from git…
             </button>
             <button
               role="menuitem"
@@ -111,8 +134,8 @@ export function PartMenu({ label = "Open a Part…", className }: { label?: stri
               close();
             }}
           >
-            <div className="menu-h lbl">Import from git</div>
-            <input className="mono" autoFocus aria-label="Repository URL or path" placeholder="Repository URL or path" value={url} onChange={(e) => setUrl(e.target.value)} />
+            <div className="menu-h lbl">Open a folder or repo</div>
+            <input className="mono" autoFocus aria-label="Repository URL or path" placeholder="Git URL or folder path" value={url} onChange={(e) => setUrl(e.target.value)} />
             <input className="mono" aria-label="Branch" placeholder="Branch (default)" value={branch} onChange={(e) => setBranch(e.target.value)} />
             <div className="btnrow tight">
               <button type="button" className="small" onClick={() => setMode("menu")}>
@@ -120,7 +143,7 @@ export function PartMenu({ label = "Open a Part…", className }: { label?: stri
               </button>
               <div className="sp" />
               <button className="primary small" type="submit" disabled={url.trim() === ""}>
-                Import
+                Open
               </button>
             </div>
           </form>

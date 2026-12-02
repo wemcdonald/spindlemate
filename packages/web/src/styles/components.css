@@ -1335,6 +1335,29 @@
 .menu-h {
   padding: 8px 10px 6px;
 }
+/* Part menu: what a Part is for, and the two ways to make one */
+.menu-teach {
+  margin: 1px 1px 4px;
+  padding: 10px 11px 11px;
+  max-width: 310px;
+  border-radius: 8px;
+  background: var(--s3);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.menu-teach b {
+  display: block;
+  font-size: 13px;
+}
+.menu-teach p {
+  margin: 3px 0 9px;
+  color: var(--dim);
+}
+.menu-teach-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .menu-item {
   display: flex;
   align-items: center;
