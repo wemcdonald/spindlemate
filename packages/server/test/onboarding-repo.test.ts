@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { classifyPlan } from "@mc/safety";
 import { DEFAULT_SAFETY_CONFIG, type CutOp, type ProbeOp, type SafetySnapshot } from "@mc/protocol";
@@ -190,7 +192,7 @@ describe("draftFromScan: no README (plate)", () => {
     expect(d.ops.map((o) => [o.op.setupId, o.op.kind, o.op.title, o.guess])).toEqual([
       ["setup1", "manual", "Load and clamp the stock", true],
       ["setup1", "probe", "Touch off the top and zero G54 Z", false],
-      ["setup1", "cut", "Pocket and contour, side A", false],
+      ["setup1", "cut", "Pocket and contour", false],
       ["setup2", "manual", "Flip or re-clamp the part for setup 2", true],
       ["setup2", "cut", "Face side B", false],
     ]);
@@ -230,6 +232,28 @@ describe("draftFromScan: no README (plate)", () => {
     applyAnswer(x, "q-wcs-g54", "own_wcs");
     expect(x.draft.ops.find((o) => o.op.id === "op50")!.op).toMatchObject({ params: { zeroWcs: "G55" } });
     expect(x.draft.ops.filter((o) => o.op.kind === "cut" && o.op.setupId === "setup2").map((o) => (o.op as CutOp).file)).toEqual(["bracket-op2-face.g55.nc", "bracket-op2-finish.g55.nc"]);
+  });
+});
+
+describe("draftFromScan: README wording edge cases", () => {
+  it("cue words inside file names are not cues (setup2 in a name), toolpath names are deduped", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mc-readme-"));
+    try {
+      const g = (tp: string) => `;@MKR|TOOLPATH|[T1]${tp}|T1\n;@MKR|TOOLPATH|[T2]${tp}|T2\nG90 G54\nS10000 M3\nG0 X0 Y0 Z5\nG1 Z-1 F100\nM5\nM30\n`;
+      writeFileSync(join(dir, "part-setup1-rough.nc"), g("Rough"));
+      writeFileSync(join(dir, "part-setup2-finish.nc"), g("Finish"));
+      writeFileSync(join(dir, "README.md"), "# Part\n\n## Steps\n1. Clamp it in the vise.\n2. Run part-setup1-rough.nc.\n3. Run part-setup2-finish.nc. It should be 10.00.\n");
+      const d = draftFromScan(scanPart(dir), "part", "Part").draft;
+      expect(d.setups).toHaveLength(1);
+      expect(d.ops.map((o) => [o.op.kind, o.op.title])).toEqual([
+        ["manual", "Clamp it in the vise"],
+        ["cut", "Rough"],
+        ["cut", "Finish"],
+        ["measure", "Measure size"],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -93,6 +93,16 @@ function titleOf(clause: string): string {
   return capFirst((words.length > 9 ? words.slice(0, 9).join(" ") : clause).replace(/[.:;,]+$/, ""));
 }
 
+/** A step title from a file's description: its first clause, cut before "that/which/so…" when long. */
+function descTitle(desc: string): string {
+  let t = desc.replace(/[.!?]+$/, "").trim();
+  const clause = t.split(/\s*[,;:]\s+/)[0] ?? t;
+  if (clause.split(/\s+/).length >= 3) t = clause;
+  const cut = /\s+(that|which|so that|because|where|when|while|copied|for restarting)\b/i.exec(t);
+  if (cut && t.slice(0, cut.index).split(/\s+/).length >= 3) t = t.slice(0, cut.index);
+  return titleOf(t);
+}
+
 /** Names a README might use for a file: the full name, the stem, and unique parts with a digit. */
 function aliases(paths: string[]): Map<string, string[]> {
   const tokens = new Map(paths.map((p) => [p, stem(p).toLowerCase().split(/[-_. ]+/).filter(Boolean)]));
@@ -133,6 +143,17 @@ function mentions(line: string, al: Map<string, string[]>): { path: string; at: 
   return found.filter((f) => !found.some((g) => g !== f && g.at <= f.at && g.at + g.len >= f.at + f.len && g.len > f.len)).sort((a, b) => a.at - b.at);
 }
 
+/** Blank out file mentions (same length, so offsets still line up). */
+function maskMentions(text: string, ments: { path: string; at: number }[], al: Map<string, string[]>): string {
+  let out = text;
+  const low = text.toLowerCase();
+  for (const m of ments) {
+    const name = (al.get(m.path) ?? []).find((n) => low.startsWith(n, m.at));
+    if (name) out = out.slice(0, m.at) + " ".repeat(name.length) + out.slice(m.at + name.length);
+  }
+  return out;
+}
+
 function fileWcs(d: FileDetail | undefined): WcsSlot {
   if (!d) return "G54";
   return d.kind === "probe-gcode" ? (d.stores[0] ?? d.selects[0] ?? "G54") : (d.selects[0] ?? "G54");
@@ -141,11 +162,11 @@ function fileWcs(d: FileDetail | undefined): WcsSlot {
 function cutTitle(d: FileDetail | undefined, path: string): string {
   const tp = d?.header?.toolpaths ?? [];
   if (tp.length) {
-    const names = [...new Set(tp.map((t) => t.name.trim()))];
+    const names = [...new Map(tp.map((t) => t.name.replace(/^\[T\d+\]\s*/i, "").trim()).filter(Boolean).map((n) => [n.toLowerCase(), n])).values()];
     const lower = names.map((n, i) => (i === 0 ? capFirst(n) : n.toLowerCase()));
     return lower.length === 1 ? lower[0]! : `${lower.slice(0, -1).join(", ")} and ${lower[lower.length - 1]}`;
   }
-  if (d?.header?.description) return titleOf(d.header.description.value);
+  if (d?.header?.description) return descTitle(d.header.description.value);
   return nameTitle(path, []);
 }
 
@@ -280,10 +301,11 @@ class Builder {
 /** Ops for one file (cut, or probe for a probing-only file). */
 function fileOp(b: Builder, scan: PartScan, path: string, titleHint: string | undefined, refs: SourceRef[]): Op {
   const d = scan.details[path];
-  b.placeFile(fileWcs(d));
+  // Cut files decide the setup's WCS; a probe file may store into spare slots, so it doesn't.
+  if (d?.kind !== "probe-gcode") b.placeFile(fileWcs(d));
   const s = b.cur;
   if (d?.kind === "probe-gcode" && d.text) {
-    const title = titleHint ?? (d.header?.description ? titleOf(d.header.description.value) : `Probe (${basename(path)})`);
+    const title = titleHint ?? (d.header?.description ? descTitle(d.header.description.value) : `Probe (${basename(path)})`);
     const conv = probeFileToPlan(d.text, { title, summary: d.header?.description?.value ?? `Converted from ${path}: each motion line is a step, G38 lines record the contact.`, start: s.wcs });
     if (conv) {
       const zero = conv.zeroes.length ? `${conv.zeroes.join(", ")} from ${conv.captures.length} touch${conv.captures.length === 1 ? "" : "es"}` : `${conv.captures.length} touch${conv.captures.length === 1 ? "" : "es"}`;
@@ -312,26 +334,28 @@ function readmeDraft(b: Builder, scan: PartScan, section: ReadmeSection, files: 
     const ments = mentions(text, al);
     for (const m of ments) cues.push({ at: m.at, kind: "file", path: m.path });
     const probeFileHere = ments.some((m) => scan.details[m.path]?.kind === "probe-gcode");
-    const setupM = SETUP_CUE.exec(text);
-    const loadM = LOAD_CUE.exec(text);
+    // Cue words inside a file name ("menorah-setup2-rough.nc") are not cues.
+    const masked = maskMentions(text, ments, al);
+    const setupM = SETUP_CUE.exec(masked);
+    const loadM = LOAD_CUE.exec(masked);
     if (setupM) cues.push({ at: setupM.index, kind: "setup" });
     else if (loadM && !probeFileHere) cues.push({ at: loadM.index, kind: "load" });
     // Probe verbs at the start of a clause ("Touch off the top again", "Probe the corner").
     if (!probeFileHere) {
-      for (const c of clauses(text)) {
+      for (const c of clauses(masked)) {
         if (PROBE_START.test(c.text) || TOUCH_OFF.test(c.text)) {
           cues.push({ at: c.at, kind: "probe" });
           break;
         }
       }
     }
-    const meas = MEASURE.exec(text);
+    const meas = MEASURE.exec(masked);
     if (meas) cues.push({ at: meas.index, kind: "measure", m: meas });
-    const adj = ADJUST.exec(text);
+    const adj = ADJUST.exec(masked);
     if (adj) cues.push({ at: adj.index, kind: "adjust", m: adj });
-    const tc = TOOLCHANGE.exec(text);
+    const tc = TOOLCHANGE.exec(masked);
     if (tc) cues.push({ at: tc.index, kind: "toolchange", m: tc });
-    const bench = BENCH.exec(text);
+    const bench = BENCH.exec(masked);
     if (bench && !cues.some((c) => c.kind !== "toolchange")) cues.push({ at: bench.index, kind: "bench" });
     if (!cues.length) continue;
     cues.sort((a, b2) => a.at - b2.at);
