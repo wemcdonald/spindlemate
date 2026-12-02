@@ -1,6 +1,7 @@
 import type { ClientMessage, CopilotEvent, ServerMessage, SessionInfo } from "@mc/protocol";
 import { handleProjectMessage } from "./projectStore.ts";
 import { addOffsetChange, addToast, appendConsole, IDLE_JOB, useStore } from "./store.ts";
+import { shownDraftId } from "./ui.ts";
 
 function desktopNotify(title: string, body: string | undefined): void {
   try {
@@ -189,6 +190,9 @@ export function connectSocket(): void {
     send({ type: "plansList" });
     send({ type: "copilotList" });
     send({ type: "suggestionsList" });
+    // a draft sheet open across a reconnect: the copilot should still know which draft it is
+    const draftId = shownDraftId();
+    if (draftId !== undefined) send({ type: "draftShown", draftId });
   };
   ws.onmessage = (ev) => {
     try {

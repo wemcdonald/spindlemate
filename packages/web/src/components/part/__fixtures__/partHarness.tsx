@@ -4,8 +4,11 @@ import type { ProcessDraft } from "@mc/protocol";
 import { handleProjectMessage, useProjectStore } from "../../../projectStore.ts";
 import { useUi } from "../../../ui.ts";
 import { loadDemoRun } from "../../run/__fixtures__/demoRun.ts";
+import { CopilotBody } from "../../copilot/CopilotPanel.tsx";
 import { ConceptCard } from "../ConceptCard.tsx";
+import { useDraftRequest } from "../draftRequest.ts";
 import { DraftReview } from "../DraftReview.tsx";
+import { DraftSheet, DraftSheetWaiting } from "../DraftSheet.tsx";
 import { PartView, type PartSection } from "../PartView.tsx";
 import { draftRepo } from "./draftRepo.ts";
 import { draftSession, draftSessionMeasured } from "./draftSession.ts";
@@ -20,6 +23,10 @@ import "./partHarness.css";
  *   view=concept[&part=1]              the concept card (with the demo Part's names)
  *   view=overview|steps|setups|runs    PartView on the demo menorah run (&w=420 for a narrow host)
  *   view=empty                         PartView with no Part open
+ *   view=sheet-repo | sheet-session    the whole draft sheet (M3 / M4) in a sheet host, a copilot
+ *                                      column beside it (&w= sets the sheet width)
+ *   view=sheet-wait&src=repo|session   the sheet while the draft is on its way
+ *   view=sheet-empty                   the sheet when the session has nothing to save
  * Edits go nowhere (there's no socket); the store updates locally.
  */
 const params = new URLSearchParams(location.search);
@@ -49,7 +56,30 @@ function ConceptFrame() {
   );
 }
 
+/** The shell's sheet host, reduced: the sheet over the left of the page, a copilot column on the right. */
+function SheetHostFrame() {
+  const sheet = useUi((s) => s.sheet);
+  return (
+    <div className="hp-ws">
+      {sheet && (
+        <div className="sheet-host" style={width ? { right: "auto", width } : { right: 420 }} role="dialog" aria-label="Draft steps" data-testid="fixture">
+          {sheet.kind === "draft" ? <DraftSheet key={sheet.draftId} draftId={sheet.draftId} /> : <DraftSheetWaiting source={sheet.source} />}
+        </div>
+      )}
+      {!width && (
+        <div className="hp-cp pane-copilot">
+          <div className="hp-cp-h">Copilot</div>
+          <CopilotBody />
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SHEETS: Record<string, ProcessDraft> = { "sheet-repo": draftRepo, "sheet-session": draftSession };
+
 function Harness() {
+  if (view.startsWith("sheet-")) return <SheetHostFrame />;
   const d = DRAFTS[view];
   if (d) return <DraftFrame id={d.id} />;
   if (view === "concept") return <ConceptFrame />;
@@ -65,15 +95,28 @@ function Harness() {
 /** Shows which draft sheet the shell would open (the shell's sheet host isn't in this page). */
 function SheetProbe() {
   const sheet = useUi((s) => s.sheet);
-  return sheet ? <div className="hp-sheet-probe">draft sheet: {sheet.draftId}</div> : null;
+  return sheet ? <div className="hp-sheet-probe">draft sheet: {sheet.kind === "draft" ? sheet.draftId : `reading the ${sheet.source}`}</div> : null;
 }
 
 // tests drive the store the way the socket would
 (window as unknown as { __pv: unknown }).__pv = { message: handleProjectMessage, drafts: { repo: draftRepo, session: draftSession }, draft: (id: string) => useProjectStore.getState().drafts[id] };
 
-const draft = DRAFTS[view];
+const draft = DRAFTS[view] ?? SHEETS[view];
 if (draft) useProjectStore.setState({ drafts: { [draft.id]: draft } });
-if (view !== "empty" && !draft && !(view === "concept" && params.get("part") !== "1")) loadDemoRun(params.get("req") ?? undefined);
+if (SHEETS[view] && draft) {
+  useProjectStore.setState({ parts: [{ id: "bracket", slug: "bracket", name: "Bracket", origin: { kind: "git", url: "https://github.com/you/bracket.git", branch: "main" }, head: undefined, behind: 0, ahead: 0, updatedAt: 0 } as never] });
+  useUi.setState({ sheet: { kind: "draft", draftId: draft.id } });
+}
+if (view === "sheet-wait") {
+  const src = params.get("src") === "repo" ? "repo" : "session";
+  useUi.setState({ sheet: { kind: "drafting", source: src } });
+  useDraftRequest.setState({ pending: { kind: src === "repo" ? "draftFromPart" : "draftFromSession", before: new Set(), draftError: undefined, at: Date.now() }, last: undefined, error: undefined, reason: undefined });
+}
+if (view === "sheet-empty") {
+  useUi.setState({ sheet: { kind: "drafting", source: "session" } });
+  useDraftRequest.setState({ pending: undefined, last: { type: "draftFromSession", from: undefined, to: undefined }, error: "Nothing in the journal for that span: no files, probes or offsets to make steps from.", reason: "empty_session" });
+}
+if (view !== "empty" && !draft && !view.startsWith("sheet-") && !(view === "concept" && params.get("part") !== "1")) loadDemoRun(params.get("req") ?? undefined);
 // &noproc=1: the demo Part as if imported without a process.yaml (no steps, no runs)
 if (params.get("noproc") === "1") {
   const s = useProjectStore.getState();

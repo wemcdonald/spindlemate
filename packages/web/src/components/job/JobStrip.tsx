@@ -236,12 +236,14 @@ export function PartDrawer() {
   const open = useUi((s) => s.partDrawer);
   const partOpen = useProjectStore((s) => s.openPartId !== undefined);
   const shown = open && partOpen;
+  // a section asked for elsewhere (Steps, after saving a draft): remount on each ask
+  const ps = useUi((s) => s.partSection);
   useEscape(shown, () => setPartDrawer(false));
   if (!shown) return null;
   return (
     <div className="part-drawer" role="region" aria-label="Part view">
       <div className="drawer-body">
-        <PartView />
+        <PartView key={ps?.n ?? 0} section={ps?.section} />
       </div>
       <button className="drawer-close" aria-label="Collapse the Part view" title="Collapse (Esc)" onClick={() => setPartDrawer(false)}>
         <Icon.collapseDown />

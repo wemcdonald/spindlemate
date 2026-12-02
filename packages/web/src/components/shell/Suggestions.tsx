@@ -4,7 +4,7 @@ import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { openConcept, openTab } from "../../ui.ts";
 import { send } from "../../ws.ts";
-import { openNextDraft } from "./drafts.ts";
+import { requestDraft } from "../part/draftRequest.ts";
 import { Icon } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 
@@ -19,14 +19,12 @@ export function actOnSuggestion(s: Suggestion, a: SuggestionAction): void {
   useProjectStore.setState((st) => ({ suggestions: st.suggestions.filter((x) => x.id !== s.id) }));
   switch (a.kind) {
     case "draft_session":
-      openNextDraft();
-      send({ type: "draftFromSession", from: num(s.context["from"]), to: num(s.context["to"]) });
+      requestDraft({ type: "draftFromSession", from: num(s.context["from"]), to: num(s.context["to"]) });
       return;
     case "draft_part": {
       const partId = s.context["partId"];
       if (typeof partId !== "string") return;
-      openNextDraft();
-      send({ type: "draftFromPart", partId });
+      requestDraft({ type: "draftFromPart", partId });
       return;
     }
     case "open_concept":

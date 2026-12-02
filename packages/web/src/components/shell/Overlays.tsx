@@ -1,22 +1,21 @@
 import { useEffect, useRef } from "react";
-import { openConcept, openDraftSheet, useUi } from "../../ui.ts";
+import { openConcept, useUi } from "../../ui.ts";
 import { ConceptCard } from "../part/ConceptCard.tsx";
-import { DraftSheet } from "../part/DraftSheet.tsx";
-import { useEscape } from "./Popover.tsx";
+import { DraftSheet, DraftSheetWaiting } from "../part/DraftSheet.tsx";
 
 /**
  * Full-height sheet for a draft (M3/M4). Desktop: over the Instrument and Bed columns, ending at
  * `right` px from the workspace's right edge so the Copilot column stays visible. Phone: the whole
- * screen under the top bar (the floating STOP stays on top). Escape closes it; Discard is the
- * sheet's own button.
+ * screen under the top bar (the floating STOP stays on top). The sheet handles Escape itself
+ * (asking first when the draft was edited); Discard is its own button.
  */
 export function SheetHost({ right, phone }: { right: number | undefined; phone: boolean }) {
   const sheet = useUi((s) => s.sheet);
   const box = useRef<HTMLDivElement>(null);
-  useEscape(sheet !== undefined, () => openDraftSheet(undefined));
+  const open = sheet !== undefined;
   useEffect(() => {
-    if (sheet) box.current?.focus();
-  }, [sheet]);
+    if (open) box.current?.focus();
+  }, [open]);
   if (!sheet) return null;
   return (
     <div
@@ -28,7 +27,7 @@ export function SheetHost({ right, phone }: { right: number | undefined; phone: 
       aria-modal="false"
       aria-label="Draft steps"
     >
-      <DraftSheet key={sheet.draftId} draftId={sheet.draftId} />
+      {sheet.kind === "draft" ? <DraftSheet key={sheet.draftId} draftId={sheet.draftId} /> : <DraftSheetWaiting source={sheet.source} />}
     </div>
   );
 }

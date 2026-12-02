@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type {
   AiLock,
+  DraftErrorReason,
   HumanRequest,
   OffsetChange,
   PartDetail,
@@ -43,7 +44,9 @@ export interface ProjectState {
   /** Process drafts the server built for this client (repo scan, session). */
   drafts: Record<string, ProcessDraft>;
   /** Last draft error (shown on the sheet). */
-  draftError: { draftId: string | undefined; message: string } | undefined;
+  draftError: { draftId: string | undefined; message: string; reason: DraftErrorReason | undefined } | undefined;
+  /** The last draft the server saved (the sheet closes and the Part opens on it). */
+  draftSaved: { draftId: string; partId: string } | undefined;
   /** Live suggestions, newest first (the top-bar lightbulb). */
   suggestions: Suggestion[];
   /** Selected piece in the run board / traveler. */
@@ -68,6 +71,7 @@ export const useProjectStore = create<ProjectState>((set) => ({
   offsetChanges: [],
   drafts: {},
   draftError: undefined,
+  draftSaved: undefined,
   suggestions: [],
   selected: undefined,
   selectRun: (runId) => set({ selectedRunId: runId, selected: undefined }),
@@ -152,11 +156,11 @@ export function handleProjectMessage(m: ServerMessage): boolean {
       set((s) => {
         const drafts = { ...s.drafts };
         delete drafts[m.draftId];
-        return { drafts };
+        return { drafts, draftSaved: { draftId: m.draftId, partId: m.partId } };
       });
       return true;
     case "draftError":
-      set({ draftError: { draftId: m.draftId, message: m.message } });
+      set({ draftError: { draftId: m.draftId, message: m.message, reason: m.reason } });
       return true;
     case "suggestions":
       set({ suggestions: m.suggestions });

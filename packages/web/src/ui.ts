@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { DEFAULT_ROTARY_DIMS, type RotaryDims } from "./bed/rotary.ts";
+import type { PartSection } from "./components/part/Overview.tsx";
 
 /**
  * Layout / view state of the workspace shell (not machine state). Persisted bits go through
@@ -77,6 +78,11 @@ export const DEFAULT_LAYOUTS: Record<PresetId, Layout> = {
 
 export const LIMITS = { wiMin: 260, wiMax: 640, wrMin: 300, wrMax: 1100, bedMin: 240, rcMin: 0.15, rcMax: 0.85 };
 
+/** Where a requested draft comes from: a Part's files, or the session in the journal. */
+export type DraftSource = "repo" | "session";
+
+export type SheetState = { kind: "draft"; draftId: string } | { kind: "drafting"; source: DraftSource };
+
 export interface StepRef {
   planId: string;
   step: number;
@@ -114,8 +120,13 @@ export interface UiLayoutState {
   partDrawer: boolean;
   /** "How Parts work" concept card open. */
   conceptOpen: boolean;
-  /** Full-height sheet over Instrument + Bed (Copilot stays visible): draft review (M3/M4). */
-  sheet: { kind: "draft"; draftId: string } | undefined;
+  /**
+   * Full-height sheet over Instrument + Bed (Copilot stays visible): draft review (M3/M4), or the
+   * wait for a draft that was asked for ("drafting": reading the repo / the session).
+   */
+  sheet: SheetState | undefined;
+  /** A section the Part view should show next (`n` changes on every request). */
+  partSection: { section: PartSection; n: number } | undefined;
 }
 
 const KEY = "z1.ui.v1";
@@ -240,6 +251,7 @@ export const useUi = create<UiLayoutState>(() => ({
   partDrawer: false,
   conceptOpen: false,
   sheet: undefined,
+  partSection: undefined,
 }));
 
 useUi.subscribe((s, prev) => {
@@ -349,6 +361,23 @@ export function openPartView(): void {
 export function openConcept(open = true): void {
   useUi.setState({ conceptOpen: open });
 }
+/** Open the Part view on a section (after saving a draft: its Steps). */
+export function showPartSection(section: PartSection): void {
+  useUi.setState((s) => ({ partSection: { section, n: (s.partSection?.n ?? 0) + 1 } }));
+  openPartView();
+}
+
+/** The sheet while a requested draft is on its way: a skeleton, then the draft or why not. */
+export function openDraftingSheet(source: DraftSource): void {
+  useUi.setState({ sheet: { kind: "drafting", source }, focus: undefined });
+}
+
+/** The draft the sheet shows, if any. */
+export function shownDraftId(): string | undefined {
+  const s = useUi.getState().sheet;
+  return s?.kind === "draft" ? s.draftId : undefined;
+}
+
 export function openDraftSheet(draftId: string | undefined): void {
   // the sheet covers Instrument + Bed: drop a focus that would have rails there
   useUi.setState({ sheet: draftId === undefined ? undefined : { kind: "draft", draftId }, ...(draftId !== undefined ? { focus: undefined } : {}) });

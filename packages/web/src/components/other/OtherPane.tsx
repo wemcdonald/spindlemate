@@ -13,6 +13,12 @@ import { SettingsPanel } from "./SettingsPanel.tsx";
 /** Right-column width (px) from which Other can show two tabs side by side. */
 export const SPLIT_MIN = 600;
 
+/** The Part tab: follows a section asked for elsewhere (remounts on each ask). */
+function PartTab() {
+  const ps = useUi((s) => s.partSection);
+  return <PartView key={ps?.n ?? 0} section={ps?.section} />;
+}
+
 export function TabContent({ tab }: { tab: OtherTab }): ReactNode {
   switch (tab) {
     case "journal":
@@ -26,7 +32,7 @@ export function TabContent({ tab }: { tab: OtherTab }): ReactNode {
     case "camera":
       return <CameraPanel />;
     case "part":
-      return <PartView />;
+      return <PartTab />;
     case "settings":
       return <SettingsPanel />;
   }

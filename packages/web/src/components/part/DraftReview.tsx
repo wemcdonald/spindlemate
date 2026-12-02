@@ -3,12 +3,14 @@ import type { DraftOp, DraftQuestion, ExpectedFeature, Op, ProcessDraft } from "
 import { useProjectStore } from "../../projectStore.ts";
 import { send } from "../../ws.ts";
 import { ActorChip } from "./bits.tsx";
+import { noteDraftEdit } from "./draftEdits.ts";
 import { answerDraft, blankHint, deleteDraftOp, draftGroups, editDraftFeature, featureBlanks, hasBlanks, moveDraftOp, pendingOps, renameDraftOp, sourceCite } from "./draftModel.ts";
 import { fmtNum, opDetail, tolText } from "./stepModel.ts";
 import "./part.css";
 
 /** Apply an edit locally at once and send the whole draft to the server (`draftUpdate`). */
 function update(next: ProcessDraft): void {
+  noteDraftEdit(next.id);
   useProjectStore.setState((s) => ({ drafts: { ...s.drafts, [next.id]: next } }));
   send({ type: "draftUpdate", draft: next });
 }
@@ -219,6 +221,7 @@ function Question({ draft, q }: { draft: ProcessDraft; q: DraftQuestion }) {
               className={`pv-opt${on ? " on" : ""}${suggested ? " suggested" : ""}`}
               onClick={() => {
                 if (on) return;
+                noteDraftEdit(draft.id);
                 useProjectStore.setState((s) => ({ drafts: { ...s.drafts, [draft.id]: answerDraft(draft, q.id, o.id) } }));
                 send({ type: "draftAnswer", draftId: draft.id, questionId: q.id, optionId: o.id });
               }}
