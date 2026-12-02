@@ -174,11 +174,17 @@ describe("copilot draft tools", () => {
     const { service } = await drafts(store);
     const d = service.fromSession(undefined, undefined);
     const { desk: dk, published } = desk(service, () => d.id);
-    const { copilot, provider } = copilotWith([call("draft_update", { steps: [{ id: "op30", set: { requires: [{ kind: "op_passed", op: "op999" }] } }] }), say("That didn't work.")], dk);
+    const { copilot, provider } = copilotWith(
+      [call("draft_update", { steps: [{ id: "op30", set: { requires: [{ kind: "op_passed", op: "op999" }] } }] }), call("draft_update", { draft: { name: "Half a draft" } }), say("That didn't work.")],
+      dk,
+    );
     await copilot.send(undefined, "Make step 3 wait for step 999");
     const res = lastTool(provider.requests[1]!.history)!.results[0]!;
     expect(res.isError).toBe(true);
     expect(res.content).toMatch(/^Not changed: that would stop the draft saving\. .*op999/);
+    const half = lastTool(provider.requests[2]!.history)!.results[0]!;
+    expect(half.isError).toBe(true);
+    expect(half.content).toMatch(/^Not changed: that isn't a whole draft\./);
     expect(published).toHaveLength(0);
     expect(service.get(d.id)!.ops.find((o) => o.op.id === "op30")!.op.requires).toEqual(d.ops.find((o) => o.op.id === "op30")!.op.requires);
   });

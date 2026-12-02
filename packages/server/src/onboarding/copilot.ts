@@ -260,6 +260,9 @@ export function copilotDraftTools(desk: DraftDesk): CopilotTool[] {
       (i) => {
         const cur = pick(desk, i.draftId);
         const next = i.draft ? ({ ...(i.draft as unknown as ProcessDraft), id: cur.id } as ProcessDraft) : patchDraft(cur, i);
+        if (i.draft && !(typeof next.name === "string" && Array.isArray(next.setups) && Array.isArray(next.ops) && Array.isArray(next.questions) && Array.isArray(next.leftOut))) {
+          throw new Error("Not changed: that isn't a whole draft. Send name, setups, ops, questions and leftOut as a draft has them, or use the patch fields.");
+        }
         const before = new Set(draftIssues(cur));
         const added = draftIssues(next).filter((x) => !before.has(x));
         if (added.length && !i.selection) throw new Error(`Not changed: that would stop the draft saving. ${added.join(" ")}`);
