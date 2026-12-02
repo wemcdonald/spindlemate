@@ -163,7 +163,11 @@ describe("onboarding over WS against fake-z1 (real driver, jobs, parts, journal)
       for (const f of [op1, op2, op1]) {
         mark = msgs.length;
         send({ type: "runLibraryFile", id: f.id });
-        await next("job", (m) => m.job.phase === "done" && m.job.libraryId === f.id, mark);
+        // the files' M6 lines stop the job in Tool (as on the Z1): press Continue at each
+        const tc = setInterval(() => {
+          if (driver.lastStatus?.state === "Tool") send({ type: "toolContinue" });
+        }, 50);
+        await next("job", (m) => m.job.phase === "done" && m.job.libraryId === f.id, mark).finally(() => clearInterval(tc));
         await until(() => driver.lastStatus?.state === "Idle", 5000, "idle");
       }
       const rep = await next("suggestions", (m) => m.suggestions.some((s) => s.trigger === "file_repeat"));

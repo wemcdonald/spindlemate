@@ -80,7 +80,7 @@ function JobRunning({ loaded }: { loaded: Loaded }) {
       {left && <span className="dim small nowrap">{left}</span>}
       <div className="sp" />
       {paused ? (
-        <button className="primary" disabled={off} title={off ? "Not connected" : "Resume the job"} onClick={() => send({ type: "jobResume" })}>
+        <button className="primary" disabled={off} title={off ? "Not connected" : job.phase === "toolchange" ? "Tool is in: measure it and continue the job (M490.2)" : "Resume the job"} onClick={() => send(job.phase === "toolchange" ? { type: "toolContinue" } : { type: "jobResume" })}>
           {job.phase === "toolchange" ? "Continue" : "Resume"}
         </button>
       ) : (

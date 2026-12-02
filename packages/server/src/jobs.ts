@@ -43,6 +43,11 @@ export class JobService extends EventEmitter<JobEvents> {
     return ["uploading", "starting", "running", "paused", "toolchange"].includes(this.s.phase);
   }
 
+  /** A job is uploading, starting, running, paused or at a tool change. */
+  get active(): boolean {
+    return this.busy();
+  }
+
   private assertCanStart(): void {
     if (this.busy()) throw new Error("A job is already active");
     const st = this.driver.lastStatus?.state;
@@ -85,6 +90,12 @@ export class JobService extends EventEmitter<JobEvents> {
     await this.driver.pauseJob(source);
   }
   async resume(source: CommandSource): Promise<void> {
+    // At a manual tool change the firmware waits for M490.2 (or the front button); `resume` only
+    // answers "Not suspended" there (Player::resume_command).
+    if (this.driver.lastStatus?.state === "Tool") {
+      await this.driver.command("M490.2", source);
+      return;
+    }
     await this.driver.resumeJob(source);
   }
   async abort(source: CommandSource): Promise<void> {

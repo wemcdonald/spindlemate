@@ -105,9 +105,20 @@ export function Popover(props: {
         setPos({ top: r.bottom + 8, left, right: undefined, arrow: mid - left });
       }
     };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    // Follow the anchor: a banner appearing above it shifts the layout without a resize.
+    let last = "";
+    let raf = 0;
+    const follow = () => {
+      const r = anchor.current?.getBoundingClientRect();
+      const key = r ? `${r.left},${r.right},${r.bottom},${window.innerWidth}` : "";
+      if (key !== last) {
+        last = key;
+        place();
+      }
+      raf = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(raf);
   }, [open, anchor, align]);
 
   useDismiss(open, [box, anchor], () => {

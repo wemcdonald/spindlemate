@@ -463,7 +463,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
   private async waitIdle(plan: Plan, step: PlanStep, beforeStep = false): Promise<void> {
     const timeout = this.deps.idleTimeoutMs ?? 180_000;
     const need = this.deps.settlePolls ?? 2;
-    const end = Date.now() + timeout;
+    let end = Date.now() + timeout;
     let idleCount = 0;
     let lastSeen: MachineStatus | undefined;
     for (;;) {
@@ -479,6 +479,8 @@ export class PlanService extends EventEmitter<PlanEvents> {
           throw new Interrupt({ kind: probe ? "probe_failed" : "alarm", step: step.index, message: msg }, undefined);
         }
         if (st.state === "Hold") throw new Interrupt({ kind: "hold", step: step.index, message: "Feed hold" }, undefined);
+        // A manual tool change (M6) waits for the person to swap the tool and press Continue: no time limit.
+        if (st.state === "Tool") end = Date.now() + timeout;
         idleCount = st.state === "Idle" ? idleCount + 1 : 0;
         if (idleCount >= need) return;
       }

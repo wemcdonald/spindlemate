@@ -133,6 +133,8 @@ interface UploadState {
 interface Job {
   path: string;
   totalLines: number;
+  /** `M6 Tn` lines in the file (1-based line, tool), in order: the job stops in Tool at each. */
+  toolChanges: { line: number; tool: number }[];
   /** fractional lines played */
   played: number;
   elapsedMs: number;
@@ -461,7 +463,8 @@ export class FakeZ1 {
     }
     if (lc === "abort") {
       this.job = undefined;
-      if (this.state === "Run" || this.state === "Pause") this.state = "Idle";
+      if (this.state === "Tool") this.targetTool = -1;
+      if (this.state === "Run" || this.state === "Pause" || this.state === "Tool") this.state = "Idle";
       return;
     }
     if (lc === "rm") return this.cmdRm(args);
@@ -597,7 +600,7 @@ export class FakeZ1 {
         return this.text("ok\n");
       case "490.2": {
         if (this.state === "Tool") {
-          this.state = "Idle";
+          this.state = this.job ? "Run" : "Idle";
           this.tool = this.targetTool;
           this.targetTool = -1;
           this.calibrate();
@@ -844,7 +847,14 @@ export class FakeZ1 {
     const f = this.sd.get(path);
     if (!f || f.dir) return this.text("error:File not found\n");
     const lines = f.data ? f.data.reduce((n, b) => (b === 10 ? n + 1 : n), 0) || 1 : Math.max(1, Math.round(f.size / 25));
-    this.job = { path, totalLines: lines, played: 0, elapsedMs: 0 };
+    const toolChanges: { line: number; tool: number }[] = [];
+    if (f.data) {
+      dec.decode(f.data).split("\n").forEach((l, i) => {
+        const m = /^\s*(?:N\d+\s*)?(?:T\s*(\d+)\s*M0*6(?![\d.])|M0*6\s*T\s*(\d+))/i.exec(l);
+        if (m) toolChanges.push({ line: i + 1, tool: Number(m[1] ?? m[2]) });
+      });
+    }
+    this.job = { path, totalLines: lines, played: 0, elapsedMs: 0, toolChanges };
     this.state = "Run";
   }
 
@@ -853,6 +863,18 @@ export class FakeZ1 {
     if (!j || this.state !== "Run") return;
     j.elapsedMs += dtMs;
     j.played = Math.min(j.totalLines, (j.elapsedMs / this.opts.playDurationMs) * j.totalLines);
+    const tc = j.toolChanges[0];
+    if (tc && j.played >= tc.line) {
+      j.toolChanges.shift();
+      if (tc.tool !== this.tool) {
+        // manual tool change mid-file: wait in Tool until M490.2 (or the front button)
+        this.text(`Please change the tool to: T${tc.tool}\r\n`);
+        this.targetTool = tc.tool;
+        this.tool = -1;
+        this.state = "Tool";
+        return;
+      }
+    }
     if (j.elapsedMs >= this.opts.playDurationMs) {
       this.job = undefined;
       this.state = "Idle";

@@ -1539,3 +1539,130 @@
   flex: none;
   margin-top: 1px;
 }
+
+/* ============ Tool meter + menu (Instrument pane) ============ */
+button.meter-btn {
+  display: block;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 6px;
+  margin: -4px -7px;
+  min-width: 0;
+}
+button.meter-btn:hover:not(:disabled),
+button.meter-btn[aria-expanded="true"] {
+  border-color: var(--line2);
+  background: var(--s2);
+}
+button.meter-btn.wait {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+button.meter-btn.wait .v {
+  color: var(--warn);
+}
+.meter-btn .caret {
+  font-size: 9px;
+  margin-left: 2px;
+  color: var(--faint);
+}
+.popover.toolpop {
+  width: 340px;
+  padding: 12px;
+}
+.tp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+.tp-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tp-h .lbl {
+  flex-basis: 100%;
+}
+.tp-h b {
+  font-size: 15px;
+}
+.tp-h small {
+  color: var(--faint);
+}
+.tp-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tp-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.tp-picks button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tp-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font: 12px var(--mono);
+  color: var(--faint);
+}
+.tp-num input {
+  width: 56px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.tp-confirm {
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--s3);
+  padding: 9px 10px;
+}
+.tp-confirm p {
+  margin: 0 0 8px;
+  color: var(--dim);
+  line-height: 1.45;
+}
+.tp-block {
+  margin: 0;
+  color: var(--warn);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+button.tp-measure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  padding: 7px 8px;
+}
+button.tp-measure:hover:not(:disabled) {
+  background: var(--s3);
+}
+button.tp-measure small {
+  color: var(--faint);
+  font-size: 12px;
+}
+.tp-wait {
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+  border-radius: 8px;
+  padding: 10px 11px;
+}
+.tp-wait p {
+  margin: 4px 0 10px;
+  color: var(--dim);
+  line-height: 1.45;
+}

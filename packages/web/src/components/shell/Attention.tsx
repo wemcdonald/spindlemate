@@ -4,6 +4,7 @@ import { isPlanActive, planActions } from "../../plans.ts";
 import { useStore, type UiState } from "../../store.ts";
 import { openPartView, revealPane, selectStep } from "../../ui.ts";
 import { hms } from "../../util.ts";
+import { toolName, waitingFor } from "../../tools.ts";
 import { send } from "../../ws.ts";
 
 interface Action {
@@ -140,18 +141,21 @@ export function attentionItems(s: UiState): AttentionItem[] {
   }
   const job = s.job;
   const jobName = job.path?.split("/").pop();
-  if (job.phase === "toolchange") {
-    const t = st?.tool?.extra[0] ?? st?.tool?.number;
+  if (st?.state === "Tool" || job.phase === "toolchange") {
+    const t = waitingFor(st);
+    const inJob = job.phase === "toolchange";
+    const plan = plans.find((p) => p.status === "running" || p.status === "paused");
+    const where = inJob ? `${jobName ?? "Job"} paused at a manual tool change.` : plan ? `Plan "${plan.title}" is changing tools.` : "Manual tool change (M6).";
     out.push({
       key: "toolchange",
       level: "warn",
       fromRun: false,
-      title: `Install tool T${t ?? "?"}, then press Continue.`,
-      detail: `${jobName ?? "Job"} paused at a manual tool change.`,
-      progress: jobProgress(s),
+      title: `Put ${t !== undefined ? toolName(t) : "the tool"} in the spindle, then press Continue.`,
+      detail: `${where} Continue measures it on the tool setter; the button on the front of the machine does the same.`,
+      progress: inJob ? jobProgress(s) : undefined,
       actions: [
-        { label: "Continue", kind: "primary", run: () => send({ type: "jobResume" }) },
-        { label: "Abort", kind: "plain", confirm: true, run: () => send({ type: "jobAbort" }) },
+        { label: "Continue", kind: "primary", run: () => send({ type: "toolContinue" }) },
+        ...(inJob ? [{ label: "Abort", kind: "plain" as const, confirm: true, run: () => send({ type: "jobAbort" }) }] : []),
       ],
     });
   } else if (job.phase === "paused") {

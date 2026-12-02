@@ -8,6 +8,7 @@ import { send } from "../../ws.ts";
 import { Icon } from "../shell/icons.tsx";
 import { Dro } from "./Dro.tsx";
 import { Jog } from "./Jog.tsx";
+import { ToolMeter } from "./ToolMenu.tsx";
 
 function kfmt(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}k` : n.toFixed(0);
@@ -27,9 +28,6 @@ function ProbeBadge() {
 
 function Meters() {
   const st = useStore((s) => s.status);
-  const toolState = useStore((s) => s.toolState);
-  const tool = toolState?.tool ?? st?.tool?.number;
-  const tlo = toolState?.tlo ?? st?.tool?.tlo;
   return (
     <div className="meters">
       <div className="meter">
@@ -48,13 +46,7 @@ function Meters() {
           {st?.spindle && st.spindle.overridePct !== 100 && <small className="ovr"> {st.spindle.overridePct}%</small>}
         </div>
       </div>
-      <div className="meter">
-        <div className="lbl" title="Active tool number (T) and its tool length offset (TLO, mm)">Tool</div>
-        <div className="v" title={toolState ? `REFMZ ${toolState.refMz ?? "?"} · TOOLMZ ${toolState.toolMz ?? "?"}` : "Active tool number and tool length offset (TLO, mm)"}>
-          {tool === undefined ? "---" : tool === 9999 ? "T9999" : `T${tool}`}
-          <small> {tlo !== undefined ? tlo.toFixed(3) : ""}</small>
-        </div>
-      </div>
+      <ToolMeter />
       <div className="meter-badges">
         <ProbeBadge />
       </div>
@@ -134,7 +126,7 @@ function JobCard() {
           <>
             <div className="acts">
               <button disabled={off !== undefined || job.phase !== "running"} title={off ?? "Pause the running job"} onClick={() => send({ type: "jobPause" })}>Pause</button>
-              <button disabled={off !== undefined || job.phase === "running"} title={off ?? (job.phase === "toolchange" ? "Tool change done: continue the job" : "Resume the paused job")} onClick={() => send({ type: "jobResume" })}>
+              <button disabled={off !== undefined || job.phase === "running"} title={off ?? (job.phase === "toolchange" ? "Tool is in: measure it and continue the job (M490.2)" : "Resume the paused job")} onClick={() => send(job.phase === "toolchange" ? { type: "toolContinue" } : { type: "jobResume" })}>
                 {job.phase === "toolchange" ? "Continue" : "Resume"}
               </button>
               {asking ? (

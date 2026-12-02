@@ -233,6 +233,9 @@ export function sessionTimeline(events: EventRow[], opts: { from?: number | unde
           push(entry(ev.ts, "home", "Homed", { kind: "home" }));
           break;
         }
+        // Continue at a manual tool change (M490.2, the controller's button): part of that change
+        // (a file's M6 or a typed one), not a step of its own.
+        if (/^M\s*0*490\.[12]$/.test(up)) break;
         if (/^(suspend|resume)$/i.test(line)) {
           push(entry(ev.ts, "other", line === "suspend" ? "Paused the job" : "Resumed the job", { kind: "other", line }, true));
           break;

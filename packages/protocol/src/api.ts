@@ -116,6 +116,12 @@ export type ClientMessage =
   | { type: "deleteLibraryFile"; id: string }
   | { type: "deleteSdFile"; path: string }
   | { type: "override"; kind: "feed" | "spindle"; percent: number }
+  /** Manual tool change outside a job: `M6 Tn` (T0 wired probe, T9999 3D probe). Idle and homed only. */
+  | { type: "toolChange"; tool: number }
+  /** Measure the active tool on the tool setter again (`M491`). */
+  | { type: "toolMeasure" }
+  /** End the machine's tool-change wait (`M490.2`, same as the front button). Allowed during jobs and plans. */
+  | { type: "toolContinue" }
   | CopilotClientMessage
   | ProjectClientMessage
   | OnboardingClientMessage;

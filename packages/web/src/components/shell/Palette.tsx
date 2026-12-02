@@ -51,11 +51,14 @@ function useCommands(): Cmd[] {
   const travel = useTravelContext();
   const activeWcs = useStore((s) => s.activeWcs) ?? "G54";
   const theme = useResolvedTheme();
+  const toolWaiting = useStore((s) => s.status?.state === "Tool");
   return useMemo(() => {
     const c: Cmd[] = [
       { id: "stop", group: "Machine", label: "STOP (feed hold + soft reset)", run: stopAll },
       { id: "hold", group: "Machine", label: "Feed hold", hint: "Esc", disabled: cmd, run: feedHold },
       { id: "resume", group: "Machine", label: "Resume (cycle start)", disabled: cmd, run: () => send({ type: "realtime", action: "resume" }) },
+      { id: "tool-continue", group: "Machine", label: "Continue the tool change", hint: "M490.2", disabled: cmd ?? (toolWaiting ? undefined : "The machine isn't waiting for a tool"), run: () => send({ type: "toolContinue" }) },
+      { id: "tool-measure", group: "Machine", label: "Measure the tool in the spindle", hint: "M491", disabled: motion, run: () => send({ type: "toolMeasure" }) },
       { id: "home", group: "Machine", label: "Home all axes", hint: "$H", disabled: motion, run: () => send({ type: "home" }) },
       { id: "unlock", group: "Machine", label: "Unlock", hint: "$X", disabled: cmd, run: () => send({ type: "unlock" }) },
       { id: "reset", group: "Machine", label: "Soft reset", disabled: cmd, run: () => send({ type: "realtime", action: "reset" }) },
@@ -99,7 +102,7 @@ function useCommands(): Cmd[] {
       c.push({ id: "part-close", group: "Files", label: "Close the Part", hint: "back to plain files", disabled: off, run: () => send({ type: "partOpen", partId: undefined }) });
     }
     return c;
-  }, [motion, cmd, run, library, activeWcs, theme, parts, openPartId, off, travel]);
+  }, [motion, cmd, run, library, activeWcs, theme, parts, openPartId, off, travel, toolWaiting]);
 }
 
 /** ⌘K: machine, layout and file actions; anything else goes to the copilot. */

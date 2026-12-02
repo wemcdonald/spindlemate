@@ -20,6 +20,7 @@ import { SD_GCODE_DIR, type JobService } from "./jobs.js";
 import type { Auth } from "./auth.js";
 import type { CameraBroker } from "./camera.js";
 import { ValidationError, WRITABLE_KEYS, type Settings, type WritableKey } from "./settings.js";
+import { toolChangeLine, toolContinueLine, toolMeasureLine, type ToolContext } from "./toolChange.js";
 
 export interface AppOptions {
   driver: MachineDriver;
@@ -49,7 +50,7 @@ export type AppPlugin = (app: FastifyInstance, ctx: { broadcast: (m: ServerMessa
 const CONSOLE_KEEP = 500;
 
 /** Client messages that move the machine or change its state; refused while a plan runs. */
-const MANUAL = new Set<ClientMessage["type"]>(["command", "home", "unlock", "jogStep", "jogStart", "runLibraryFile", "runSdFile", "jobResume", "override", "deleteSdFile"]);
+const MANUAL = new Set<ClientMessage["type"]>(["command", "home", "unlock", "jogStep", "jogStart", "runLibraryFile", "runSdFile", "jobResume", "override", "deleteSdFile", "toolChange", "toolMeasure"]);
 
 export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
   const { driver, store, library, jobs, settings, auth, camera } = o;
@@ -282,6 +283,8 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     });
   });
 
+  const toolContext = (): ToolContext => ({ status: driver.lastStatus, homed: driver.homed, jobActive: jobs.active });
+
   async function handle(socket: WebSocket, m: ClientMessage): Promise<void> {
     const lock = MANUAL.has(m.type) ? o.manualLock?.() : undefined;
     if (lock) throw new Error(`${lock}: manual control is locked (use Stop or Hold)`);
@@ -356,6 +359,16 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
         await driver.command(`rm ${escapePath(m.path)}`, "ui", { expectReply: false });
         return;
       }
+      case "toolChange":
+        await driver.command(toolChangeLine(m.tool, toolContext()), "ui");
+        return;
+      case "toolMeasure":
+        await driver.command(toolMeasureLine(toolContext()), "ui");
+        return;
+      case "toolContinue":
+        // Not in MANUAL: it answers the machine's own wait, so it works while a plan or job runs.
+        await driver.command(toolContinueLine(toolContext()), "ui");
+        return;
       case "override": {
         const pct = Math.round(m.percent);
         if (!(pct >= 10 && pct <= 200)) throw new Error("Override must be 10-200%");

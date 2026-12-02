@@ -1,6 +1,7 @@
 import type { MachineStatus } from "@mc/protocol";
 import { isPlanActive } from "./plans.ts";
 import { addToast, useStore, type UiState } from "./store.ts";
+import { toolName, waitingFor } from "./tools.ts";
 import { send } from "./ws.ts";
 
 export type Tone = "ok" | "run" | "warn" | "bad" | "off";
@@ -34,9 +35,9 @@ export function stateBand(s: Pick<UiState, "link" | "connection" | "status" | "j
   const st = s.status?.state;
   if (st === undefined) return { label: "UNKNOWN", detail: "no status yet", tone: "off" };
   const base = st.startsWith("Unknown:") ? st.slice(8) : st;
-  if (s.job.phase === "toolchange") {
-    const t = s.status?.tool?.extra[0] ?? s.status?.tool?.number;
-    return { label: "TOOL CHANGE", detail: t !== undefined ? `waiting for T${t}` : "waiting for a tool", tone: "warn" };
+  if (s.job.phase === "toolchange" || base === "Tool") {
+    const t = waitingFor(s.status);
+    return { label: "TOOL CHANGE", detail: t !== undefined ? `waiting for ${toolName(t)}` : "waiting for a tool", tone: "warn" };
   }
   const plan = Object.values(s.plans).find(isPlanActive);
   if (plan?.status === "paused") return { label: "PLAN WAITING", detail: plan.title, tone: "warn" };
