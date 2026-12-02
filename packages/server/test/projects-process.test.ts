@@ -38,7 +38,7 @@ describe("process.yaml", () => {
     [
       "two setups on one WCS (incident 11)",
       "name: x\nsetups: [{ id: s1, wcs: G54 }, { id: s2, wcs: G54 }]\nops: [{ id: op10, title: a, kind: manual, checklist: [a] }]",
-      /both use G54/,
+      /s2 shares G54 with s1 but never zeroes it/,
     ],
     ["bad gate expression", "name: x\nops: [{ id: op10, title: a, kind: manual, checklist: [a], passIf: ['1 +'] }]", /passIf: .*end of expression/],
     ["ref to a later op", "name: x\nops: [{ id: op10, title: a, kind: adjust, changes: [{ target: G54.Z, expr: op20.d }] }, { id: op20, title: b, kind: manual, checklist: [a] }]", /op20 is not an earlier op/],
