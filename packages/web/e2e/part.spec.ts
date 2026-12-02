@@ -65,9 +65,14 @@ async function palette(page: Page, text: string): Promise<void> {
 
 /** The Part view, as big as the layout allows. */
 async function openPartView(page: Page): Promise<ReturnType<Page["locator"]>> {
-  await palette(page, "Open Part");
-  await palette(page, "Focus Tools");
   const pv = page.locator(".pv").first();
+  // Right after a reload the parts list may not have arrived yet, so "Open Part" can miss: retry.
+  for (let i = 0; i < 3; i++) {
+    await palette(page, "Open Part");
+    await palette(page, "Focus Tools");
+    if (await pv.isVisible().catch(() => false)) break;
+    await page.waitForTimeout(500);
+  }
   await expect(pv).toBeVisible();
   return pv;
 }
