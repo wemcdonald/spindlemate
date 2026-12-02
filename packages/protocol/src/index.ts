@@ -10,3 +10,4 @@ export * from "./project.js";
 export * from "./toolstate.js";
 export * from "./rotary.js";
 export * from "./onboarding.js";
+export * from "./moves.js";

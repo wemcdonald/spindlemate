@@ -68,6 +68,12 @@ export const DEFAULT_FAKE_CONFIG: Readonly<Record<string, string>> = {
   "coordinate.rotation_offset_x": "12.0",
   "coordinate.rotation_offset_y": "85.5",
   "coordinate.rotation_offset_z": "23.0",
+  // the go-to positions (M496.x); configZ1.default carries Carvera-like values for these
+  "coordinate.clearance_x": "-11.6",
+  "coordinate.clearance_y": "-14.6",
+  "coordinate.clearance_z": "-1.0",
+  "coordinate.anchor2_offset_x": "90.0",
+  "coordinate.anchor2_offset_y": "45.5",
 };
 
 export const LIMITS = {
@@ -622,6 +628,11 @@ export class FakeZ1 {
         }
         this.tool = t;
         return this.text("ok\n");
+      case "496.1":
+      case "496.2":
+      case "496.3":
+      case "496.4":
+        return this.cmdGoto(m);
       case "498":
         return this.text(
           [
@@ -635,6 +646,28 @@ export class FakeZ1 {
       default:
         return this.text(`error:Unsupported command - ${line}\n`);
     }
+  }
+
+  /**
+   * M496.1-.4 (ATCHandler.cpp, goto_position): Z up to the clearance height, then clearance /
+   * work X0 Y0 / anchor 1 / anchor 2. The fake ignores the 4th-axis Y-then-X order and A.
+   */
+  private cmdGoto(m: string): void {
+    if (this.state === "Alarm") return this.text("error:Alarm lock\n");
+    const c = (k: string, d: number): number => {
+      const v = Number(this.config[`coordinate.${k}`]);
+      return Number.isFinite(v) ? v : d;
+    };
+    const up = { ...this.mpos, z: c("clearance_z", -1) };
+    const ax = c("anchor1_x", -192.4), ay = c("anchor1_y", -194.3);
+    const dest =
+      m === "496.1" ? { x: c("clearance_x", -75), y: c("clearance_y", -3) }
+      : m === "496.2" ? { x: this.wco.x, y: this.wco.y }
+      : m === "496.3" ? { x: ax, y: ay }
+      : { x: ax + c("anchor2_offset_x", 90), y: ay + c("anchor2_offset_y", 45.5) };
+    if (!this.beginMove(up, {})) return;
+    this.jogQueue.push({ ...up, ...dest });
+    this.text("ok\n");
   }
 
   /** Compute target from words; relative / machine-coords flags. */
@@ -729,6 +762,22 @@ export class FakeZ1 {
     }
     const hasAxes = ["X", "Y", "Z", "A"].some((k) => w[k] !== undefined);
     if (motion === undefined && !hasAxes) return this.text("ok\n"); // pure modal line
+    const cur = this.motion;
+    if (cur?.kind === "move" && this.state !== "Alarm") {
+      // the planner queues motion: this line runs after the moves before it, from where they end
+      const save = this.mpos;
+      this.mpos = { ...(this.jogQueue.at(-1) ?? cur.target) };
+      const t = this.target(w, !this.absolute, machine);
+      this.mpos = save;
+      if (this.outOfLimits(t)) {
+        this.raiseAlarm(10);
+        this.text("ALARM:10\n");
+        return;
+      }
+      if (w["F"] !== undefined && w["F"] > 0) this.feed = w["F"];
+      this.jogQueue.push(t);
+      return this.text("ok\n");
+    }
     if (this.beginMove(this.target(w, !this.absolute, machine), w)) this.text("ok\n");
   }
 

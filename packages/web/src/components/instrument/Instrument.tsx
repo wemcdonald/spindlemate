@@ -8,6 +8,7 @@ import { send } from "../../ws.ts";
 import { Icon } from "../shell/icons.tsx";
 import { Dro } from "./Dro.tsx";
 import { Jog } from "./Jog.tsx";
+import { GoToButton, MoveBy } from "./Moves.tsx";
 import { ToolMeter } from "./ToolMenu.tsx";
 
 function kfmt(n: number): string {
@@ -206,8 +207,10 @@ export function InstrumentBody() {
       <section className="sec">
         <div className="sec-h">
           <span className="lbl">Jog</span>
+          <GoToButton />
         </div>
         <Jog />
+        <MoveBy />
       </section>
     </div>
   );

@@ -5,6 +5,7 @@ import type { Diagnose, DiscoveryInfo, FileEntry, MachineStatus } from "./status
 import type { ApprovalMode, Plan, PlanStatus, SafetyConfig } from "./plan.js";
 import type { ProjectClientMessage, ProjectServerMessage, ReadoutExplanation } from "./project.js";
 import type { OnboardingClientMessage, OnboardingServerMessage } from "./onboarding.js";
+import type { GoTarget } from "./moves.js";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "stale" | "busy" | "released";
 
@@ -122,6 +123,8 @@ export type ClientMessage =
   | { type: "toolMeasure" }
   /** End the machine's tool-change wait (`M490.2`, same as the front button). Allowed during jobs and plans. */
   | { type: "toolContinue" }
+  /** Quick move (Studio parity): raise Z, then go to a named position or a work X/Y. Idle, homed, no job. */
+  | { type: "goTo"; target: GoTarget; x?: number | undefined; y?: number | undefined }
   | CopilotClientMessage
   | ProjectClientMessage
   | OnboardingClientMessage;

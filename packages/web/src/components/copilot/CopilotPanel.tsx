@@ -43,11 +43,11 @@ function Message({ m }: { m: CopilotDisplayMessage }) {
       return <ToolLine m={m} />;
     case "plan": {
       const plan = m.planId !== undefined ? plans[m.planId] : undefined;
-      if (!plan) return <div className="msg ev">Plan: {m.text}</div>;
+      if (!plan) return <div className="msg event">Plan: {m.text}</div>;
       return <PlanCard plan={plan} actions={planActions} busy={busy} />;
     }
     case "event":
-      return <div className="msg ev">{m.text}</div>;
+      return <div className="msg event">{m.text}</div>;
     case "error":
       return <div className="msg err">{m.text}</div>;
   }

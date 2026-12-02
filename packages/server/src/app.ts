@@ -4,7 +4,12 @@ import { existsSync } from "node:fs";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   escapePath,
+  goToBlock,
+  goToLines,
+  goToWorkTarget,
+  outsideTravel,
   parseFileList,
+  workToMachineXY,
   type ClientMessage,
   type ConsoleLine,
   type EventsPage,
@@ -50,7 +55,7 @@ export type AppPlugin = (app: FastifyInstance, ctx: { broadcast: (m: ServerMessa
 const CONSOLE_KEEP = 500;
 
 /** Client messages that move the machine or change its state; refused while a plan runs. */
-const MANUAL = new Set<ClientMessage["type"]>(["command", "home", "unlock", "jogStep", "jogStart", "runLibraryFile", "runSdFile", "jobResume", "override", "deleteSdFile", "toolChange", "toolMeasure"]);
+const MANUAL = new Set<ClientMessage["type"]>(["command", "home", "unlock", "jogStep", "jogStart", "runLibraryFile", "runSdFile", "jobResume", "override", "deleteSdFile", "toolChange", "toolMeasure", "goTo"]);
 
 export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
   const { driver, store, library, jobs, settings, auth, camera } = o;
@@ -369,6 +374,21 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
         // Not in MANUAL: it answers the machine's own wait, so it works while a plan or job runs.
         await driver.command(toolContinueLine(toolContext()), "ui");
         return;
+      case "goTo": {
+        const why = goToBlock({ state: driver.lastStatus?.state, homed: driver.homed, jobActive: jobs.active });
+        if (why) throw new Error(`Go to refused: ${why}`);
+        const safety = settings.get("safety");
+        // work home / a work X/Y: where it lands in machine coordinates must be on the machine
+        // (an unset work origin is machine 0,0, past the X/Y limits)
+        const work = goToWorkTarget(m);
+        if (work) {
+          const at = workToMachineXY(work.x, work.y, driver.lastStatus?.mpos, driver.lastStatus?.wpos);
+          const out = at && outsideTravel(at, safety.travel);
+          if (out) throw new Error(`Go to refused: ${out}${m.target === "workHome" ? " (is the work origin set?)" : ""}`);
+        }
+        for (const line of goToLines({ target: m.target, x: m.x, y: m.y }, safety.clearanceZ)) await driver.command(line, "ui");
+        return;
+      }
       case "override": {
         const pct = Math.round(m.percent);
         if (!(pct >= 10 && pct <= 200)) throw new Error("Override must be 10-200%");

@@ -8,6 +8,7 @@ import { BedControls } from "../bed/BedControls.tsx";
 import { CopilotBody, CopilotHeader } from "../copilot/CopilotPanel.tsx";
 import { InstrumentBody } from "../instrument/Instrument.tsx";
 import { Jog } from "../instrument/Jog.tsx";
+import { GoToButton, MoveBy } from "../instrument/Moves.tsx";
 import { JobCard } from "../job/JobStrip.tsx";
 import { OtherBody, OtherTabsHeader } from "../other/OtherPane.tsx";
 import { Icon } from "./icons.tsx";
@@ -56,7 +57,15 @@ function BedSheet() {
           <span>{open ? "swipe down to close" : "swipe up for jog"}</span>
         </span>
       </button>
-      {open && <Jog compact />}
+      {open && (
+        <>
+          <Jog compact />
+          <div className="phone-moves">
+            <MoveBy />
+            <GoToButton />
+          </div>
+        </>
+      )}
     </div>
   );
 }

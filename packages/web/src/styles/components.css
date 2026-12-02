@@ -338,7 +338,8 @@
 .jogpad .feed-seg {
   margin-top: 4px;
 }
-.jogpad .seg-l {
+.jogpad .seg-l,
+.moveby .seg-l {
   flex: 0 0 auto;
   align-self: center;
   width: 58px;
@@ -445,7 +446,7 @@
   flex-direction: column;
   gap: 4px;
 }
-.msg.ev {
+.msg.event {
   font-size: 12px;
   color: var(--dim);
   border-left: 2px solid var(--line2);
@@ -1703,4 +1704,116 @@ button.tp-measure small {
 .arow .aseg {
   flex: 1;
   margin: 0;
+}
+
+/* Jog: "Go to" quick moves (header button + menu) */
+.goto-btn .caret {
+  font-size: 9px;
+  margin-left: 2px;
+  color: var(--faint);
+}
+.popover.gopop {
+  width: 320px;
+  padding: 12px;
+}
+.go-note {
+  margin: 0;
+  color: var(--dim);
+  font-size: 12.5px;
+}
+.go-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+button.go-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 10px;
+  row-gap: 1px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  padding: 6px 8px;
+}
+button.go-item:hover:not(:disabled) {
+  background: var(--s3);
+}
+button.go-item b {
+  grid-column: 1;
+}
+button.go-item small {
+  grid-column: 1;
+  color: var(--faint);
+  font-size: 12px;
+}
+/* the code is a detail: small, faint, on the right */
+button.go-item code {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font: 10.5px var(--mono);
+  color: var(--faint);
+}
+.go-xy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.go-xy-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.go-xy-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 12px var(--mono);
+  color: var(--faint);
+}
+.go-xy-row input {
+  width: 78px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+/* Jog: "Move by" a typed amount (same row look as Step / Feed) */
+.moveby {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.moveby-seg {
+  flex: 1 1 230px;
+  margin: 0;
+}
+.moveby-amt {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px 0 4px;
+  font: 12px var(--mono);
+  color: var(--faint);
+}
+.moveby-amt input {
+  width: 64px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.moveby-note {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--dim);
+}
+.phone-moves {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px 10px;
 }
