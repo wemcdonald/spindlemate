@@ -1,0 +1,8 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('bracket test fixture'),'2;1');
+FILE_NAME('bracket.step','2026-12-01',(''),(''),'','','');
+ENDSEC;
+DATA;
+ENDSEC;
+END-ISO-10303-21;

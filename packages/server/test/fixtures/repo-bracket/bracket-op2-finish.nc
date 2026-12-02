@@ -1,0 +1,16 @@
+;@MKR|STOCK|X=80|Y=60|Z=8
+;@MKR|TOOL|T1|D=6|FLAT
+;@MKR|TOOLPATH|Finish face|T1
+; bracket-op2-finish: one finishing pass at Z 0.
+G90 G21 G54
+T1 M6
+S12000 M3
+G0 Z5
+G0 X-4 Y0
+G1 Z0 F300
+G1 X84 F1000
+G1 Y5
+G1 X-4
+G0 Z5
+M5
+M30
