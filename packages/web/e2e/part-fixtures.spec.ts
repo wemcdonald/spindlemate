@@ -1,0 +1,175 @@
+import { expect, test, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import { createServer as netServer } from "node:net";
+import { fileURLToPath } from "node:url";
+import react from "@vitejs/plugin-react";
+import { createServer, type ViteDevServer } from "vite";
+
+/**
+ * The Part view pieces with fixtures, no machine and no server: a Vite dev server for
+ * dev-part.html (configFile: false, so there's no /ws or /api proxy to the live server on :8080).
+ * DraftReview with the repo (M3) and session (M4) drafts, the concept card, and the Runs section
+ * on the demo menorah run. Screenshots go to packages/web/test-results/.
+ */
+
+const WEB = fileURLToPath(new URL("..", import.meta.url));
+const OUT = fileURLToPath(new URL("../test-results/", import.meta.url));
+mkdirSync(OUT, { recursive: true });
+
+function freePort(): Promise<number> {
+  return new Promise((res, rej) => {
+    const s = netServer();
+    s.unref();
+    s.on("error", rej);
+    s.listen(0, "127.0.0.1", () => {
+      const a = s.address();
+      const port = typeof a === "object" && a ? a.port : 0;
+      s.close(() => res(port));
+    });
+  });
+}
+
+let vite: ViteDevServer | undefined;
+let base = "";
+
+test.beforeAll(async () => {
+  const port = await freePort();
+  vite = await createServer({
+    configFile: false,
+    root: WEB,
+    plugins: [react()],
+    logLevel: "error",
+    clearScreen: false,
+    server: { host: "127.0.0.1", port, strictPort: true, hmr: false },
+  });
+  await vite.listen();
+  base = `http://127.0.0.1:${port}`;
+});
+
+test.afterAll(async () => {
+  await vite?.close();
+});
+
+async function show(page: Page, query: string): Promise<void> {
+  await page.goto(`${base}/dev-part.html?${query}`);
+  await page.waitForLoadState("networkidle");
+}
+
+const THEMES = ["dark", "light"] as const;
+
+for (const theme of THEMES) {
+  test(`DraftReview: repo draft (M3), ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 720, height: 1000 });
+    await show(page, `view=draft-repo&theme=${theme}`);
+    const fx = page.getByTestId("fixture");
+    await expect(fx.getByRole("region", { name: "Setup 1 · Vise" })).toBeVisible();
+    await expect(fx.locator(".pv-drow")).toHaveCount(10);
+    await expect(fx.locator(".pv-cite").first()).toContainText("README:12");
+    await expect(fx.getByRole("region", { name: "Bench" })).toBeVisible();
+    // the suggested answer shows, but nothing is answered until it's clicked
+    const opts = fx.getByRole("radiogroup").getByRole("radio");
+    await expect(opts).toHaveCount(3);
+    for (const o of await opts.all()) await expect(o).toHaveAttribute("aria-checked", "false");
+    await expect(fx.locator(".pv-opt.suggested")).toContainText("Yes, restore per setup");
+    await fx.screenshot({ path: `${OUT}draft-repo-${theme}.png` });
+  });
+
+  test(`DraftReview: session draft (M4), ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 720, height: 1000 });
+    await show(page, `view=draft-session&theme=${theme}`);
+    const fx = page.getByTestId("fixture");
+    await expect(fx.locator(".pv-drow")).toHaveCount(8);
+    await expect(fx.locator(".pv-cite").first()).toContainText("09:58");
+    await expect(fx.getByRole("button", { name: "my guess · rename" })).toHaveCount(2);
+    await expect(fx.locator(".pv-drow.waiting")).toHaveCount(1);
+    await expect(fx).toContainText("Left out: 12 jog moves, a $# read");
+    await fx.screenshot({ path: `${OUT}draft-session-${theme}.png` });
+  });
+}
+
+test("DraftReview edits: rename a guess, reorder, delete, answer", async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 1000 });
+  await show(page, "view=draft-session&theme=dark");
+  const fx = page.getByTestId("fixture");
+  const rows = fx.locator(".pv-drow");
+  // rename the guessed flip step; it stops being a guess
+  await fx.getByRole("button", { name: "my guess · rename" }).first().click();
+  const input = fx.getByRole("textbox", { name: "Rename step 4" });
+  await input.fill("Flip onto the soft jaws");
+  await input.press("Enter");
+  await expect(rows.nth(3)).toContainText("Flip onto the soft jaws");
+  await expect(fx.getByRole("button", { name: "my guess · rename" })).toHaveCount(1);
+  // move step 2 up, delete the last step
+  await rows.nth(1).hover();
+  await fx.getByRole("button", { name: "Move step 2 up" }).click();
+  await expect(rows.nth(0)).toContainText("Corner probe");
+  await rows.nth(7).hover();
+  await fx.getByRole("button", { name: "Delete step 8" }).click();
+  await expect(rows).toHaveCount(7);
+  // answer the question
+  const measured = fx.getByRole("radio", { name: /I measured the part/ });
+  await measured.click();
+  await expect(measured).toHaveAttribute("aria-checked", "true");
+  await expect(fx.locator(".pv-drow.waiting")).toHaveCount(0);
+});
+
+for (const theme of THEMES) {
+  test(`Concept card with the open Part's names, ${theme}`, async ({ page }) => {
+    await show(page, `view=concept&part=1&theme=${theme}`);
+    const card = page.getByRole("dialog", { name: "How Parts work" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("with menorah-insert");
+    await expect(card.locator(".pv-diagram")).toContainText("Setup 1 · chuck");
+    for (const term of ["Part", "Setup", "Step", "Run", "Piece and traveler"]) await expect(card.locator("dt", { hasText: new RegExp(`^${term}$`) })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Make one from today's session" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Open a folder or repo" })).toBeVisible();
+    // the overlay leaves the top bar (STOP) uncovered
+    const top = await page.locator(".pv-concept-bg").boundingBox();
+    expect(top?.y).toBeGreaterThanOrEqual(50);
+    await page.screenshot({ path: `${OUT}concept-card-${theme}.png` });
+  });
+}
+
+test("Concept card example (no Part open) and Escape closes", async ({ page }) => {
+  await show(page, "view=concept&theme=dark");
+  const card = page.getByRole("dialog", { name: "How Parts work" });
+  await expect(card).toContainText("an example: a two-setup bracket");
+  await page.screenshot({ path: `${OUT}concept-card-example-dark.png` });
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+});
+
+for (const theme of THEMES) {
+  test(`Runs section on the demo run (M2), ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 900 });
+    await show(page, `view=runs&theme=${theme}&req=align`);
+    const fx = page.getByTestId("fixture");
+    const now = fx.getByRole("region", { name: "Now" });
+    await expect(now).toContainText("piece 4");
+    await expect(now).toContainText("Chuck bar straight");
+    await expect(now.getByRole("button", { name: "Measure again" })).toBeVisible();
+    await expect(fx.getByRole("region", { name: "Steps of this setup" }).locator(".pv-actor").first()).toHaveText(/Asks first/);
+    await expect(fx.getByRole("button", { name: /^Piece 1, done/ })).toBeVisible();
+    await page.screenshot({ path: `${OUT}part-runs-fixture-${theme}.png`, fullPage: true });
+  });
+}
+
+test("Runs section, measure request, narrow host", async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 900 });
+  await show(page, "view=runs&theme=dark&req=measure&w=420");
+  const fx = page.getByTestId("fixture");
+  await expect(fx.getByRole("region", { name: "Now" }).getByRole("button", { name: "Submit" })).toBeVisible();
+  await page.screenshot({ path: `${OUT}part-runs-fixture-narrow-dark.png`, fullPage: true });
+});
+
+test("No Part open: the teaching empty state", async ({ page }) => {
+  for (const theme of THEMES) {
+    await show(page, `view=empty&theme=${theme}`);
+    const fx = page.getByTestId("fixture");
+    await expect(fx).toContainText("Make the same part more than once?");
+    await expect(fx.getByRole("button", { name: "Make one from today's session" })).toBeVisible();
+    await fx.getByRole("button", { name: "Open a folder or repo" }).click();
+    await expect(fx.getByRole("textbox", { name: /Git URL or folder/ })).toBeVisible();
+    await page.screenshot({ path: `${OUT}part-empty-${theme}.png` });
+  }
+});
