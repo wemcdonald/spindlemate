@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>M2 · Part open, run in progress</title>
+<link rel="stylesheet" href="shell.css" />
+<script>const t = new URLSearchParams(location.search).get("theme"); if (t) document.documentElement.dataset.theme = t;</script>
+<style>
+  .strip.part { height: 52px; gap: 10px; }
+  .strip.part > * { white-space: nowrap; flex: none; }
+  .strip.part > .sp { flex: 1; }
+  .strip .pname b { display: block; font-size: 13.5px; }
+  .strip .pname span { font-size: 11.5px; color: var(--faint); }
+  .piece { font: 700 20px var(--mono); letter-spacing: -0.02em; }
+  .piece small { font-size: 12px; color: var(--faint); font-weight: 500; }
+  .setpill { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); font-size: 12px; color: var(--dim); background: var(--s2); }
+  .setpill.done { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
+  .setpill.cur { border-color: var(--run); color: var(--text); box-shadow: 0 0 0 1px var(--run) inset; background: var(--run-soft); }
+  .next { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
+  .next small { font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--warn); font-weight: 600; }
+  .next b { font-size: 13px; }
+  .drawer { position: absolute; left: 0; right: 0; top: 52px; z-index: 10; background: var(--s1); border-bottom: 1px solid var(--line2); box-shadow: 0 30px 50px -30px #000c; display: grid; grid-template-columns: 1fr; }
+  .dgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 0; }
+  .dcol { padding: 14px 16px; border-right: 1px solid var(--line); min-width: 0; }
+  .dcol:last-child { border-right: 0; }
+  .now h3 { margin: 6px 0 2px; font-size: 18px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 10px 0 4px; }
+  .bar i { display: block; height: 100%; width: 62%; background: var(--run); }
+  .checks { margin: 10px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+  .checks li { display: flex; gap: 8px; padding: 2px 0; color: var(--dim); }
+  .checks li::before { content: "✓"; color: var(--ok); font-weight: 700; }
+  .upnext { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); border: 1px solid var(--warn-line); font-size: 13px; }
+  .upnext b { color: var(--warn); }
+  .steps { display: flex; flex-direction: column; gap: 3px; }
+  .st { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 56px; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; font-size: 13px; }
+  .st .n { font: 600 11px var(--mono); color: var(--faint); }
+  .st .who { font-size: 11px; color: var(--dim); }
+  .st .state { font: 11.5px var(--mono); color: var(--faint); text-align: right; white-space: nowrap; }
+  .st.done .state { color: var(--ok); }
+  .st.cur { background: var(--run-soft); box-shadow: 0 0 0 1px var(--run) inset; }
+  .st.cur .state { color: var(--run); }
+  .st.nx { background: var(--s2); }
+  .st.nx .state { color: var(--warn); }
+  .trust { font-size: 10.5px; color: var(--ok); border: 1px solid var(--ok-soft); background: var(--ok-soft); border-radius: 4px; padding: 0 5px; margin-left: 6px; }
+  .bench { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line2); }
+  .pieces { display: grid; grid-template-columns: 28px repeat(2, 1fr); gap: 4px 6px; align-items: center; font: 11.5px var(--mono); margin-top: 8px; }
+  .pieces .h { font: 600 10px var(--sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+  .pieces i { height: 8px; border-radius: 3px; background: var(--line); }
+  .pieces i.d { background: var(--ok); }
+  .pieces i.c { background: linear-gradient(90deg, var(--run) 55%, var(--line) 55%); }
+  .dfoot { display: flex; gap: 8px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="stateband run"><b>RUN</b><small>job 62% · 9 min left</small></div>
+    <div class="ident"><b>Makera_Z1_012189</b><span>fw 1.0.12 · 10.0.10.83</span></div>
+    <span class="pill"><i class="dot"></i>Live</span>
+    <div class="sp"></div>
+    <div class="focusbtns"><span class="on">Operate</span><span>Prepare</span><span>Review</span></div>
+    <button class="iconbtn" aria-label="Suggestions"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg></button>
+    <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Command or ask… <span class="sp"></span><kbd>⌘K</kbd></div>
+    <button class="iconbtn" aria-label="Theme"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+    <button class="stop">STOP</button>
+  </div>
+
+  <div class="body">
+    <div class="pane">
+      <div class="pane-h">Instrument</div>
+      <div class="pane-b">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="lbl">Work · machine</span><span class="wcs"><span class="on">G54</span><span>G55</span><span>G56</span><span>G57</span></span></div>
+        <div class="dro">
+          <span class="ax">X</span><span class="w">31.204</span><span class="m">-129.35</span>
+          <span class="ax">Y</span><span class="w">12.880</span><span class="m">-97.74</span>
+          <span class="ax">Z</span><span class="w">-0.300</span><span class="m">-37.05</span>
+        </div>
+        <div class="meters">
+          <div><span class="lbl">Feed</span><b>1200<span class="faint" style="font-size:11px">/1200</span></b></div>
+          <div><span class="lbl">Spindle</span><b>12.0<span class="faint" style="font-size:11px">k</span></b></div>
+          <div><span class="lbl">Tool</span><b>T1 <span class="faint" style="font-size:11px">9.753</span></b></div>
+        </div>
+        <div class="quick">
+          <button>Ⅱ<span>Pause</span></button><button>■<span>Abort</span></button><button>☀<span>Light</span></button><button>%<span>Feed</span></button><button>%<span>Spindle</span></button>
+        </div>
+        <span class="lbl">Jog</span>
+        <div class="faint" style="font-size:12.5px;margin-top:8px">Jog is locked while a job runs. Pause first.</div>
+      </div>
+    </div>
+
+    <div class="centre">
+      <div class="strip part has-mk" style="overflow:visible">
+        <i class="mk in" style="top:14px;left:4px">1</i>
+        <button class="ghost sm" aria-label="Collapse" style="margin-left:16px">▴</button>
+        <div class="pname"><b>Motor mount plate</b><span>Run · 8 pieces</span></div>
+        <div class="piece">3<small> / 8</small></div>
+        <span class="setpill done">Setup 1 · Vise ✓</span>
+        <span class="setpill cur">Setup 2 · Flipped</span>
+        <div class="sp"></div>
+        <div class="next has-mk"><small>You next · ~9 min</small><b>Measure thickness</b><i class="mk in" style="left:-28px;top:6px">2</i></div>
+      </div>
+      <div class="drawer">
+        <div class="dgrid">
+          <div class="dcol now has-mk">
+            <i class="mk in" style="top:8px;left:6px">3</i>
+            <div class="lbl" style="padding-left:18px">Now · piece 3 · setup 2</div>
+            <h3>Face to thickness <span class="kind cut" style="vertical-align:3px">Cut</span></h3>
+            <div class="dim" style="font-size:12.5px"><span class="mono">mount-op2-face.nc</span> · T1 Ø6 flat</div>
+            <div class="bar"><i></i></div>
+            <div class="row mono" style="font-size:11.5px;color:var(--dim)"><span>62%</span><span class="sp"></span><span>9 min left · ends 14:52</span></div>
+            <div class="dim" style="font-size:13px;margin-top:10px">The controller is running this step. Nothing to do until it ends; you'll get a notification.</div>
+            <ul class="checks">
+              <li>Probe registered before step 6 probed</li>
+              <li>G54 Z matches step 6's result (Δ 0.000)</li>
+              <li>Toolpath inside travel</li>
+            </ul>
+            <div class="upnext"><b>Then you:</b> measure the thickness at the four corners with calipers. Expect 6.00 ± 0.02. Have the calipers ready.</div>
+          </div>
+          <div class="dcol has-mk">
+            <i class="mk in" style="top:8px;left:6px">4</i>
+            <div class="row" style="padding-left:18px"><span class="lbl">Setup 2 · Flipped</span><span class="sp"></span><button class="ghost sm">Edit</button><button class="ghost sm">process.yaml</button></div>
+            <div class="steps" style="margin-top:6px">
+              <div class="st done"><span class="n">5</span><span>Flip and seat on parallels</span><span class="kind you">You</span><span class="state">✓ 1:12</span></div>
+              <div class="st done"><span class="n">6</span><span>Probe top and corner</span><span class="kind probe" title="Ran cleanly 3 times, so it no longer asks">Auto ✓3</span><span class="state">✓ 0:48</span></div>
+              <div class="st cur"><span class="n">7</span><span>Face to thickness</span><span class="kind cut">Auto</span><span class="state">● 62%</span></div>
+              <div class="st nx"><span class="n">8</span><span>Measure thickness</span><span class="kind you">You</span><span class="state">next</span></div>
+              <div class="st"><span class="n">9</span><span>Set finish allowance</span><span class="kind probe">Asks first</span><span class="state">—</span></div>
+              <div class="st"><span class="n">10</span><span>Finish face</span><span class="kind cut">Auto</span><span class="state">—</span></div>
+            </div>
+            <div class="bench">
+              <div class="row"><span class="lbl">Bench · off the machine</span><span class="sp"></span><span class="faint" style="font-size:11.5px">do these while it cuts</span></div>
+              <div class="st nx" style="margin-top:6px"><span class="n">11</span><span>Piece 2: deburr and bag</span><span class="kind you">You</span><span class="state"><button class="sm">Done</button></span></div>
+            </div>
+          </div>
+        </div>
+        <div class="dfoot">
+          <span class="lbl">Pieces</span>
+          <div style="display:flex;gap:4px;margin-left:6px;flex-wrap:nowrap;overflow:hidden">
+            <span class="chip ok">1 ✓</span><span class="chip ok">2 ✓</span><span class="chip run">3</span><span class="chip">4</span><span class="chip">5</span><span class="chip">6</span><span class="chip">7</span><span class="chip">8</span><span class="faint" style="font-size:11.5px;align-self:center;margin-left:6px">setup 1 done on all 8</span>
+          </div>
+          <span class="sp"></span>
+          <button class="ghost sm">Travelers</button>
+        </div>
+      </div>
+      <div class="bed" style="margin-top:0">
+        <svg viewBox="0 0 760 600" preserveAspectRatio="xMidYMax meet">
+          <defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="var(--grid)"/></pattern></defs>
+          <rect x="80" y="40" width="600" height="540" fill="url(#g)" stroke="var(--line2)"/>
+          <rect x="250" y="420" width="260" height="130" fill="none" stroke="var(--stock)" stroke-dasharray="5 4"/>
+          <g stroke="var(--feedpath)" stroke-width="1.5" fill="none"><path d="M262 432h236M262 446h236M262 460h236M262 474h236M262 488h236" /></g>
+          <g stroke="var(--tool)" stroke-width="1.4"><circle cx="420" cy="474" r="9" fill="none"/><path d="M420 458v32M404 474h32"/></g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="pane">
+      <div class="pane-h has-mk"><i class="mk in" style="top:8px;left:-12px">5</i>Copilot · Motor mount plate <span class="sp"></span><button class="sm">New</button></div>
+      <div class="cp">
+        <div class="cp-msgs">
+          <div class="msg ai"><b>Piece 3, step 6 passed.</b> The top probed 0.012 below piece 2's, inside the 0.05 limit, so I applied it and started the face without asking (this step has run cleanly three times).</div>
+          <div class="msg me">How's the T1 wear looking across the run?</div>
+          <div class="msg ai">Spindle load on the face pass is 31–33% for pieces 1–3, no upward trend. Thickness came out 6.01 and 6.00 on pieces 1 and 2, so no sign of wear yet.</div>
+        </div>
+        <div class="composer">Ask about the run, the part, or the machine… <span class="sp"></span><button class="primary sm">Send</button></div>
+      </div>
+      <div class="tabs"><span>Files</span><span>Console</span><span class="on">Journal</span><span class="sp"></span><span>More ▾</span></div>
+      <div class="side-b" style="font-size:12.5px">
+        <div class="row" style="padding:4px 0"><span class="mono faint">14:31</span><span>Step 7 started · <span class="mono">mount-op2-face.nc</span></span></div>
+        <div class="row" style="padding:4px 0"><span class="mono faint">14:30</span><span>G54 Z −37.050 → −37.062 · from step 6 probe</span></div>
+        <div class="row" style="padding:4px 0"><span class="mono faint">14:29</span><span>Probe: top 0.012 below piece 2 · passed</span></div>
+        <div class="row" style="padding:4px 0"><span class="mono faint">14:27</span><span>Probe registered · T9999 measured −73.41</span></div>
+        <div class="row" style="padding:4px 0"><span class="mono faint">14:26</span><span>You: step 5 done (flip and seat)</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

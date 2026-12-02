@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>M3 · Import a repo as a Part</title>
+<link rel="stylesheet" href="shell.css" />
+<script>const t = new URLSearchParams(location.search).get("theme"); if (t) document.documentElement.dataset.theme = t;</script>
+<style>
+  .sheet { position: absolute; left: 0; right: 420px; top: var(--top-h); bottom: 0; z-index: 10; background: var(--s1); border-right: 1px solid var(--line2); box-shadow: 30px 0 60px -30px #000c; display: grid; grid-template-rows: auto 1fr auto; }
+  .sh-h { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  .sh-h h2 { margin: 0; font-size: 16px; }
+  .sh-h .src { font: 12px var(--mono); color: var(--dim); }
+  .sh-b { display: grid; grid-template-columns: 360px minmax(0, 1fr); min-height: 0; }
+  .found { border-right: 1px solid var(--line); padding: 14px 18px; overflow: hidden; }
+  .found h4, .draft h4 { margin: 14px 0 6px; font: 600 10.5px var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
+  .found h4:first-child, .draft h4:first-child { margin-top: 0; }
+  .fi { padding: 7px 10px; border-radius: 8px; background: var(--s2); border: 1px solid var(--line); margin-bottom: 5px; }
+  .fi b { display: block; font: 500 12.5px var(--mono); }
+  .fi small { color: var(--faint); font-size: 11.5px; }
+  .fi.probe { border-color: var(--accent-soft); }
+  .readme { font-size: 12.5px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .readme div { display: grid; grid-template-columns: 26px 1fr; gap: 6px; padding: 1px 0; color: var(--dim); }
+  .readme div span:first-child { font: 11px var(--mono); color: var(--faint); text-align: right; }
+  .readme div.used { color: var(--text); }
+  .readme div.used span:first-child { color: var(--accent); }
+  .draft { padding: 14px 18px; overflow: hidden; }
+  .setup { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+  .setup-h { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--s2); border-bottom: 1px solid var(--line); }
+  .setup-h b { font-size: 13.5px; }
+  .ds { display: grid; grid-template-columns: 22px minmax(0, 1fr) 92px 150px; gap: 10px; align-items: center; padding: 6px 12px; font-size: 13px; border-top: 1px solid var(--line); }
+  .ds:first-of-type { border-top: 0; }
+  .ds .n { font: 600 11px var(--mono); color: var(--faint); }
+  .ds .t small { display: block; color: var(--faint); font-size: 11.5px; }
+  .from { font: 11px var(--mono); color: var(--faint); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .from b { color: var(--accent); font-weight: 500; }
+  .q { border: 1px solid var(--warn-line); background: var(--warn-soft); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; font-size: 13px; }
+  .q .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .sh-f { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--dim); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="stateband"><b>IDLE</b><small>homed · ready</small></div>
+    <div class="ident"><b>Makera_Z1_012189</b><span>fw 1.0.12 · 10.0.10.83</span></div>
+    <span class="pill"><i class="dot"></i>Live</span>
+    <div class="sp"></div>
+    <div class="focusbtns"><span>Operate</span><span class="on">Prepare</span><span>Review</span></div>
+    <button class="iconbtn" aria-label="Suggestions"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg></button>
+    <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Command or ask… <span class="sp"></span><kbd>⌘K</kbd></div>
+    <button class="iconbtn" aria-label="Theme"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+    <button class="stop">STOP</button>
+  </div>
+  <div class="body">
+    <div class="pane">
+      <div class="pane-h">Instrument</div>
+      <div class="pane-b">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="lbl">Work · machine</span><span class="wcs"><span class="on">G54</span><span>G55</span><span>G56</span><span>G57</span></span></div>
+        <div class="dro">
+          <span class="ax">X</span><span class="w">0.000</span><span class="m">-160.40</span>
+          <span class="ax">Y</span><span class="w">0.000</span><span class="m">-110.62</span>
+          <span class="ax">Z</span><span class="w">25.000</span><span class="m">-12.75</span>
+        </div>
+        <div class="meters">
+          <div><span class="lbl">Feed</span><b>0<span class="faint" style="font-size:11px">/1200</span></b></div>
+          <div><span class="lbl">Spindle</span><b>0<span class="faint" style="font-size:11px">/12k</span></b></div>
+          <div><span class="lbl">Tool</span><b>T1 <span class="faint" style="font-size:11px">9.753</span></b></div>
+        </div>
+      </div>
+    </div>
+    <div class="centre"></div>
+    <div class="pane">
+      <div class="pane-h has-mk"><i class="mk in" style="top:8px;left:-12px">4</i>Copilot · new Part <span class="sp"></span><button class="sm">New</button></div>
+      <div class="cp">
+        <div class="cp-msgs">
+          <div class="msg ai">I drafted 10 steps in two setups from the README's "Making one" section and the 4 G-code files. Each step shows the line it came from.
+            <div style="margin-top:8px">Two things I wasn't sure of:</div>
+            <div style="margin-top:4px">· Line 17, "lower Z by half of what's over": I made it step 8, worked out from the thickness you type in step 7. It shows the change before applying it.</div>
+            <div style="margin-top:4px">· <span class="mono">probe-corner.nc</span> sets G54 itself. I turned it into a probe step, so the controller checks the probe is registered first and records what it measured.</div>
+          </div>
+          <div class="msg me">Step 8 should only happen if it's more than 0.02 over</div>
+          <div class="msg ai">Done: step 8 now skips when the thickness is within 6.00 + 0.02, and says so on the traveler.</div>
+        </div>
+        <div class="composer">Ask about the draft, or tell me what to change… <span class="sp"></span><button class="primary sm">Send</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sheet">
+  <div class="sh-h">
+    <h2>New Part from a repo</h2>
+    <span class="src">github.com/you/motor-mount · main · 9 files</span>
+    <span class="chip warn">Draft · nothing saved yet</span>
+    <span class="sp"></span>
+    <button class="ghost">Discard</button>
+    <button class="primary">Save Part</button>
+  </div>
+  <div class="sh-b">
+    <div class="found has-mk">
+      <i class="mk in" style="top:10px;left:4px">1</i>
+      <h4 style="padding-left:16px">What I found</h4>
+      <div class="fi"><b>mount-op1-profile.nc</b><small>T1 Ø6 flat, T3 Ø3 drill · G54 · 24 min · stock 80 × 60 × 8 (Makera header)</small></div>
+      <div class="fi"><b>mount-op2-face.nc</b><small>T1 · G54 · 9 min · faces Z +0.5 to 0</small></div>
+      <div class="fi"><b>mount-op2-finish.nc</b><small>T1 · G54 · 4 min · one pass at Z 0</small></div>
+      <div class="fi probe"><b>probe-corner.nc</b><small>probing only: 3 × G38.2, then G10 L20 P0 · becomes a probe step</small></div>
+      <div class="fi"><b>mount-plate.step</b><small>model · shown on the bed</small></div>
+      <h4>README.md · "Making one"</h4>
+      <div class="readme">
+        <div><span>11</span><span>## Making one</span></div>
+        <div class="used"><span>12</span><span>Clamp the blank in the vise, 5 mm above the jaws.</span></div>
+        <div class="used"><span>13</span><span>Probe the front-left corner and top (probe-corner.nc).</span></div>
+        <div class="used"><span>14</span><span>Run op1. Swap to the drill when it asks.</span></div>
+        <div class="used"><span>15</span><span>Flip it onto the 4 mm parallels, tap it down.</span></div>
+        <div class="used"><span>16</span><span>Touch off the top again, run op2-face.</span></div>
+        <div class="used"><span>17</span><span>Should be 6.00. Lower Z by half of what's over, run op2-finish.</span></div>
+        <div><span>18</span><span>Deburr, bag.</span></div>
+      </div>
+    </div>
+    <div class="draft has-mk">
+      <i class="mk in" style="top:10px;left:4px">2</i>
+      <h4 style="padding-left:16px">Draft steps · check them, change anything</h4>
+      <div class="setup">
+        <div class="setup-h"><b>Setup 1 · Vise</b><span class="chip">G54</span><span class="sp"></span><span class="from">from <b>README:12</b></span></div>
+        <div class="ds"><span class="n">1</span><span class="t">Clamp the blank<small>checklist: in the vise, 5 mm above the jaws</small></span><span class="kind you">You</span><span class="from"><b>README:12</b></span></div>
+        <div class="ds"><span class="n">2</span><span class="t">Probe corner and top<small>X, Y, Z → G54 · needs the probe registered</small></span><span class="kind probe">Auto · asks</span><span class="from"><b>probe-corner.nc</b> · README:13</span></div>
+        <div class="ds"><span class="n">3</span><span class="t">Profile and drill<small>mount-op1-profile.nc · T1, then T3 at a prompt</small></span><span class="kind cut">Cut</span><span class="from"><b>README:14</b> · file header</span></div>
+      </div>
+      <div class="setup">
+        <div class="setup-h"><b>Setup 2 · Flipped</b><span class="chip">G54</span><span class="sp"></span><span class="from">from <b>README:15</b></span></div>
+        <div class="ds"><span class="n">4</span><span class="t">Flip onto the parallels<small>checklist: 4 mm parallels, tap it down</small></span><span class="kind you">You</span><span class="from"><b>README:15</b></span></div>
+        <div class="ds"><span class="n">5</span><span class="t">Probe the top<small>Z → G54 · reuses step 2's XY</small></span><span class="kind probe">Auto · asks</span><span class="from"><b>README:16</b></span></div>
+        <div class="ds"><span class="n">6</span><span class="t">Face<small>mount-op2-face.nc</small></span><span class="kind cut">Cut</span><span class="from"><b>README:16</b></span></div>
+        <div class="ds"><span class="n">7</span><span class="t">Measure thickness<small>expect 6.00 · you type it in</small></span><span class="kind meas">You</span><span class="from"><b>README:17</b></span></div>
+        <div class="ds"><span class="n">8</span><span class="t">Lower Z by half the excess<small>G54 Z − (thickness − 6.00) / 2 · shown before it's applied</small></span><span class="kind probe">Auto · asks</span><span class="from"><b>README:17</b></span></div>
+        <div class="ds"><span class="n">9</span><span class="t">Finish face<small>mount-op2-finish.nc</small></span><span class="kind cut">Cut</span><span class="from"><b>README:17</b></span></div>
+        <div class="ds"><span class="n">10</span><span class="t">Deburr and bag<small>bench, off the machine</small></span><span class="kind you">Bench</span><span class="from"><b>README:18</b></span></div>
+      </div>
+      <div class="q has-mk"><i class="mk in">3</i><b>Both setups zero on G54.</b> Shall I keep each setup's zero and put it back when you switch setups? Then you don't re-check G54 by hand.
+        <div class="acts"><button class="primary sm">Yes, restore per setup</button><button class="sm">Give setup 2 its own WCS (G55)</button><button class="ghost sm">Leave G54 alone</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="sh-f">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+    <span>Saving writes <span class="mono">process.yaml</span> and <span class="mono">PART.md</span> to the <span class="mono">controller</span> branch. Nothing runs until you start a run; every step can be edited later.</span>
+    <span class="sp"></span><button class="ghost sm">What's a Part?</button>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>M1 · Plain controller</title>
+<link rel="stylesheet" href="shell.css" />
+<script>addEventListener("DOMContentLoaded",()=>{ if(!new URLSearchParams(location.search).has("pop")) document.getElementById("pop").remove(); });
+const t = new URLSearchParams(location.search).get("theme"); if (t) document.documentElement.dataset.theme = t;</script>
+<style>
+  .files .f { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid transparent; }
+  .files .f + .f { margin-top: 4px; }
+  .files .f.on { background: var(--s2); border-color: var(--line2); }
+  .files .f b { font: 500 12.5px var(--mono); }
+  .files .f small { grid-column: 1; color: var(--faint); font-size: 11.5px; }
+  .files .f button { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+  .try { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .try span { align-self: flex-start; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line2); color: var(--text); background: var(--s1); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="stateband"><b>IDLE</b><small>homed · ready</small></div>
+    <div class="ident"><b>Makera_Z1_012189</b><span>fw 1.0.12 · 10.0.10.83</span></div>
+    <span class="pill"><i class="dot"></i>Live</span>
+    <div class="sp"></div>
+    <div class="focusbtns has-mk" style="overflow:visible"><i class="mk in">6</i><span class="on">Operate</span><span>Prepare</span><span>Review</span></div>
+    <button class="iconbtn" aria-label="Suggestions" style="overflow:visible"><i class="mk in" style="left:-26px;top:6px">1</i>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg>
+      <span class="badge">1</span>
+    </button>
+    <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Command or ask… <span class="sp"></span><kbd>⌘K</kbd></div>
+    <button class="iconbtn" aria-label="Theme"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+    <button class="stop">STOP</button>
+  </div>
+
+  <div class="body">
+    <!-- Instrument -->
+    <div class="pane">
+      <div class="pane-h">Instrument</div>
+      <div class="pane-b">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="lbl">Work · machine</span><span class="wcs"><span class="on">G54</span><span>G55</span><span>G56</span><span>G57</span></span></div>
+        <div class="dro">
+          <span class="ax">X</span><span class="w">42.150</span><span class="m">-118.40</span>
+          <span class="ax">Y</span><span class="w">18.000</span><span class="m">-92.62</span>
+          <span class="ax">Z</span><span class="w">5.000</span><span class="m">-31.75</span>
+        </div>
+        <div class="meters">
+          <div><span class="lbl">Feed</span><b>0<span class="faint" style="font-size:11px">/1200</span></b></div>
+          <div><span class="lbl">Spindle</span><b>0<span class="faint" style="font-size:11px">/12k</span></b></div>
+          <div><span class="lbl">Tool</span><b>T1 <span class="faint" style="font-size:11px">9.753</span></b></div>
+        </div>
+        <div class="quick">
+          <button>⌂<span>Home</span></button><button>⤓<span>Probe</span></button><button>Ⅱ<span>Hold</span></button><button>☀<span>Light</span></button><button>⊘<span>Unlock</span></button>
+        </div>
+        <span class="lbl">Jog</span>
+        <div class="jog">
+          <div class="cross"><span class="yp">Y+</span><span class="ym">Y−</span><span class="xm">X−</span><span class="xp">X+</span><div class="c">XY</div></div>
+          <div class="zcol"><span>Z+</span><span>Z−</span></div>
+        </div>
+        <div class="seg"><span class="l">Step mm</span><span>0.01</span><span>0.1</span><span class="on">1</span><span>10</span><span>Cont</span></div>
+        <div class="seg"><span class="l">Feed mm/min</span><span>100</span><span>500</span><span class="on">1000</span><span>2000</span></div>
+      </div>
+    </div>
+
+    <!-- Bed + job strip -->
+    <div class="centre">
+      <div class="strip has-mk" style="overflow:visible"><i class="mk in" style="top:12px;left:-12px">2</i>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--dim)" stroke-width="1.8"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
+        <div class="file"><b>bracket-op1-face-profile.nc</b></div>
+        <span class="chip">T1 · T3</span>
+        <span class="chip">G54</span>
+        <span class="chip">~24 min</span>
+        <span class="chip ok has-mk">✓ inside travel<i class="mk in" style="top:-12px;left:auto;right:-12px">3</i></span>
+        <div class="sp"></div>
+                <button class="primary">Run ▶</button>
+      </div>
+      <div class="bedh">
+        <span class="focusbtns"><span class="on">Top</span><span>Front</span><span>3D</span></span>
+        <span class="chip run">Toolpath</span><span class="chip">Stock</span><span class="chip">Origins</span><span class="chip">Limits</span>
+      </div>
+      <div class="bed">
+        <svg viewBox="0 0 760 600" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="var(--grid)" stroke-width="1"/></pattern>
+            <pattern id="g2" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="var(--grid2)" stroke-width="1"/></pattern>
+          </defs>
+          <rect x="80" y="40" width="520" height="520" fill="url(#g)"/>
+          <rect x="80" y="40" width="520" height="520" fill="url(#g2)" stroke="var(--line2)"/>
+          <text x="80" y="580" fill="var(--faint)" font-family="JetBrains Mono" font-size="11">X −206</text>
+          <text x="560" y="580" fill="var(--faint)" font-family="JetBrains Mono" font-size="11">−1</text>
+          <!-- stock -->
+          <rect x="230" y="250" width="240" height="150" rx="2" fill="none" stroke="var(--stock)" stroke-dasharray="5 4"/>
+          <!-- toolpath: profile + pocket zigzag -->
+          <g stroke="var(--feedpath)" stroke-width="1.5" fill="none">
+            <rect x="250" y="268" width="200" height="114" rx="14"/>
+            <rect x="256" y="274" width="188" height="102" rx="10" opacity=".6"/>
+            <path d="M290 300h120M290 312h120M290 324h120M290 336h120M290 348h120" opacity=".8"/>
+            <circle cx="275" cy="293" r="6"/><circle cx="425" cy="293" r="6"/><circle cx="275" cy="357" r="6"/><circle cx="425" cy="357" r="6"/>
+          </g>
+          <g stroke="var(--path)" stroke-width="1" stroke-dasharray="3 4" fill="none" opacity=".8">
+            <path d="M250 268 L290 300 M410 348 L425 357 M425 293 L275 357"/>
+          </g>
+          <!-- origin -->
+          <g stroke="var(--accent)" stroke-width="1.5"><path d="M250 382h18M250 382v-18"/></g>
+          <text x="256" y="398" fill="var(--accent)" font-family="JetBrains Mono" font-size="11">G54</text>
+          <!-- tool -->
+          <g stroke="var(--tool)" stroke-width="1.4"><circle cx="352" cy="330" r="9" fill="none"/><path d="M352 314v32M336 330h32"/></g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Copilot + tabs -->
+    <div class="pane">
+      <div class="pane-h has-mk"><i class="mk in" style="top:8px;left:-12px">7</i>Copilot <span class="sp"></span><button class="ghost sm">History</button><button class="sm">New</button></div>
+      <div class="cp">
+        <div class="cp-msgs">
+          <div class="msg ai">I can see the machine and the file you loaded. Ask me anything about either, or have me do the fiddly parts. Anything that moves the machine waits for your OK.
+            <div class="try" style="margin-top:10px">
+              <span>What does this file do, step by step?</span>
+              <span>Probe the front-left corner and top of my stock</span>
+              <span>Why did the last alarm fire?</span>
+            </div>
+          </div>
+        </div>
+        <div class="composer">Ask, or describe what to do… <span class="sp"></span><button class="primary sm">Send</button></div>
+      </div>
+      <div class="tabs has-mk"><i class="mk in" style="top:8px;left:-12px">5</i><span class="on">Files</span><span>Console</span><span>Journal</span><span class="sp"></span><span>More ▾</span></div>
+      <div class="side-b files">
+        <div class="f on"><b>bracket-op1-face-profile.nc</b><small>loaded · T1 T3 · 24 min · ran 10:12, 11:05</small><button class="sm">Loaded</button></div>
+        <div class="f"><b>bracket-op2-flip-face.nc</b><small>T1 · 9 min · ran 10:41</small><button class="sm">Load</button></div>
+        <div class="f"><b>TopClamp.nc</b><small>Examples · T1 · 18 min</small><button class="sm">Load</button></div>
+        <div class="f"><b>spoilboard-surface.nc</b><small>T4 · 41 min</small><button class="sm">Load</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- suggestion popover under the lightbulb -->
+<div class="pop" id="pop" style="top:60px;right:347px">
+  <i class="mk in">4</i><div class="lbl" style="margin-bottom:8px;color:var(--accent)">Suggestion</div>
+  <h4>Running this file again?</h4>
+  <p>You ran <span class="mono">bracket-op1-face-profile.nc</span> at 10:12 and 11:05, and <span class="mono">op2-flip-face</span> in between. Save them as a Part and I'll keep the files, the setups and the steps between them together, and count pieces.</p>
+  <div class="acts"><button class="primary sm">Make a Part from today</button><button class="sm">Not now</button><button class="ghost sm">Don't suggest this</button><span class="sp"></span><button class="ghost sm">What's a Part?</button></div>
+</div>
+</body>
+</html>
