@@ -83,6 +83,7 @@ const toolDeps: ToolDeps = {
   readOffsets: () => driver.readOffsets("server"),
   job: () => jobs.state,
   machineState,
+  readCommand: (line) => driver.command(line, "server"),
 };
 // --- parts / processes / runs (projects/) ---
 const readWcs = async (wcs: WcsSlot) => {
@@ -137,7 +138,8 @@ const app = await buildApp({
   settings,
   auth,
   camera,
-  webDist: fileURLToPath(new URL("../../web/dist", import.meta.url)),
+  // WEB_DIST: tests serve their own build, so a test run never changes what the live server serves
+  webDist: env["WEB_DIST"] ?? fileURLToPath(new URL("../../web/dist", import.meta.url)),
   jogHeartbeatTimeoutMs: 600,
   logger: true,
   manualLock: () => (plans.active?.status === "running" ? `Plan "${plans.active.title}" is running` : undefined),

@@ -227,7 +227,8 @@ const LONG = 6;
  * controls. The confirm question is the obvious thing when the plan waits on Will.
  */
 export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanActions; busy: boolean }) {
-  const [asked, setAsked] = useState(false);
+  const s0 = plan.steps[0];
+  const firstAsks = s0 && (s0.verdict.verdict === "confirm" || plan.mode === "per_step") ? (s0.confirmPrompt ?? `${s0.description}.`) : undefined;
   const [expanded, setExpanded] = useState(false);
   const pause = plan.pause;
   const live = plan.status === "running" || plan.status === "paused";
@@ -322,20 +323,17 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
         </div>
       )}
       {plan.message && <div className={`plan-msg ${plan.status === "done" ? "" : "bad"}`}>{plan.message}</div>}
+      {plan.status === "proposed" && firstAsks && (
+        <div className="plan-first" role="note">
+          <span className="lbl">Run also answers step 1</span> {firstAsks}
+        </div>
+      )}
       {plan.status === "proposed" && (
         <div className="plan-f">
-          {asked ? (
-            <span className="confirm">
-              <span className="dim small">Run this plan ({plan.mode.replaceAll("_", " ")})?</span>
-              <button className="primary" disabled={approveOff !== undefined} title="Approve and run the plan" onClick={() => { setAsked(false); actions.approve(plan.id); }}>Run</button>
-              <button title="Go back without running" onClick={() => setAsked(false)}>Cancel</button>
-            </span>
-          ) : (
-            <>
-              <button className="primary" disabled={approveOff !== undefined} title={approveOff ?? "Approve this plan (asks once more before running)"} onClick={() => setAsked(true)}>Approve</button>
-              <button title="Reject this plan; nothing runs" onClick={() => actions.decline(plan.id)}>Decline</button>
-            </>
-          )}
+          <button className="primary" disabled={approveOff !== undefined} title={approveOff ?? "Run the plan"} onClick={() => actions.approve(plan.id)}>
+            Run
+          </button>
+          <button title="Reject this plan; nothing runs" onClick={() => actions.decline(plan.id)}>Decline</button>
           <span className="sp" />
           {approveOff ? <span className="small bad blocked-why">{approveOff}</span> : <span className="lbl" title="The plan passed the server's safety checks">checked ✓</span>}
         </div>

@@ -1666,3 +1666,18 @@ button.tp-measure small {
   color: var(--dim);
   line-height: 1.45;
 }
+
+/* Plan card: the question step 1 would ask, answered by pressing Run */
+.plan-first {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.plan-first .lbl {
+  display: block;
+  margin-bottom: 2px;
+}

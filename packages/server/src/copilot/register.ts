@@ -8,7 +8,7 @@ import type { Copilot } from "./copilot.js";
 
 /** The PlanService actions the UI drives. */
 export interface PlanActions {
-  approve(id: string, by?: "ui"): Promise<Plan>;
+  approve(id: string, by?: "ui", opts?: { confirmFirst?: boolean }): Promise<Plan>;
   decline(id: string, by?: "ui"): Plan;
   continue(id: string, by?: "ui"): Plan;
   stop(by?: "ui"): Promise<void>;
@@ -81,7 +81,7 @@ export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExte
           reply({ type: "plans", plans: plans.list(20) });
           return true;
         case "planApprove":
-          await plans.approve(m.id, "ui");
+          await plans.approve(m.id, "ui", { confirmFirst: m.confirmFirst === true });
           return true;
         case "planDecline":
           plans.decline(m.id, "ui");

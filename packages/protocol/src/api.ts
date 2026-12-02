@@ -235,7 +235,8 @@ export type CopilotClientMessage =
   | { type: "copilotOpen"; conversationId: string }
   | { type: "copilotList" }
   | { type: "plansList" }
-  | { type: "planApprove"; id: string }
+  /** `confirmFirst`: the Run press also answers step 1's question (its prompt is shown next to Run). */
+  | { type: "planApprove"; id: string; confirmFirst?: boolean }
   | { type: "planDecline"; id: string }
   | { type: "planContinue"; id: string }
   | { type: "planStop" }

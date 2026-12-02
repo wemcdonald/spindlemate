@@ -4,6 +4,7 @@
  * (part_list, part_get_context, part_sync, part_note, run_status, traveler_get, measure_record),
  * and the copilot agent hooks (part brief in the system prompt, run context per turn, AI lock).
  */
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Op, OpRecord, Run, Traveler, WcsSlot } from "@mc/protocol";
 import type { CopilotAgentHooks, CopilotTool } from "../copilot/copilot.js";
@@ -285,6 +286,31 @@ async function runNextOp(p: Projects, v: ProjectViews, runId: string | undefined
   return { runId: run.id, started: { piece: req.piece, opId: req.opId }, note: "Started; its plan waits for Will's approval in the UI." };
 }
 
+/** A Part's file from its working copy, as numbered text lines (binary files: size only). */
+export function readPartFile(p: Projects, partId: string, path: string, offset: number, limit: number) {
+  const bytes = p.parts.readWorking(partId, path);
+  const head = bytes.subarray(0, 8192);
+  if (head.includes(0)) return { partId, path, size: bytes.length, binary: true, note: "Binary file (CAD, image...): no text to show" };
+  const lines = bytes.toString("utf8").split(/\r?\n/);
+  const slice = lines.slice(offset, offset + limit);
+  return {
+    partId,
+    path,
+    size: bytes.length,
+    md5: createHash("md5").update(bytes).digest("hex"),
+    totalLines: lines.length,
+    offset,
+    lines: slice.map((l, i) => `${offset + i + 1}: ${l}`),
+    truncated: offset + slice.length < lines.length,
+  };
+}
+
+const partFileSchema = {
+  path: z.string().min(1).describe("Path inside the Part, as the Part's file list shows it, e.g. menorah-setup2-probe-v2.nc or gcode/op1.nc"),
+  offset: z.number().int().min(0).default(0).describe("First line (0-based)"),
+  limit: z.number().int().min(1).max(3000).default(400).describe("Max lines to return"),
+};
+
 // ---------------------------------------------------------------------------
 // Copilot
 // ---------------------------------------------------------------------------
@@ -303,6 +329,16 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
       if (!id) throw new Error("No part is open. Ask Will to open one.");
       return v.partContext(id);
     }),
+    tool(
+      "read_part_file",
+      "Content of a file in the Part (G-code, README, PART.md, process.yaml, notes...), from the controller's copy of its repo, as numbered lines, with its md5 (compare with the SD card's md5sum). Defaults to the open Part. Nothing to approve.",
+      z.object({ partId: z.string().optional(), ...partFileSchema }),
+      async (i, conv) => {
+        const id = i.partId ?? partFor(conv);
+        if (!id) throw new Error("No part is open. Ask Will to open one, or pass partId.");
+        return readPartFile(p, id, i.path, i.offset, i.limit);
+      },
+    ),
     tool("get_run_status", "Status of a run: current piece and op, what it is waiting for, piece progress, ETA, and whether a newer process version exists.", z.object({ runId: z.string().optional() }), async (i, conv) => v.runView(v.resolveRun(i.runId, partFor(conv)))),
     tool(
       "get_traveler",
@@ -381,6 +417,9 @@ export function mcpProjectTools(p: Projects, v: ProjectViews): McpTool[] {
           runsOnOlderVersion: runs.map((x) => ({ runId: x.id, name: x.name, version: x.processVersion })),
         };
       },
+    ),
+    tool("part_read_file", "Content of a file in a part (G-code, README, process.yaml...), as numbered lines, with its md5.", z.object({ partId: z.string(), ...partFileSchema }), async (i) =>
+      readPartFile(p, i.partId, i.path, i.offset, i.limit),
     ),
     tool("part_note", "Leave a note/fact in the part (facts.md on the controller branch).", z.object({ partId: z.string(), text: z.string().min(3).max(1000), tags: z.array(z.string()).max(12).default([]) }), async (i) =>
       p.parts.addFact(i.partId, i.text, i.tags, "mcp"),

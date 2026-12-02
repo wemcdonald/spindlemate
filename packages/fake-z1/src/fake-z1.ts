@@ -452,6 +452,7 @@ export class FakeZ1 {
     if (lc === "ftype") return this.text("ftype = nc\r\n");
     if (lc === "diagnose") return this.broadcast(FrameType.Diagnose, this.diagnose());
     if (lc === "ls") return this.cmdLs(args);
+    if (lc === "cat") return this.cmdCat(args);
     if (lc === "play") return this.cmdPlay(args);
     if (lc === "suspend") {
       if (this.job && this.state === "Run") this.state = "Pause";
@@ -820,6 +821,22 @@ export class FakeZ1 {
     }
     if (chunk) this.broadcast(FrameType.LoadInfo, chunk);
     this.broadcast(FrameType.LoadFinish, "Load directory finished.\r\n");
+  }
+
+  /** Tests: `cat` answers "File not found" for every file, as the Z1 on fw 1.0.12 does. */
+  failCat = false;
+
+  /** `cat file [limit] [-e]` (SimpleShell.cpp cat_command): the file's text, up to `limit` lines. */
+  private cmdCat(args: string[]): void {
+    const pos = args.filter((a) => !a.startsWith("-"));
+    const path = unescapePath(pos[0] ?? "");
+    const limit = pos[1] !== undefined ? Number(pos[1]) : -1;
+    const f = this.sd.get(path);
+    if (!f || f.dir || this.failCat) return this.text(`File not found: ${path}\r\n`);
+    if (!f.data) return this.text(`; fake-z1 has no content for ${path}\n`);
+    let lines = dec.decode(f.data).split("\n");
+    if (limit > 0) lines = lines.slice(0, limit);
+    this.text(`${lines.join("\n")}\n`);
   }
 
   private cmdRm(args: string[]): void {

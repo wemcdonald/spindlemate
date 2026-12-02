@@ -5,6 +5,8 @@
 import { z } from "zod";
 import {
   alarmInfo,
+  escapePath,
+  isReadOnlyCommand,
   RECOVERY_TEXT,
   type ConnectionState,
   type Diagnose,
@@ -38,6 +40,8 @@ export interface ToolDeps {
   job?: () => JobState;
   /** Tool/probe state, offset change journal and readout explanations (MachineStateService). */
   machineState?: MachineStateView;
+  /** Send one command on the read-only allowlist and return its reply lines. Undefined when not wired. */
+  readCommand?: (line: string) => Promise<string[]>;
 }
 
 /** What the read tools use from MachineStateService. */
@@ -333,6 +337,61 @@ export const readTools: AnyTool[] = [
         }
       }
       return { library, sd };
+    },
+  }),
+  defineTool({
+    name: "read_machine",
+    description:
+      "Run one read-only command on the machine now and return its reply: diagnose (fresh sensor report), $# (offsets), $G (modal state), M114 (position), M119 (pin states), M498 (tool table), ls -s <dir>, md5sum <file>, cat <file> [lines], version, model, config-get <key>. Nothing to approve: use this (not a plan) whenever you only need to read. Anything that is not a pure read is refused.",
+    schema: z.object({ command: z.string().min(1).max(200).describe("e.g. 'diagnose', '$#', 'ls -s /sd/gcodes'") }),
+    run: async (deps, input) => {
+      const line = input.command.trim();
+      if (!isReadOnlyCommand(line)) throw new Error(`"${line}" is not on the read-only list. To change anything on the machine, propose a plan.`);
+      if (!deps.readCommand) return { unavailable: "Direct reads are not wired on this server" };
+      const reply = await deps.readCommand(line);
+      return { command: line, reply: reply.filter((l) => !/^ok$/i.test(l.trim())) };
+    },
+  }),
+  defineTool({
+    name: "read_sd_file",
+    description:
+      "Content of a file on the machine's SD card (e.g. /sd/gcodes/part.nc), as numbered lines, read with the firmware's cat (which can't open files on the Z1's fw 1.0.12: prefer the Part's or library's copy, checked by md5). Nothing to approve. Reads the first `lines` lines (default 400, max 3000); for the rest, use a Part or library copy (read_part_file / get_file) when the md5 matches. Not while a job runs.",
+    schema: z.object({
+      path: z.string().min(2).describe("Absolute SD path, e.g. /sd/gcodes/menorah-setup2-probe-v2.nc"),
+      lines: z.number().int().min(1).max(3000).default(400),
+    }),
+    run: async (deps, input) => {
+      if (!deps.readCommand) return { unavailable: "SD reads are not wired on this server" };
+      const phase = deps.job?.().phase;
+      if (phase === "uploading" || phase === "starting" || phase === "running" || phase === "paused" || phase === "toolchange") {
+        throw new Error(`A job is ${phase}: SD file reads wait until it ends (use the Part or library copy meanwhile)`);
+      }
+      const path = input.path.startsWith("/") ? input.path : `/sd/gcodes/${input.path}`;
+      const reply = await deps.readCommand(`cat ${escapePath(path)} ${input.lines}`);
+      const text = reply.join("\n").replace(/\r/g, "");
+      if (/^File not found:/m.test(text)) {
+        const dir = path.slice(0, path.lastIndexOf("/")) || "/sd";
+        let listing: unknown;
+        try {
+          listing = deps.listSdFiles ? (await deps.listSdFiles(dir)).map((e) => e.name) : undefined;
+        } catch {
+          listing = undefined;
+        }
+        const name = path.slice(path.lastIndexOf("/") + 1);
+        const listed = Array.isArray(listing) && listing.includes(name);
+        return {
+          path,
+          found: false,
+          firmware: text.split("\n")[0],
+          filesInDir: listing,
+          ...(listed
+            ? { note: "The file is on the card, but this firmware's cat can't open it (seen on the Z1, fw 1.0.12, for every file). Read the Part's or the library's copy instead (read_part_file / get_file); compare md5sum to be sure it's the same file." }
+            : {}),
+        };
+      }
+      const lines = text.split("\n");
+      while (lines.length > 0 && /^(ok)?$/i.test(lines[lines.length - 1]!.trim())) lines.pop();
+      return { path, found: true, lines: lines.map((l, i) => `${i + 1}: ${l}`), truncated: lines.length >= input.lines };
     },
   }),
   defineTool({

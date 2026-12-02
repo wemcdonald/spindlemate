@@ -18,6 +18,7 @@ import type {
   StepVerdict,
   Vec3,
 } from "@mc/protocol";
+import { isReadOnlyCommand } from "@mc/protocol";
 import type { CommandSource } from "./driver.js";
 import type { Store } from "./store.js";
 
@@ -198,6 +199,10 @@ export class PlanService extends EventEmitter<PlanEvents> {
       updatedAt: now,
       message: undefined,
     };
+    const first = plan.steps[0];
+    if (first && first.verdict.verdict === "confirm" && first.confirmPrompt === undefined) {
+      first.confirmPrompt = this.deps.classifier.prompt(first, first.verdict, snap.mpos);
+    }
     if (steps.length === 0) {
       plan.status = "rejected";
       plan.message = "Plan has no steps";
@@ -210,12 +215,14 @@ export class PlanService extends EventEmitter<PlanEvents> {
     this.plans.set(plan.id, plan);
     this.deps.store.log(source, "plan.submitted", { id: plan.id, title: plan.title, status: plan.status, message: plan.message, steps: plan.steps.map((s) => ({ d: s.description, g: s.gcode, v: s.verdict.verdict })) });
     this.update(plan);
-    if (plan.status === "proposed" && opts.preApproved && !this.running) await this.approve(plan.id, source);
+    // Reads only (status, offsets, diagnose, SD listings and file contents): nothing to approve.
+    const readsOnly = plan.steps.length > 0 && plan.steps.every((s) => s.verdict.verdict === "auto" && s.gcode.length > 0 && s.gcode.every((l) => isReadOnlyCommand(l)));
+    if (plan.status === "proposed" && (opts.preApproved || readsOnly) && !this.running) await this.approve(plan.id, source);
     return plan;
   }
 
   /** Will approves a proposed plan: it starts running. */
-  async approve(id: string, by: PlanSource = "ui"): Promise<Plan> {
+  async approve(id: string, by: PlanSource = "ui", opts: { confirmFirst?: boolean } = {}): Promise<Plan> {
     const plan = this.must(id);
     if (plan.status !== "proposed") throw new Error(`Plan is ${plan.status}, not proposed`);
     if (this.running) throw new Error("Another plan is active; stop or finish it first");
@@ -223,8 +230,10 @@ export class PlanService extends EventEmitter<PlanEvents> {
     plan.status = "running";
     this.running = plan.id;
     this.stopRequested = false;
-    this.confirmed.set(plan.id, new Set());
-    this.deps.store.log(by, "plan.approved", { id });
+    // Run on the card shows step 1's question beside it, so pressing Run answers it: no second
+    // click before anything has happened. Later questions still pause (the machine has moved by then).
+    this.confirmed.set(plan.id, new Set(opts.confirmFirst ? [0] : []));
+    this.deps.store.log(by, "plan.approved", opts.confirmFirst ? { id, confirmedFirst: true } : { id });
     this.update(plan);
     void this.loop(plan);
     return plan;

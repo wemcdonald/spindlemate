@@ -6,7 +6,7 @@ import { useStore } from "./store.ts";
 import { send } from "./ws.ts";
 
 export const planActions: PlanActions = {
-  approve: (id) => send({ type: "planApprove", id }),
+  approve: (id) => send({ type: "planApprove", id, confirmFirst: true }),
   decline: (id) => send({ type: "planDecline", id }),
   continue: (id) => send({ type: "planContinue", id }),
   stop: () => send({ type: "planStop" }),

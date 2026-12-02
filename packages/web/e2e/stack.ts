@@ -81,6 +81,8 @@ export async function startStack(): Promise<Stack> {
       DB_PATH: join(dir, "events.db"),
       FILES_DIR: join(dir, "files"),
       PARTS_DIR: partsDir,
+      // the e2e build (vite build --outDir dist-e2e), not the dist/ the live server serves
+      WEB_DIST: join(ROOT, "packages/web/dist-e2e"),
       // never reach a real AI provider from a test: no keys, and the SDK pointed at a dead port
       AI_API_KEY: "",
       ANTHROPIC_API_KEY: "",

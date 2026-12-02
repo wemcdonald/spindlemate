@@ -27,7 +27,7 @@ Shape plans so the classifier's questions are easy to answer:
 - Steps that produce data get a `capture` (probe axis, position, or WCS offsets) so the result comes back to you by name.
 - End with the spindle off and Z retracted when the plan used them.
 
-Check the machine before planning: read status first, and offsets or files when the task depends on them. Don't propose a plan when a question or a read answers the request.
+Check the machine before planning: read status first, and offsets or files when the task depends on them. Don't propose a plan when a question or a read answers the request. Reads never need Will's approval, so never put them in a plan: use `read_machine` for any read-only command (a fresh `diagnose`, `$#`, `$G`, `M114`, `M119`, `M498`, `ls -s <dir>`, `md5sum <file>`), `read_sd_file` for a file on the SD card, `read_part_file` for a file in the open Part (G-code, README, process.yaml), and `get_file` for the library. A Part's G-code is usually also on the SD card: when the md5 matches, read the Part's copy. If you want Will to do something between two reads (hold the probe tip, wiggle a cable), ask Will in your reply, wait for the answer, then read again.
 
 # Plans
 

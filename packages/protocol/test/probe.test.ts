@@ -53,7 +53,8 @@ describe("parseOffsets", () => {
 
 describe("read-only allowlist additions", () => {
   it("allows pure reads and still refuses writes", () => {
-    for (const ok of ["$#", "$G", "get wcs", "M114", "M114.2", "M119"]) expect(isReadOnlyCommand(ok)).toBe(true);
-    for (const bad of ["$# X", "G10 L20 P1 Z0", "G38.2 Z-10", "M114 X1", "$X"]) expect(isReadOnlyCommand(bad)).toBe(false);
+    for (const ok of ["$#", "$G", "get wcs", "M114", "M114.2", "M119", "cat /sd/gcodes/a.nc", "cat /sd/gcodes/a.nc 400", "cat /sd/gcodes/a\x01b.nc 10 -e"]) expect(isReadOnlyCommand(ok)).toBe(true);
+    // cat -d sleeps the shell first (to let an upload start): not a plain read
+    for (const bad of ["$# X", "G10 L20 P1 Z0", "G38.2 Z-10", "M114 X1", "$X", "cat /sd/a.nc -d 10", "cat"]) expect(isReadOnlyCommand(bad)).toBe(false);
   });
 });

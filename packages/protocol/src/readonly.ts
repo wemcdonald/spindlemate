@@ -16,6 +16,9 @@ const READONLY_COMMANDS: RegExp[] = [
   /^progress$/,
   /^ls(\s+-[es])*(\s+\S+)?$/,
   /^md5sum\s+\S+(\s+-e)?$/,
+  // `cat file [limit] [-e]`: fopen(..., "r") and print (SimpleShell.cpp cat_command). Not `-d`
+  // (it sleeps the shell first, to give an upload time to start).
+  /^cat\s+\S+(\s+\d+)?(\s+-e)?$/,
   /^config-get\s+\S+(\s+\S+)?$/,
   /^pwd$/,
   // Pure reads per MakeraZ1Firmware: `$#` SimpleShell.cpp:1414 (prints offsets), `get wcs`

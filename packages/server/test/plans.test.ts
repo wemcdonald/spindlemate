@@ -165,6 +165,18 @@ describe("PlanService", () => {
     expect(p.steps.every((s) => s.status === "done")).toBe(true);
   });
 
+  it("Run on the card answers step 1's question (its prompt is pinned at submit); later questions still pause", async () => {
+    const { svc, driver } = setup();
+    const p = await svc.submit({ title: "down", summary: "", steps: [{ description: "Lower 20", gcode: ["G53 G0 Z-21"] }, { description: "Lower 25", gcode: ["G53 G0 Z-26"] }] }, "copilot");
+    expect(p.steps[0]?.confirmPrompt).toBe("Confirm: Lower 20?");
+    await svc.approve(p.id, "ui", { confirmFirst: true });
+    await until(() => p.status === "paused");
+    expect(p.pause).toMatchObject({ kind: "confirm", step: 1 });
+    expect(driver.sent).toContain("G53 G0 Z-21");
+    svc.continue(p.id);
+    await until(() => p.status === "done");
+  });
+
   it("per_step mode pauses before every step", async () => {
     const { svc } = setup("per_step");
     const p = await svc.submit({ title: "t", summary: "", steps: [{ description: "up", gcode: ["G53 G0 Z-1"] }] }, "ui");
