@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { CopilotDisplayMessage } from "@mc/protocol";
+import type { CopilotDisplayMessage, ProcessDraft } from "@mc/protocol";
 import { isPlanPending, planActions, usePlanBusy, usePlanList } from "../../plans.ts";
+import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
+import { useUi } from "../../ui.ts";
+import { draftStarter, unsureHead } from "../part/sheetModel.ts";
 import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -110,6 +113,38 @@ function OutsidePlans() {
   );
 }
 
+/** The draft the sheet shows, if any (the copilot explains it and takes edits to it). */
+function useOpenDraft(): ProcessDraft | undefined {
+  const id = useUi((s) => (s.sheet?.kind === "draft" ? s.sheet.draftId : undefined));
+  return useProjectStore((s) => (id !== undefined ? s.drafts[id] : undefined));
+}
+
+/**
+ * The copilot's note when a draft sheet opens: what it read and what it wasn't sure of. Built from
+ * the draft (its guesses and open questions), not asked of the model; it isn't part of the
+ * conversation.
+ */
+function DraftNote({ d }: { d: ProcessDraft }) {
+  const s = draftStarter(d);
+  return (
+    <div className="msg a draft-note" role="note" aria-label="About this draft">
+      <div className="who">Copilot · {d.partId === undefined ? "new Part" : "this draft"}</div>
+      <p>{s.lead}</p>
+      {s.unsure.length > 0 && (
+        <>
+          <p>{unsureHead(s.unsure.length)}</p>
+          <ul>
+            {s.unsure.map((u) => (
+              <li key={u}>{u}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="faint">{s.tail}</p>
+    </div>
+  );
+}
+
 export function sendToCopilot(text: string): boolean {
   const s = useStore.getState();
   const t = text.trim();
@@ -129,11 +164,17 @@ export function CopilotBody() {
   const off = useStore((s) => s.link !== "open");
   const [text, setText] = useState("");
   const log = useRef<HTMLDivElement>(null);
+  const draft = useOpenDraft();
+  // the draft note sits where the conversation was when the sheet opened
+  const noteAt = useRef<{ id: string; at: number } | undefined>(undefined);
+  if (draft && noteAt.current?.id !== draft.id) noteAt.current = { id: draft.id, at: messages.length };
+  if (!draft) noteAt.current = undefined;
+  const at = noteAt.current ? Math.min(noteAt.current.at, messages.length) : messages.length;
 
   useEffect(() => {
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, streaming, liveTools]);
+  }, [messages, streaming, liveTools, draft?.id]);
 
   const submit = () => {
     if (sendToCopilot(text)) setText("");
@@ -144,12 +185,16 @@ export function CopilotBody() {
       <ProviderHint />
       <div className="log" ref={log}>
         <OutsidePlans />
-        {messages.length === 0 && !turnRunning && (
+        {messages.length === 0 && !turnRunning && !draft && (
           <div className="empty">
             Ask the copilot to inspect the machine or propose a plan, e.g. “probe the top of the stock”. Plans always wait for your approval.
           </div>
         )}
-        {messages.map((m) => (
+        {messages.slice(0, at).map((m) => (
+          <Message key={m.id} m={m} />
+        ))}
+        {draft && <DraftNote d={draft} />}
+        {messages.slice(at).map((m) => (
           <Message key={m.id} m={m} />
         ))}
         {streaming !== "" && (
@@ -172,7 +217,7 @@ export function CopilotBody() {
             rows={1}
             disabled={off}
             aria-label="Message the copilot"
-            placeholder="Ask, or describe what to do…"
+            placeholder={draft ? (draft.origin.kind === "session" ? "Tell me what you did, or what to change…" : "Ask about the draft, or tell me what to change…") : "Ask, or describe what to do…"}
             title={readOnly ? `${RO_TIP}: plans can be proposed but not run` : "Enter to send, Shift+Enter for a new line"}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {

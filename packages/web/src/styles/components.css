@@ -422,6 +422,29 @@
   margin-bottom: 4px;
   text-transform: uppercase;
 }
+/* the copilot's note on an open draft sheet (built from the draft, not a model reply) */
+.msg.draft-note {
+  background: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 13px 11px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.msg.draft-note p {
+  margin: 0;
+}
+.msg.draft-note p + p,
+.msg.draft-note ul + p {
+  margin-top: 8px;
+}
+.msg.draft-note ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .msg.ev {
   font-size: 12px;
   color: var(--dim);
