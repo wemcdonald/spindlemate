@@ -4,7 +4,7 @@ import { fmtAge, useLive, useNow } from "../../live.ts";
 import { stateBand, stopAll } from "../../machine.ts";
 import { useStore } from "../../store.ts";
 import { useResolvedTheme } from "../../theme.ts";
-import { applyPreset, PRESET_HINT, PRESET_LABEL, PRESETS, setTheme, useUi } from "../../ui.ts";
+import { setTheme, useUi } from "../../ui.ts";
 import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
 import { Icon } from "./icons.tsx";
@@ -84,19 +84,6 @@ function AiLockPill() {
   );
 }
 
-function Presets() {
-  const preset = useUi((s) => s.preset);
-  return (
-    <div className="presets" role="tablist" aria-label="Layout preset" title="Pane layout preset">
-      {PRESETS.map((p) => (
-        <button key={p} role="tab" aria-selected={preset === p} className={preset === p ? "on" : ""} title={`${PRESET_LABEL[p]} layout: ${PRESET_HINT[p]}`} onClick={() => applyPreset(p)}>
-          {PRESET_LABEL[p]}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function ThemeToggle() {
   const t = useResolvedTheme();
   const next = t === "dark" ? "light" : "dark";
@@ -121,7 +108,6 @@ export function TopBar({ phone }: { phone: boolean }) {
       )}
       <AiLockPill />
       <div className="sp" />
-      {!phone && <Presets />}
       <SuggestionsBulb />
       {!phone && (
         <button className="kbar" onClick={() => useUi.setState({ paletteOpen: true })} aria-label="Open command palette" aria-keyshortcuts="Meta+K Control+K" title="Command palette: run commands, open files, ask the copilot (Cmd/Ctrl+K)">

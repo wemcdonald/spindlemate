@@ -52,7 +52,7 @@ async function open(page: Page, theme: "dark" | "light"): Promise<void> {
     } catch {
       /* ignore */
     }
-  }, { theme, preset: "review" });
+  }, { theme, layout: { wi: 330, wr: 640, rc: 0.36, peekInstrument: true, peekCopilot: false, peekOther: false, tab: "journal" } });
   await page.goto(base());
   await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
 }

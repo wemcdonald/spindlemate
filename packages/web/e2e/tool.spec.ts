@@ -36,7 +36,7 @@ async function open(page: Page, theme: "dark" | "light"): Promise<void> {
     } catch {
       /* ignore */
     }
-  }, { theme, preset: "operate" });
+  }, { theme });
   await page.goto(base());
   await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
 }

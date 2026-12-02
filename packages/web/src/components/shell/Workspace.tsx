@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../../store.ts";
-import { currentLayout, DEFAULT_LAYOUTS, LIMITS, patchLayout, revealPane, useUi, type Layout } from "../../ui.ts";
+import { currentLayout, DEFAULT_LAYOUT, LIMITS, patchLayout, revealPane, useUi, type Layout } from "../../ui.ts";
 import { fmt3 } from "../../util.ts";
 import { BedCanvas } from "../bed/BedCanvas.tsx";
 import { BedControls } from "../bed/BedControls.tsx";
@@ -75,10 +75,9 @@ function effective(l: Layout, focus: ReturnType<typeof useUi.getState>["focus"],
   };
 }
 
-/** Desktop / tablet: Instrument | Bed | (Copilot over Other), with splitters, rails, focus and presets. */
+/** Desktop / tablet: Instrument | Bed | (Copilot over Other), with splitters, rails and focus. */
 export function Workspace({ mode }: { mode: ViewportMode }) {
-  const preset = useUi((s) => s.preset);
-  const l = useUi((s) => s.layouts[s.preset]);
+  const l = useUi((s) => s.layout);
   const sheet = useUi((s) => s.sheet !== undefined);
   // while a draft sheet covers Instrument + Bed, ignore focus (it would turn them into rails)
   const focus = useUi((s) => (sheet ? undefined : s.focus));
@@ -152,7 +151,7 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
       max={LIMITS.wiMax}
       onDrag={dragI}
       onNudge={(d) => patchLayout({ wi: clamp(currentLayout().wi + d * 16, LIMITS.wiMin, LIMITS.wiMax) })}
-      onReset={() => patchLayout({ wi: DEFAULT_LAYOUTS[preset].wi })}
+      onReset={() => patchLayout({ wi: DEFAULT_LAYOUT.wi })}
     />
   );
   const splitterR = (
@@ -164,7 +163,7 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
       max={LIMITS.wrMax}
       onDrag={dragR}
       onNudge={(d) => patchLayout({ wr: clamp(currentLayout().wr - d * 16, LIMITS.wrMin, LIMITS.wrMax) })}
-      onReset={() => patchLayout({ wr: DEFAULT_LAYOUTS[preset].wr })}
+      onReset={() => patchLayout({ wr: DEFAULT_LAYOUT.wr })}
     />
   );
 
@@ -208,7 +207,7 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
             max={LIMITS.rcMax * 100}
             onDrag={dragRow}
             onNudge={(d) => patchLayout({ rc: clamp(currentLayout().rc + d * 0.04, LIMITS.rcMin, LIMITS.rcMax) })}
-            onReset={() => patchLayout({ rc: DEFAULT_LAYOUTS[preset].rc })}
+            onReset={() => patchLayout({ rc: DEFAULT_LAYOUT.rc })}
           />
         )}
         <Pane

@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
- * Smoke: every preset in both themes, tablet and phone widths, the 3D bed, focus and the palette,
+ * Smoke: the desktop layout in both themes, tablet and phone widths, the 3D bed, focus and the palette,
  * the job strip (plain file and Part), the suggestions lightbulb, the draft sheet host and
  * Settings → Features. Screenshots go to packages/web/test-results/. STOP must be visible and on
  * top everywhere.
@@ -17,8 +17,8 @@ const base = (): string => {
   return u;
 };
 
-const PRESETS = ["operate", "prepare", "review"] as const;
-const PRESET_LABEL: Record<(typeof PRESETS)[number], string> = { operate: "Operate", prepare: "Prepare", review: "Review" };
+/** A wide side column on the Journal with the Instrument as a rail (screens that need room). */
+const WIDE = { wi: 330, wr: 640, rc: 0.36, peekInstrument: true, peekCopilot: false, peekOther: false, tab: "journal" };
 const THEMES = ["dark", "light"] as const;
 
 const GCODE = `G21 G90 G54
@@ -56,8 +56,8 @@ test.beforeAll(async () => {
   ws.close();
 });
 
-async function open(page: Page, opts: { theme: "dark" | "light"; preset?: string; ui?: Record<string, unknown> }): Promise<void> {
-  const saved = { theme: opts.theme, preset: opts.preset ?? "operate", ...(opts.ui ?? {}) };
+async function open(page: Page, opts: { theme: "dark" | "light"; wide?: boolean; ui?: Record<string, unknown> }): Promise<void> {
+  const saved = { theme: opts.theme, ...(opts.wide ? { layout: WIDE } : {}), ...(opts.ui ?? {}) };
   await page.addInitScript((v) => {
     try {
       localStorage.setItem("z1.ui.v1", JSON.stringify(v));
@@ -128,37 +128,31 @@ async function tapSocket(page: Page): Promise<{ sent: WsMsg[]; inject: (m: objec
 }
 
 // ---------------------------------------------------------------------------
-// presets, themes, layout
+// themes, layout
 // ---------------------------------------------------------------------------
 
 for (const theme of THEMES) {
-  for (const preset of PRESETS) {
-    test(`desktop ${preset} ${theme}`, async ({ page }) => {
-      await open(page, { theme, preset });
-      await showFileOnBed(page);
-      await page.waitForTimeout(900);
-      await expect(page.getByRole("tab", { name: PRESET_LABEL[preset] })).toHaveAttribute("aria-selected", "true");
-      await stopReachable(page, ".top .stop");
-      await noHorizontalScroll(page);
-      await page.screenshot({ path: `${OUT}desktop-${preset}-${theme}.png` });
-    });
-  }
+  test(`desktop ${theme}`, async ({ page }) => {
+    await open(page, { theme });
+    await showFileOnBed(page);
+    await page.waitForTimeout(900);
+    await expect(page.getByRole("tablist", { name: "Layout preset" })).toHaveCount(0);
+    await stopReachable(page, ".top .stop");
+    await noHorizontalScroll(page);
+    await page.screenshot({ path: `${OUT}desktop-${theme}.png` });
+  });
 }
 
-test("a layout saved before the rename opens in its new preset, old tabs folded in", async ({ page }) => {
-  // run → Operate (its saved Camera tab kept), setup → Prepare (its old "setup" tab → Part → Files with no Part open)
-  await open(page, {
-    theme: "dark",
-    preset: "setup",
-    ui: { layouts: { setup: { wi: 400, wr: 420, rc: 0.5, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "setup" }, run: { wi: 330, wr: 420, rc: 0.45, tab: "camera" } } },
-  });
-  await expect(page.getByRole("tab", { name: "Prepare" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("tab", { name: "Operate" }).click();
-  await expect(page.locator(".more-tab")).toHaveText(/Camera/);
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("z1.ui.v1") ?? "{}") as { preset: string; layouts: Record<string, unknown> });
-  expect(saved.preset).toBe("operate");
-  expect(Object.keys(saved.layouts).sort()).toEqual(["operate", "prepare", "review"]);
+test("a layout saved with the old presets opens as it was; it is saved as the one layout", async ({ page }) => {
+  // Review was in use: its Journal tab and Instrument rail come back.
+  await open(page, { theme: "dark", ui: { preset: "review", layouts: { review: { wi: 330, wr: 640, rc: 0.36, peekInstrument: true, peekCopilot: false, peekOther: false, tab: "journal" }, operate: { tab: "camera" } } } });
+  const tabs = page.getByRole("tablist", { name: "Tools" });
+  await expect(tabs.getByRole("tab", { name: "Journal" })).toHaveAttribute("aria-selected", "true");
+  await tabs.getByRole("tab", { name: "Console" }).click();
+  await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem("z1.ui.v1") ?? "{}") as Record<string, unknown>)).toMatchObject({ layout: { tab: "console", wr: 640, peekInstrument: true } });
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("z1.ui.v1") ?? "{}") as Record<string, unknown>);
+  expect(saved["preset"]).toBeUndefined();
+  expect(saved["layouts"]).toBeUndefined();
 });
 
 test("side tabs: Files, Console, Journal, and Probe / Camera / Settings under More", async ({ page }) => {
@@ -180,7 +174,7 @@ test("side tabs: Files, Console, Journal, and Probe / Camera / Settings under Mo
 });
 
 test("desktop 3D bed (operate, light)", async ({ page }) => {
-  await open(page, { theme: "light", preset: "operate", ui: { bedView: "3d" } });
+  await open(page, { theme: "light", ui: { bedView: "3d" } });
   await showFileOnBed(page);
   await page.waitForTimeout(2500);
   await stopReachable(page, ".top .stop");
@@ -188,14 +182,14 @@ test("desktop 3D bed (operate, light)", async ({ page }) => {
 });
 
 test("desktop 3D bed (operate, dark)", async ({ page }) => {
-  await open(page, { theme: "dark", preset: "operate", ui: { bedView: "3d" } });
+  await open(page, { theme: "dark", ui: { bedView: "3d" } });
   await showFileOnBed(page);
   await page.waitForTimeout(2500);
   await page.screenshot({ path: `${OUT}desktop-operate-dark-3d.png` });
 });
 
 test("focus bed + front view", async ({ page }) => {
-  await open(page, { theme: "dark", preset: "operate", ui: { bedView: "front" } });
+  await open(page, { theme: "dark", ui: { bedView: "front" } });
   await page.getByRole("button", { name: "Focus Bed" }).click();
   await page.waitForTimeout(500);
   await stopReachable(page, ".top .stop");
@@ -205,7 +199,7 @@ test("focus bed + front view", async ({ page }) => {
 });
 
 test("explain popover + palette keep STOP reachable", async ({ page }) => {
-  await open(page, { theme: "dark", preset: "prepare" });
+  await open(page, { theme: "dark" });
   await page.getByRole("button", { name: /^Z work .* Explain$/ }).click();
   await expect(page.getByRole("dialog", { name: /Why Z reads/ })).toBeVisible();
   await page.screenshot({ path: `${OUT}desktop-explain-dark.png` });
@@ -225,7 +219,7 @@ test("stale then lost link: motion disabled, STOP still reachable", async ({ pag
       if (!drop) ws.send(m);
     });
   });
-  await open(page, { theme: "dark", preset: "prepare" });
+  await open(page, { theme: "dark" });
   drop = true;
   await expect(page.locator(".live-pill")).toContainText(/Stale/, { timeout: 5000 });
   await expect(page.getByRole("button", { name: "Jog X+" })).toBeDisabled();
@@ -239,7 +233,7 @@ test("stale then lost link: motion disabled, STOP still reachable", async ({ pag
 });
 
 test("split other tabs (review, wide)", async ({ page }) => {
-  await open(page, { theme: "light", preset: "review" });
+  await open(page, { theme: "light", wide: true });
   await page.getByRole("button", { name: /Split: show two tools/ }).click();
   await expect(page.locator(".splitbody")).toBeVisible();
   await page.waitForTimeout(400);
@@ -248,7 +242,7 @@ test("split other tabs (review, wide)", async ({ page }) => {
 
 test("tablet operate dark", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
-  await open(page, { theme: "dark", preset: "operate" });
+  await open(page, { theme: "dark" });
   await showFileOnBed(page);
   await expect(strip(page)).toContainText("pocket-e2e.nc");
   await stopReachable(page, ".top .stop");
@@ -414,7 +408,7 @@ test("a draft suggestion asks for the draft and opens the sheet beside the Copil
 });
 
 test("Settings → Features: suggestions on/off hides the bulb, optional features listed", async ({ page }) => {
-  await open(page, { theme: "dark", preset: "operate" });
+  await open(page, { theme: "dark" });
   await page.getByRole("button", { name: /^More/ }).click();
   await page.getByRole("menuitemradio", { name: "Settings" }).click();
   const features = page.getByRole("group", { name: "Features" });
@@ -641,7 +635,7 @@ test.describe.serial("4th axis and part model", () => {
     });
 
     test(`rotary setup on the bed, 3D (${theme})`, async ({ page }) => {
-      await open(page, { theme, preset: "run", ui: { bedView: "3d" } });
+      await open(page, { theme, ui: { bedView: "3d" } });
       await showOnBed(page, "menorah-rotary");
       await expect(page.locator(".bed-rotary-note")).toContainText(/current setup uses the rotary/, { timeout: 10000 });
       await page.waitForTimeout(2500);
@@ -650,7 +644,7 @@ test.describe.serial("4th axis and part model", () => {
     });
 
     test(`rotary setup on the bed, Front + Top (${theme})`, async ({ page }) => {
-      await open(page, { theme, preset: "operate", ui: { bedView: "front" } });
+      await open(page, { theme, ui: { bedView: "front" } });
       await showOnBed(page, "menorah-rotary");
       await expect(page.locator(".bed-svg .rotary")).toBeVisible({ timeout: 10000 });
       await expect(page.locator(".bed-svg .model-sil polygon")).toBeVisible({ timeout: 10000 });
@@ -662,7 +656,7 @@ test.describe.serial("4th axis and part model", () => {
     });
 
     test(`part model in the Part tab (${theme})`, async ({ page }) => {
-      await open(page, { theme, preset: "review" });
+      await open(page, { theme, wide: true });
       await page.keyboard.press("ControlOrMeta+k");
       await page.locator(".palette input").fill("Open Part");
       await page.keyboard.press("Enter");

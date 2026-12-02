@@ -5,7 +5,7 @@ import { useCommandBlock, useMotionBlock } from "../../live.ts";
 import { feedHold, stopAll } from "../../machine.ts";
 import { useStore } from "../../store.ts";
 import { useProjectStore } from "../../projectStore.ts";
-import { applyPreset, availableTabs, openTab, PRESET_LABEL, PRESETS, resetPreset, revealPane, setTheme, TAB_LABEL, toggleFocus, useUi, type PaneId } from "../../ui.ts";
+import { availableTabs, openTab, resetLayout, revealPane, setTheme, TAB_LABEL, toggleFocus, useUi, type PaneId } from "../../ui.ts";
 import { send } from "../../ws.ts";
 import { sendToCopilot } from "../copilot/CopilotPanel.tsx";
 import { checkFile, isClearlyOut, runLibraryFile, useTravelContext } from "../job/RunFile.tsx";
@@ -79,7 +79,6 @@ function useCommands(): Cmd[] {
       { id: "light-off", group: "Machine", label: "Light off", hint: "M822", disabled: cmd, run: () => send({ type: "command", line: "M822" }) },
       { id: "offsets", group: "Machine", label: "Read offsets", hint: "$# + $G", disabled: cmd, run: () => { send({ type: "command", line: "$#" }); send({ type: "command", line: "$G" }); } },
       ...(["G54", "G55", "G56", "G57", "G58", "G59"] as const).map((w) => ({ id: `wcs-${w}`, group: "Machine" as const, label: `Use ${workOriginName(w).toLowerCase()}`, hint: w, disabled: cmd, run: () => { send({ type: "command", line: w }); send({ type: "command", line: "$G" }); } })),
-      ...PRESETS.map((p) => ({ id: `preset-${p}`, group: "Layout" as const, label: `Preset: ${PRESET_LABEL[p]}`, run: () => applyPreset(p) })),
       ...PANES.map(([p, l]) => ({ id: `focus-${p}`, group: "Layout" as const, label: `Focus ${l}`, hint: "double-click header", run: () => toggleFocus(p) })),
       ...availableTabs(openPartId !== undefined).map((t) => ({ id: `tab-${t}`, group: "Layout" as const, label: `Open ${TAB_LABEL[t]}`, run: () => openTab(t) })),
       { id: "bed-top", group: "Layout", label: "Bed: top view", run: () => { useUi.setState({ bedView: "top" }); revealPane("bed"); } },
@@ -87,7 +86,7 @@ function useCommands(): Cmd[] {
       { id: "bed-3d", group: "Layout", label: "Bed: 3D view", run: () => { useUi.setState({ bedView: "3d" }); revealPane("bed"); } },
       { id: "theme", group: "Layout", label: `Switch to ${theme === "dark" ? "light" : "dark"} theme`, run: () => setTheme(theme === "dark" ? "light" : "dark") },
       { id: "theme-sys", group: "Layout", label: "Theme: follow system", run: () => setTheme("system") },
-      { id: "reset-layout", group: "Layout", label: "Reset this preset's layout", run: resetPreset },
+      { id: "reset-layout", group: "Layout", label: "Reset the layout (pane sizes, side tab)", run: resetLayout },
     ];
     for (const f of library.slice(0, 50)) {
       c.push({ id: `show-${f.id}`, group: "Files", label: `Show on bed: ${f.name}`, run: () => { showOnBed(f.id); revealPane("bed"); } });

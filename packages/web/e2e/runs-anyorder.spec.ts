@@ -51,7 +51,7 @@ async function abortOpen(partId: string): Promise<void> {
 async function open(page: Page): Promise<void> {
   await page.addInitScript(() => {
     try {
-      localStorage.setItem("z1.ui.v1", JSON.stringify({ theme: "dark", preset: "review" }));
+      localStorage.setItem("z1.ui.v1", JSON.stringify({ theme: "dark", layout: { wi: 330, wr: 640, rc: 0.36, peekInstrument: true, peekCopilot: false, peekOther: false, tab: "journal" } }));
     } catch {
       /* ignore */
     }

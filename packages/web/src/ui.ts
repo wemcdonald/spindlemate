@@ -8,20 +8,11 @@ import type { PartSection } from "./components/part/Overview.tsx";
  */
 
 export type PaneId = "instrument" | "bed" | "copilot" | "other";
-export type PresetId = "operate" | "prepare" | "review";
 export type OtherTab = "files" | "console" | "journal" | "probe" | "camera" | "settings" | "part";
 export type MobileTab = "machine" | "bed" | "copilot" | "more";
 export type ThemeChoice = "light" | "dark" | "system";
 export type BedView = "top" | "front" | "3d";
 export type LayerId = "stock" | "plan" | "toolpath" | "origins" | "probe" | "limits" | "model";
-
-export const PRESETS: readonly PresetId[] = ["operate", "prepare", "review"];
-export const PRESET_LABEL: Record<PresetId, string> = { operate: "Operate", prepare: "Prepare", review: "Review" };
-export const PRESET_HINT: Record<PresetId, string> = {
-  operate: "Jog, run files and work with the copilot",
-  prepare: "Set up stock and zeros: a wider Instrument and the Probe tab",
-  review: "Read back what happened: a wide side column with the Journal",
-};
 
 /** Side tabs always on the strip. */
 export const CORE_TABS: readonly OtherTab[] = ["files", "console", "journal"];
@@ -54,7 +45,7 @@ export function visibleTab(tab: OtherTab, partOpen: boolean): OtherTab {
   return tab === "part" && !partOpen ? "files" : tab;
 }
 
-/** Sizes and which panes are collapsed to peek rails, per preset. */
+/** Pane sizes, which panes are collapsed to peek rails, and the side tab. Remembered per browser. */
 export interface Layout {
   /** Instrument width, px */
   wi: number;
@@ -70,11 +61,7 @@ export interface Layout {
   split: OtherTab | undefined;
 }
 
-export const DEFAULT_LAYOUTS: Record<PresetId, Layout> = {
-  operate: { wi: 330, wr: 420, rc: 0.64, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "files", split: undefined },
-  prepare: { wi: 380, wr: 420, rc: 0.45, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "probe", split: undefined },
-  review: { wi: 330, wr: 640, rc: 0.36, peekInstrument: true, peekCopilot: false, peekOther: false, tab: "journal", split: undefined },
-};
+export const DEFAULT_LAYOUT: Layout = { wi: 330, wr: 420, rc: 0.64, peekInstrument: false, peekCopilot: false, peekOther: false, tab: "files", split: undefined };
 
 export const LIMITS = { wiMin: 260, wiMax: 640, wrMin: 300, wrMax: 1100, bedMin: 240, rcMin: 0.15, rcMax: 0.85 };
 
@@ -90,8 +77,7 @@ export interface StepRef {
 
 export interface UiLayoutState {
   theme: ThemeChoice;
-  preset: PresetId;
-  layouts: Record<PresetId, Layout>;
+  layout: Layout;
   /** pane enlarged in place; the others are peek rails while set */
   focus: PaneId | undefined;
   mobile: MobileTab;
@@ -133,8 +119,7 @@ const KEY = "z1.ui.v1";
 
 export interface Persisted {
   theme: ThemeChoice;
-  preset: PresetId;
-  layouts: Record<PresetId, Layout>;
+  layout: Layout;
   bedView: BedView;
   layers: Record<LayerId, boolean>;
   rotaryManual: boolean | undefined;
@@ -145,18 +130,15 @@ const DEFAULT_LAYERS: Record<LayerId, boolean> = { stock: true, plan: true, tool
 
 // --- saved-state migration (pure, unit-tested) ---
 
-/** Presets before the Operate / Prepare / Review rename. In order of preference when two map to one. */
-const OLD_PRESETS: Record<string, PresetId> = { plan: "operate", run: "operate", setup: "prepare", inspect: "review" };
+/**
+ * Saves from when there were layout presets (Operate / Prepare / Review; before that run, plan,
+ * setup, inspect) keep a layout per preset: the one that was in use becomes the layout.
+ */
+const OLD_PRESETS: Record<string, string> = { plan: "operate", run: "operate", setup: "prepare", inspect: "review" };
 /** Tabs that were folded into the Part view. */
 const OLD_TABS: Record<string, OtherTab> = { setup: "part", run: "part" };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-export function migratePreset(v: unknown): PresetId {
-  if (typeof v !== "string") return "operate";
-  if ((PRESETS as readonly string[]).includes(v)) return v as PresetId;
-  return OLD_PRESETS[v] ?? "operate";
-}
 
 /** A saved tab id in today's terms; undefined when it isn't one. */
 export function migrateTab(v: unknown): OtherTab | undefined {
@@ -181,23 +163,19 @@ function migrateLayout(base: Layout, s: Record<string, unknown>): Layout {
   return out;
 }
 
-/** Saved layouts keyed by today's presets. Old keys (run/plan/setup/inspect) fill presets that have none. */
-export function migrateLayouts(saved: unknown, savedPreset: unknown): Record<PresetId, Layout> {
-  const out = { ...DEFAULT_LAYOUTS };
-  if (!isObj(saved)) return out;
-  for (const p of PRESETS) {
-    const cur = saved[p];
-    if (isObj(cur)) {
-      out[p] = migrateLayout(DEFAULT_LAYOUTS[p], cur);
-      continue;
-    }
-    const olds = Object.keys(OLD_PRESETS).filter((k) => OLD_PRESETS[k] === p && isObj(saved[k]));
-    // two old presets became Operate: keep the one that was in use
-    const pick = typeof savedPreset === "string" && olds.includes(savedPreset) ? savedPreset : olds[0];
-    const old = pick !== undefined ? saved[pick] : undefined;
-    if (isObj(old)) out[p] = migrateLayout(DEFAULT_LAYOUTS[p], old);
+/** The saved layout: `layout`, or from an older save the layout of the preset that was in use. */
+export function migrateSavedLayout(v: Record<string, unknown>): Layout {
+  if (isObj(v["layout"])) return migrateLayout(DEFAULT_LAYOUT, v["layout"]);
+  const layouts = v["layouts"];
+  if (!isObj(layouts)) return DEFAULT_LAYOUT;
+  const preset = typeof v["preset"] === "string" ? v["preset"] : "operate";
+  const now = OLD_PRESETS[preset] ?? preset;
+  const olds = Object.keys(OLD_PRESETS).filter((k) => OLD_PRESETS[k] === now);
+  for (const k of [now, preset, ...olds]) {
+    const l = layouts[k];
+    if (isObj(l)) return migrateLayout(DEFAULT_LAYOUT, l);
   }
-  return out;
+  return DEFAULT_LAYOUT;
 }
 
 function mergeDims(saved: unknown): RotaryDims {
@@ -216,8 +194,7 @@ export function hydrate(raw: unknown): Persisted {
   const layers = isObj(v["layers"]) ? (v["layers"] as Partial<Record<LayerId, boolean>>) : {};
   return {
     theme: v["theme"] === "light" || v["theme"] === "dark" ? v["theme"] : "system",
-    preset: migratePreset(v["preset"]),
-    layouts: migrateLayouts(v["layouts"], v["preset"]),
+    layout: migrateSavedLayout(v),
     bedView: v["bedView"] === "front" || v["bedView"] === "3d" ? v["bedView"] : "top",
     layers: { ...DEFAULT_LAYERS, ...layers },
     rotaryManual: typeof v["rotaryManual"] === "boolean" ? v["rotaryManual"] : undefined,
@@ -257,8 +234,7 @@ export const useUi = create<UiLayoutState>(() => ({
 useUi.subscribe((s, prev) => {
   if (
     s.theme === prev.theme &&
-    s.preset === prev.preset &&
-    s.layouts === prev.layouts &&
+    s.layout === prev.layout &&
     s.bedView === prev.bedView &&
     s.layers === prev.layers &&
     s.rotaryManual === prev.rotaryManual &&
@@ -266,7 +242,7 @@ useUi.subscribe((s, prev) => {
   )
     return;
   try {
-    const p: Persisted = { theme: s.theme, preset: s.preset, layouts: s.layouts, bedView: s.bedView, layers: s.layers, rotaryManual: s.rotaryManual, rotaryDims: s.rotaryDims };
+    const p: Persisted = { theme: s.theme, layout: s.layout, bedView: s.bedView, layers: s.layers, rotaryManual: s.rotaryManual, rotaryDims: s.rotaryDims };
     localStorage.setItem(KEY, JSON.stringify(p));
   } catch {
     /* storage unavailable: layout just isn't remembered */
@@ -276,20 +252,15 @@ useUi.subscribe((s, prev) => {
 // --- actions ---
 
 export function currentLayout(): Layout {
-  const s = useUi.getState();
-  return s.layouts[s.preset];
+  return useUi.getState().layout;
 }
 
 export function patchLayout(p: Partial<Layout>): void {
-  useUi.setState((s) => ({ layouts: { ...s.layouts, [s.preset]: { ...s.layouts[s.preset], ...p } } }));
+  useUi.setState((s) => ({ layout: { ...s.layout, ...p } }));
 }
 
-export function applyPreset(preset: PresetId): void {
-  useUi.setState({ preset, focus: undefined });
-}
-
-export function resetPreset(): void {
-  useUi.setState((s) => ({ focus: undefined, layouts: { ...s.layouts, [s.preset]: DEFAULT_LAYOUTS[s.preset] } }));
+export function resetLayout(): void {
+  useUi.setState({ focus: undefined, layout: DEFAULT_LAYOUT });
 }
 
 export function toggleFocus(pane: PaneId): void {
@@ -299,11 +270,11 @@ export function toggleFocus(pane: PaneId): void {
 /** Show an Other tab: un-peek Other, leave focus if another pane hides it, switch the phone to More. */
 export function openTab(tab: OtherTab): void {
   useUi.setState((s) => {
-    const l = s.layouts[s.preset];
+    const l = s.layout;
     const inSplit = l.split === tab;
     const layout: Layout = { ...l, peekOther: false, tab: inSplit ? l.tab : tab };
     return {
-      layouts: { ...s.layouts, [s.preset]: layout },
+      layout,
       focus: s.focus === undefined || s.focus === "other" ? s.focus : undefined,
       mobile: "more",
     };
@@ -313,7 +284,7 @@ export function openTab(tab: OtherTab): void {
 /** Un-peek and reveal a pane (and on the phone, switch to it). */
 export function revealPane(pane: PaneId): void {
   useUi.setState((s) => {
-    const l = s.layouts[s.preset];
+    const l = s.layout;
     const layout: Layout = {
       ...l,
       peekInstrument: pane === "instrument" ? false : l.peekInstrument,
@@ -323,7 +294,7 @@ export function revealPane(pane: PaneId): void {
     const mobile: MobileTab = pane === "instrument" ? "machine" : pane === "other" ? "more" : pane;
     return {
       tabletInstrumentOpen: pane === "instrument" ? true : s.tabletInstrumentOpen,
-      layouts: { ...s.layouts, [s.preset]: layout },
+      layout,
       focus: s.focus === pane || s.focus === undefined ? s.focus : undefined,
       mobile,
       copilotUnread: pane === "copilot" ? false : s.copilotUnread,

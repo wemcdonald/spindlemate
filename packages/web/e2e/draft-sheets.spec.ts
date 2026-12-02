@@ -111,14 +111,14 @@ async function tapSocket(page: Page): Promise<{ sent: WsMsg[]; recv: WsMsg[]; in
   return { sent, recv, inject: (m) => route?.send(JSON.stringify(m)) };
 }
 
-async function open(page: Page, opts: { theme: "dark" | "light"; preset?: string }): Promise<void> {
+async function open(page: Page, opts: { theme: "dark" | "light" }): Promise<void> {
   await page.addInitScript((v) => {
     try {
       localStorage.setItem("z1.ui.v1", JSON.stringify(v));
     } catch {
       /* ignore */
     }
-  }, { theme: opts.theme, preset: opts.preset ?? "operate" });
+  }, { theme: opts.theme });
   await page.goto(base());
   await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
 }

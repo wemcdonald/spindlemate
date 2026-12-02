@@ -31,7 +31,7 @@ async function wsSend(msgs: object[], gapMs = 400): Promise<void> {
 async function open(page: Page): Promise<void> {
   await page.addInitScript(() => {
     try {
-      localStorage.setItem("z1.ui.v1", JSON.stringify({ theme: "dark", preset: "operate" }));
+      localStorage.setItem("z1.ui.v1", JSON.stringify({ theme: "dark" }));
     } catch {
       /* ignore */
     }

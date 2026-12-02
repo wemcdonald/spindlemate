@@ -22,7 +22,7 @@ async function open(page: Page, ui: Record<string, unknown>): Promise<void> {
     } catch {
       /* ignore */
     }
-  }, { theme: "dark", preset: "operate", ...ui });
+  }, { theme: "dark", ...ui });
   await page.goto(base());
   await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
 }

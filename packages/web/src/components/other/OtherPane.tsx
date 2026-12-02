@@ -38,11 +38,11 @@ export function TabContent({ tab }: { tab: OtherTab }): ReactNode {
   }
 }
 
-/** The shown tab and split for the current preset, with "part" dropped while no Part is open. */
+/** The shown tab and split, with "part" dropped while no Part is open. */
 export function useShownTabs(): { tab: OtherTab; split: OtherTab | undefined; partOpen: boolean } {
   const partOpen = useProjectStore((s) => s.openPartId !== undefined);
-  const tab = visibleTab(useUi((s) => s.layouts[s.preset].tab), partOpen);
-  const split0 = useUi((s) => s.layouts[s.preset].split);
+  const tab = visibleTab(useUi((s) => s.layout.tab), partOpen);
+  const split0 = useUi((s) => s.layout.split);
   const split = split0 === undefined || split0 === tab || (split0 === "part" && !partOpen) ? undefined : split0;
   return { tab, split, partOpen };
 }
@@ -139,7 +139,7 @@ export function OtherTools({ wide }: { wide: boolean }) {
 /** Body of the Other pane: the active tab, or two side by side when split (wide screens only). */
 export function OtherBody({ forceSingle }: { forceSingle?: boolean }) {
   const { tab, split, partOpen } = useShownTabs();
-  const wr = useUi((s) => s.layouts[s.preset].wr);
+  const wr = useUi((s) => s.layout.wr);
   const focus = useUi((s) => s.focus);
   const wide = !forceSingle && (wr >= SPLIT_MIN || focus === "other");
   if (!wide || split === undefined) {
