@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Store } from "../src/store.js";
 import { DEMO_PROCESS_YAML } from "../src/projects/demo.js";
-import { contentHash, parseProcessYaml, processFiles, processToYaml, ProcessError, ProcessVersions } from "../src/projects/process.js";
+import { contentHash, issueLine, parseProcessYaml, processFiles, processToYaml, ProcessError, ProcessVersions } from "../src/projects/process.js";
 
 describe("process.yaml", () => {
   it("parses the demo menorah process with shorthands and defaults", () => {
@@ -30,20 +30,28 @@ describe("process.yaml", () => {
   });
 
   const bad: [string, string, RegExp][] = [
-    ["missing name", "ops: [{ id: op10, title: x, kind: manual, checklist: [a] }]", /name/],
-    ["bad kind", "name: x\nops: [{ id: op10, title: x, kind: drill }]", /ops\[0\] \(op10\)\.kind/],
-    ["probe needs routine or plan", "name: x\nops: [{ id: op10, title: x, kind: probe }]", /exactly one of routine or plan/],
-    ["duplicate op id", "name: x\nops: [{ id: op10, title: a, kind: manual, checklist: [a] }, { id: op10, title: b, kind: manual, checklist: [b] }]", /duplicate op id/],
-    ["unknown setup", "name: x\nops: [{ id: op10, title: a, kind: manual, setup: nope, checklist: [a] }]", /unknown setup "nope"/],
+    ["missing name", "ops: [{ id: op10, title: x, kind: manual, checklist: [a] }]", /^- Process: The name is missing\. Give it a name\.$/m],
+    ["bad kind", "name: x\nops: [{ id: op10, title: x, kind: drill }]", /Step 1 \(op10\) "x": "drill" isn't a kind of step\. Use one of: cut, probe/],
+    ["probe needs routine or plan", "name: x\nops: [{ id: op10, title: x, kind: probe }]", /Step 1 \(op10\) "x": Pick a built-in probe routine, or add your own probe moves\./],
+    ["duplicate op id", "name: x\nops: [{ id: op10, title: a, kind: manual, checklist: [a] }, { id: op10, title: b, kind: manual, checklist: [b] }]", /Step 2 \(op10\) "b": Another step already has the id "op10"/],
+    ["unknown setup", "name: x\nops: [{ id: op10, title: a, kind: manual, setup: nope, checklist: [a] }]", /It's in setup "nope", which doesn't exist/],
     [
       "two setups on one WCS (incident 11)",
-      "name: x\nsetups: [{ id: s1, wcs: G54 }, { id: s2, wcs: G54 }]\nops: [{ id: op10, title: a, kind: manual, checklist: [a] }]",
-      /both use G54/,
+      "name: x\nsetups: [{ id: s1, name: Vise, wcs: G54 }, { id: s2, wcs: G54 }]\nops: [{ id: op10, title: a, kind: manual, checklist: [a] }]",
+      /Setup 2 \(s2\): It uses G54, and so does setup 1 "Vise"\. Give each setup its own WCS slot/,
     ],
-    ["bad gate expression", "name: x\nops: [{ id: op10, title: a, kind: manual, checklist: [a], passIf: ['1 +'] }]", /passIf: .*end of expression/],
-    ["ref to a later op", "name: x\nops: [{ id: op10, title: a, kind: adjust, changes: [{ target: G54.Z, expr: op20.d }] }, { id: op20, title: b, kind: manual, checklist: [a] }]", /op20 is not an earlier op/],
-    ["file outside the repo", "name: x\nops: [{ id: op10, title: a, kind: cut, file: ../etc/passwd }]", /inside the part repo/],
-    ["op id unusable in expressions", "name: x\nops: [{ id: op-10, title: a, kind: manual, checklist: [a] }]", /letters, digits/],
+    ["bad gate expression", "name: x\nops: [{ id: op10, title: a, kind: manual, checklist: [a], passIf: ['1 +'] }]", /The pass-if check "1 \+" isn't a valid expression \(.*end of expression.*\)/],
+    [
+      "ref to a later op",
+      "name: x\nops: [{ id: op10, title: a, kind: adjust, changes: [{ target: G54.Z, expr: op20.d }] }, { id: op20, title: b, kind: manual, checklist: [a] }]",
+      /Step 1 \(op10\) "a": The change to G54\.Z uses op20\.d, but op20 is step 2, which comes later\. A step can only use values from steps before it\./,
+    ],
+    ["ref to a missing op", "name: x\nops: [{ id: op10, title: a, kind: adjust, changes: [{ target: G54.Z, expr: op99.d }] }]", /but there's no step op99/],
+    ["file outside the repo", "name: x\nops: [{ id: op10, title: a, kind: cut, file: ../etc/passwd }]", /The file "\.\.\/etc\/passwd" is outside the Part's folder/],
+    ["op id unusable in expressions", "name: x\nops: [{ id: op-10, title: a, kind: manual, checklist: [a] }]", /The id "op-10" can't be used in expressions/],
+    ["empty title and checklist", "name: x\nops: [{ id: op10, title: '', kind: manual, checklist: [] }]", /Step 1 \(op10\): The title is empty\. Give the step a short name\.[\s\S]*The checklist is empty\. Add at least one item\./],
+    ["no steps", "name: x\nops: []", /The process has no steps\. Add at least one step\./],
+    ["measure without tolerance", "name: x\nops: [{ id: op10, title: a, kind: measure, features: [{ name: d, nominal: 1 }] }]", /Measurement 1 "d" needs a tolerance/],
     ["not yaml", "name: [x", /not valid YAML/],
   ];
   for (const [name, text, re] of bad) {
@@ -52,6 +60,34 @@ describe("process.yaml", () => {
       expect(() => parseProcessYaml(text, "p")).toThrow(re);
     });
   }
+
+  it("gives each problem the step id and field, so the editor can put it next to the step", () => {
+    const text =
+      "name: x\nsetups: [{ id: s1, wcs: G54 }]\nops:\n  - { id: op10, title: Probe top, kind: probe, routine: probeZ, outputs: { top: op20.z } }\n  - { id: op20, title: Face, kind: cut, setup: s9, file: a.nc }";
+    let err: unknown;
+    try {
+      parseProcessYaml(text, "p");
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ProcessError);
+    const e = err as ProcessError;
+    expect(e.details.map((d) => [d.opId, d.field])).toEqual([
+      ["op10", "outputs.top"],
+      ["op20", "setup"],
+    ]);
+    expect(e.issues[0]).toBe(issueLine(e.details[0]!));
+    expect(e.issues[0]).toMatch(/^Step 1 \(op10\) "Probe top": The output "top" uses op20\.z, but op20 is step 2, which comes later\./);
+    // schema issues carry the op id and field too
+    let schemaErr: unknown;
+    try {
+      parseProcessYaml("name: x\nops: [{ id: op10, title: a, kind: cut, file: '' }]", "p");
+    } catch (x) {
+      schemaErr = x;
+    }
+    expect((schemaErr as ProcessError).details[0]).toMatchObject({ opId: "op10", field: "file", where: 'Step 1 (op10) "a"' });
+    expect((schemaErr as ProcessError).issues[0]).toBe('Step 1 (op10) "a": The G-code file is empty. Pick a G-code file from the Part.');
+  });
 });
 
 describe("ProcessVersions", () => {

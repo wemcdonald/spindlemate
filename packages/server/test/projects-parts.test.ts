@@ -109,7 +109,7 @@ describe("PartStore: local parts", () => {
     const log = await git(parts.path(d.id), ["log", "-1", "--format=%s"]);
     expect(log.trim()).toBe("process: edit Menorah insert");
     const broken = { ...p, ops: [...p.ops, { ...p.ops[0]!, id: "op10" }] };
-    await expect(parts.saveProcess(broken)).rejects.toThrow(/duplicate op id/);
+    await expect(parts.saveProcess(broken)).rejects.toThrow(/Another step already has the id "op10"/);
   });
 
   it("local parts can't fetch or push", async () => {

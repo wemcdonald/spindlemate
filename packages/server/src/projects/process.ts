@@ -18,14 +18,65 @@ import { planInputSchema, toPlanInput } from "../copilot/tools.js";
 import { parseExpr, refsOf, templateExprs } from "./expr.js";
 import { fromModelPlacement, modelPlacementSchema, toModelPlacement } from "./model.js";
 
+/**
+ * One problem with a process, in plain words. `where` names the step or setup the way the UI
+ * shows it (`Step 3 (op30) "Probe the top"`, `Setup 2 (setup2) "Flipped"`, or `Process`), so the
+ * line `${where}: ${text}` reads on its own in a notification, and the editor can map it back to
+ * a step by the id in parentheses (or by the step number).
+ */
+export interface ProcessIssue {
+  where: string;
+  /** The step the problem is in, when it is in one. */
+  opId: string | undefined;
+  /** The setup the problem is in, when it is in one. */
+  setupId: string | undefined;
+  /** Field inside the step or setup ("file", "passIf", "outputs.axis_z", ...), for highlighting. */
+  field: string | undefined;
+  /** What's wrong and how to fix it. */
+  text: string;
+}
+
+export function issueLine(i: ProcessIssue): string {
+  return `${i.where}: ${i.text}`;
+}
+
 export class ProcessError extends Error {
+  /** Structured issues (same order as `issues`). */
+  readonly details: ProcessIssue[];
   constructor(
     message: string,
+    /** One plain-words line per problem (`issueLine` of each detail). */
     readonly issues: string[],
+    details?: ProcessIssue[],
   ) {
     super(message);
     this.name = "ProcessError";
+    this.details = details ?? issues.map((text) => ({ where: "Process", opId: undefined, setupId: undefined, field: undefined, text }));
   }
+
+  static of(details: ProcessIssue[], what = "process"): ProcessError {
+    const lines = details.map(issueLine);
+    return new ProcessError(`${what} has ${lines.length} problem${lines.length === 1 ? "" : "s"}:\n${lines.map((s) => `- ${s}`).join("\n")}`, lines, details);
+  }
+}
+
+function short(s: string, max = 60): string {
+  const one = s.replace(/\s+/g, " ").trim();
+  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+}
+
+/** `Step 3 (op30) "Probe the top"` (id and title when known). */
+export function stepWhere(index: number, id: unknown, title: unknown): string {
+  const idPart = typeof id === "string" && id !== "" ? ` (${id})` : "";
+  const titlePart = typeof title === "string" && title.trim() !== "" ? ` "${short(title)}"` : "";
+  return `Step ${index + 1}${idPart}${titlePart}`;
+}
+
+/** `Setup 2 (setup2) "Flipped"` (id and name when known). */
+export function setupWhere(index: number, id: unknown, name: unknown): string {
+  const idPart = typeof id === "string" && id !== "" ? ` (${id})` : "";
+  const namePart = typeof name === "string" && name.trim() !== "" && name !== id ? ` "${short(name)}"` : "";
+  return `Setup ${index + 1}${idPart}${namePart}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -206,10 +257,7 @@ export function parseProcessYaml(text: string, partId: string | undefined): Proc
 
 export function processFromObject(raw: unknown, partId: string | undefined): Process {
   const parsed = processYamlSchema.safeParse(raw);
-  if (!parsed.success) {
-    const issues = parsed.error.issues.map((i) => `${pathText(raw, i.path)}: ${i.message}`);
-    throw new ProcessError(`process.yaml has ${issues.length} problem${issues.length === 1 ? "" : "s"}:\n${issues.map((s) => `- ${s}`).join("\n")}`, issues);
-  }
+  if (!parsed.success) throw ProcessError.of(parsed.error.issues.map((i) => schemaIssue(raw, i)), "process.yaml");
   const d = parsed.data;
   const setups: Setup[] = d.setups.map((s) => ({ id: s.id, name: s.name ?? s.id, fixtureId: s.fixture, wcs: s.wcs, stock: s.stock, clearanceZ: s.clearanceZ, model: toModelPlacement(s.model) }));
   const process: Process = { id: processId(partId, d.id), partId, name: d.name, version: 0, setups, ops: d.ops.map(toOp) };
@@ -217,55 +265,281 @@ export function processFromObject(raw: unknown, partId: string | undefined): Pro
   return process;
 }
 
-/** Human-readable path: ops[3] (op40).requires[0] */
-function pathText(raw: unknown, path: readonly PropertyKey[]): string {
-  let cur: unknown = raw;
-  let out = "";
-  for (const k of path) {
-    if (typeof k === "number") {
-      out += `[${k}]`;
-      cur = Array.isArray(cur) ? cur[k] : undefined;
-      const id = cur && typeof cur === "object" && "id" in cur ? (cur as { id: unknown }).id : undefined;
-      if (typeof id === "string") out += ` (${id})`;
-    } else {
-      out += out ? `.${String(k)}` : String(k);
-      cur = cur && typeof cur === "object" ? (cur as Record<string, unknown>)[String(k)] : undefined;
+// ---------------------------------------------------------------------------
+// Plain-words problems (schema issues and cross-field checks)
+// ---------------------------------------------------------------------------
+
+const KINDS = ["cut", "probe", "manual", "measure", "adjust", "align", "check"];
+
+/** Plain names for the fields people (and the editor) see. */
+const FIELD_LABEL: Record<string, string> = {
+  id: "the id",
+  name: "the name",
+  title: "the title",
+  kind: "the kind of step",
+  setup: "the setup",
+  file: "the G-code file",
+  segment: "the line range",
+  expect: "the expected features",
+  requires: "the requirements",
+  passIf: "the pass-if checks",
+  notes: "the notes",
+  routine: "the probe routine",
+  params: "the routine settings",
+  plan: "the probe moves",
+  outputs: "the outputs",
+  checklist: "the checklist",
+  features: "the measurements",
+  changes: "the offset changes",
+  measure: "the measuring moves",
+  error: "the error",
+  magnitude: "the error size",
+  angleDeg: "the error angle",
+  instruction: "the instruction",
+  present: "the move that presents the high side",
+  maxRounds: "the most rounds",
+  question: "the question",
+  method: "who answers",
+  wcs: "the WCS slot",
+  fixture: "the fixture",
+  stock: "the stock",
+  clearanceZ: "Clearance Z",
+  model: "the model",
+  nominal: "the nominal value",
+  tol: "the tolerance",
+  tolMinus: "the minus tolerance",
+  tolPlus: "the plus tolerance",
+  unit: "the unit",
+  where: "where to measure",
+  target: "the offset to change",
+  expr: "the expression",
+  label: "the label",
+  tool: "the tool number",
+  probe_registered: "the probe",
+  wcs_active: "the WCS",
+  op_passed: "the step that must pass first",
+};
+
+const ITEM_LABEL: Record<string, string> = {
+  checklist: "checklist item",
+  features: "measurement",
+  expect: "expected feature",
+  changes: "offset change",
+  requires: "requirement",
+  passIf: "pass-if check",
+  steps: "probe move",
+  ops: "step",
+  setups: "setup",
+};
+
+/** "measurement 2: the nominal value", "checklist item 3", "the title". */
+function fieldLabel(path: readonly PropertyKey[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < path.length; i++) {
+    const k = path[i];
+    const next = path[i + 1];
+    if (typeof k === "number") continue;
+    const key = String(k);
+    if (typeof next === "number") {
+      parts.push(`${ITEM_LABEL[key] ?? key} ${next + 1}`);
+      continue;
     }
+    if (parts.length > 0 && key === "outputs") continue;
+    const prev = path[i - 1];
+    if (prev === "outputs" || prev === "params") {
+      parts.push(`"${key}"`);
+      continue;
+    }
+    parts.push(FIELD_LABEL[key] ?? key);
   }
-  return out || "(root)";
+  return parts.join(": ") || "this";
+}
+
+function cap(s: string): string {
+  return s.length > 0 ? s[0]!.toUpperCase() + s.slice(1) : s;
+}
+
+function at(raw: unknown, path: readonly PropertyKey[]): unknown {
+  let cur: unknown = raw;
+  for (const k of path) cur = cur && typeof cur === "object" ? (cur as Record<string, unknown>)[String(k)] : undefined;
+  return cur;
+}
+
+function fieldPath(path: readonly PropertyKey[]): string | undefined {
+  if (path.length === 0) return undefined;
+  let out = "";
+  for (const k of path) out += typeof k === "number" ? `[${k}]` : out ? `.${String(k)}` : String(k);
+  return out;
+}
+
+type ZIssue = z.core.$ZodIssue;
+
+/** One schema (zod) issue as a plain-words ProcessIssue: which step or setup, what's wrong, how to fix. */
+function schemaIssue(raw: unknown, i: ZIssue): ProcessIssue {
+  const path = i.path;
+  let where = "Process";
+  let opId: string | undefined;
+  let setupId: string | undefined;
+  let inner: readonly PropertyKey[] = path;
+  let isOp = false;
+  if ((path[0] === "ops" || path[0] === "setups") && typeof path[1] === "number") {
+    const item = at(raw, path.slice(0, 2)) as Record<string, unknown> | undefined;
+    const id = typeof item?.["id"] === "string" ? (item["id"] as string) : undefined;
+    if (path[0] === "ops") {
+      where = stepWhere(path[1], id, item?.["title"]);
+      opId = id;
+      isOp = true;
+    } else {
+      where = setupWhere(path[1], id, item?.["name"]);
+      setupId = id;
+    }
+    inner = path.slice(2);
+  }
+  const value = at(raw, path);
+  const label = fieldLabel(inner);
+  const last = inner[inner.length - 1];
+  let text: string;
+  switch (i.code) {
+    case "custom": {
+      if (i.message === "give exactly one of routine or plan") {
+        const spec = at(raw, path) as Record<string, unknown> | undefined;
+        const both = spec?.["routine"] !== undefined && spec?.["plan"] !== undefined;
+        text = both ? "Use a built-in probe routine or your own probe moves, not both." : "Pick a built-in probe routine, or add your own probe moves.";
+      } else if (i.message === "give tol, or both tolMinus and tolPlus") {
+        const f = value as Record<string, unknown> | undefined;
+        const name = typeof f?.["name"] === "string" ? ` "${f["name"]}"` : "";
+        text = `${cap(label)}${name} needs a tolerance: give ± (tol), or both the minus and plus tolerances.`;
+      } else {
+        text = inner.length ? `${cap(label)}: ${i.message}` : i.message;
+      }
+      break;
+    }
+    case "invalid_union":
+      if (last === "kind" || ("discriminator" in i && i.discriminator === "kind")) text = `"${String(value)}" isn't a kind of step. Use one of: ${KINDS.join(", ")}.`;
+      else if (inner.includes("requires"))
+        text = `${cap(label)} isn't one I know. Use idle, homed, preflight_passed, { tool: 1 }, { probe_registered: 3d }, { wcs_active: G54 } or { op_passed: op10 }.`;
+      else text = `${cap(label)} isn't in a form I know.`;
+      break;
+    case "invalid_format":
+      text = `${cap(label)} "${String(value)}" can't be used in expressions. Use letters, digits and _, starting with a letter (like stem_d).`;
+      break;
+    case "too_small":
+      if (i.origin === "string") text = `${cap(label)} is empty.${emptyHint(last, isOp)}`;
+      else if (i.origin === "array") text = emptyList(last);
+      else text = `${cap(label)} must be ${String(i.minimum)} or more.`;
+      break;
+    case "too_big":
+      text = last === "clearanceZ" ? "Clearance Z must be 0 or below (machine Z is negative under the top of travel)." : `${cap(label)} must be ${String(i.maximum)} or less.`;
+      break;
+    case "invalid_type":
+      // the canonical YAML drops empty lists, so a missing list reads as an empty one
+      if (value === undefined && i.expected === "array") text = emptyList(last);
+      else if (value === undefined) text = `${cap(label)} is missing.${emptyHint(last, isOp)}`;
+      else text = `${cap(label)} should be ${i.expected === "number" ? "a number" : i.expected === "string" ? "text" : `a ${i.expected}`}.`;
+      break;
+    case "invalid_value":
+      text = `${cap(label)} must be one of: ${i.values.map(String).join(", ")}.`;
+      break;
+    default:
+      text = `${cap(label)}: ${i.message}`;
+  }
+  return { where, opId, setupId, field: fieldPath(inner), text };
+}
+
+function emptyHint(field: PropertyKey | undefined, isOp: boolean): string {
+  switch (field) {
+    case "title":
+      return " Give the step a short name.";
+    case "name":
+      return isOp ? "" : " Give it a name.";
+    case "file":
+      return " Pick a G-code file from the Part.";
+    case "question":
+      return " Write the yes/no question.";
+    case "instruction":
+      return " Write what to tell the person each round.";
+    case "expr":
+    case "magnitude":
+      return " Write an expression, like op40.top_z - 16.265.";
+    case "target":
+      return " Name the offset, like G54.Z.";
+    default:
+      return "";
+  }
+}
+
+function emptyList(field: PropertyKey | undefined): string {
+  switch (field) {
+    case "checklist":
+      return "The checklist is empty. Add at least one item.";
+    case "features":
+      return "There's nothing to measure. Add at least one measurement.";
+    case "changes":
+      return "There are no offset changes. Add at least one.";
+    case "ops":
+      return "The process has no steps. Add at least one step.";
+    case "steps":
+      return "The probe moves are empty. Add at least one move.";
+    default:
+      return `${cap(FIELD_LABEL[String(field)] ?? String(field))} is empty.`;
+  }
+}
+
+/** Plain name of an expression field inside an op. */
+function exprField(field: string): string {
+  if (field === "passIf") return "the pass-if check";
+  if (field.startsWith("outputs.")) return `the output "${field.slice(8)}"`;
+  if (field.startsWith("changes.")) return `the change to ${field.slice(8)}`;
+  if (field === "error.magnitude") return "the error size";
+  if (field === "error.angleDeg") return "the error angle";
+  if (field === "instruction") return "a {…} in the instruction";
+  if (field === "present") return "a {…} in the present move";
+  if (field.startsWith("params.") || field.startsWith("measure.params.")) return `the setting "${field.split(".").pop() ?? field}"`;
+  return field;
 }
 
 /** Cross-field checks: unique ids, setup refs, one WCS per setup, expressions that parse and refer to earlier ops. */
 export function validateProcess(p: Process): void {
-  const issues: string[] = [];
+  const issues: ProcessIssue[] = [];
   const setupIds = new Set<string>();
-  const wcsOwner = new Map<WcsSlot, string>();
-  for (const s of p.setups) {
-    if (setupIds.has(s.id)) issues.push(`setups: duplicate id "${s.id}"`);
+  const wcsOwner = new Map<WcsSlot, { i: number; s: Setup }>();
+  for (const [i, s] of p.setups.entries()) {
+    const where = setupWhere(i, s.id, s.name);
+    const add = (field: string | undefined, text: string) => issues.push({ where, opId: undefined, setupId: s.id, field, text });
+    if (setupIds.has(s.id)) add("id", `Another setup already has the id "${s.id}". Give each setup its own id.`);
     setupIds.add(s.id);
     const other = wcsOwner.get(s.wcs);
-    if (other) issues.push(`setups: "${other}" and "${s.id}" both use ${s.wcs}; give each setup its own WCS slot so one setup can't overwrite another's zero`);
-    else wcsOwner.set(s.wcs, s.id);
+    if (other)
+      add("wcs", `It uses ${s.wcs}, and so does setup ${other.i + 1} "${short(other.s.name)}". Give each setup its own WCS slot (G54–G59) so one setup can't overwrite the other's zero.`);
+    else wcsOwner.set(s.wcs, { i, s });
   }
+  const allOps = new Map(p.ops.map((o, i) => [o.id, i] as const));
   const seen = new Set<string>();
-  const checkExpr = (where: string, src: string, local: boolean) => {
-    try {
-      parseExpr(src);
-      for (const r of refsOf(src)) {
-        if (r.op !== undefined && !seen.has(r.op)) issues.push(`${where}: "${src}" refers to ${r.op}.${r.name}, but ${r.op} is not an earlier op`);
-        if (r.op === undefined && !local) issues.push(`${where}: "${src}" uses "${r.name}" without an op (write opId.${r.name})`);
-      }
-    } catch (e) {
-      issues.push(`${where}: ${(e as Error).message} in "${src}"`);
-    }
-  };
   for (const [i, op] of p.ops.entries()) {
-    const at = `ops[${i}] (${op.id})`;
-    if (seen.has(op.id)) issues.push(`${at}: duplicate op id`);
-    if (op.setupId !== undefined && !setupIds.has(op.setupId)) issues.push(`${at}: unknown setup "${op.setupId}"`);
-    for (const r of op.requires) if (r.kind === "op_passed" && !seen.has(r.op)) issues.push(`${at}.requires: op_passed "${r.op}" is not an earlier op`);
-    for (const g of op.passIf) checkExpr(`${at}.passIf`, g.expr, true);
-    const paramExprs = (ps: Record<string, number | string> | undefined, where: string) => {
+    const where = stepWhere(i, op.id, op.title);
+    const add = (field: string | undefined, text: string) => issues.push({ where, opId: op.id, setupId: op.setupId, field, text });
+    const laterOrMissing = (ref: string): string => {
+      const j = allOps.get(ref);
+      return j === undefined ? `there's no step ${ref}` : j === i ? `${ref} is this step` : `${ref} is step ${j + 1}, which comes later`;
+    };
+    const checkExpr = (field: string, src: string) => {
+      const what = exprField(field);
+      try {
+        parseExpr(src);
+        for (const r of refsOf(src)) {
+          if (r.op !== undefined && !seen.has(r.op))
+            add(field, `${cap(what)} uses ${r.op}.${r.name}, but ${laterOrMissing(r.op)}. A step can only use values from steps before it.`);
+        }
+      } catch (e) {
+        add(field, `${cap(what)} "${short(src)}" isn't a valid expression (${(e as Error).message}). Write it like op40.top_z - 16.265 or runout <= 0.05.`);
+      }
+    };
+    if (seen.has(op.id)) add("id", `Another step already has the id "${op.id}". Give each step its own id.`);
+    if (op.setupId !== undefined && !setupIds.has(op.setupId)) add("setup", `It's in setup "${op.setupId}", which doesn't exist. Pick one of the setups, or add that setup.`);
+    for (const r of op.requires)
+      if (r.kind === "op_passed" && !seen.has(r.op)) add("requires", `It needs ${r.op} to pass first, but ${laterOrMissing(r.op)}. Move this step after it, or drop the requirement.`);
+    for (const g of op.passIf) checkExpr("passIf", g.expr);
+    const paramExprs = (ps: Record<string, number | string> | undefined, field: string) => {
       // String params are expressions (e.g. "op40.topZ + 2") or plain words (e.g. "G55"); only check op refs.
       for (const [k, v] of Object.entries(ps ?? {})) {
         if (typeof v !== "string") continue;
@@ -275,34 +549,36 @@ export function validateProcess(p: Process): void {
         } catch {
           continue;
         }
-        for (const r of refs) if (r.op !== undefined && !seen.has(r.op)) issues.push(`${where}.${k}: "${v}" refers to ${r.op}.${r.name}, but ${r.op} is not an earlier op`);
+        for (const r of refs)
+          if (r.op !== undefined && !seen.has(r.op))
+            add(`${field}.${k}`, `${cap(exprField(`${field}.${k}`))} uses ${r.op}.${r.name}, but ${laterOrMissing(r.op)}. A step can only use values from steps before it.`);
       }
     };
     switch (op.kind) {
       case "cut":
-        if (op.segment && op.segment.to < op.segment.from) issues.push(`${at}.segment: "to" is before "from"`);
-        if (/(^|\/)\.\.(\/|$)/.test(op.file) || op.file.startsWith("/")) issues.push(`${at}.file: must be a path inside the part repo`);
+        if (op.segment && op.segment.to < op.segment.from) add("segment", `The line range ends (${op.segment.to}) before it starts (${op.segment.from}). Swap the two numbers.`);
+        if (/(^|\/)\.\.(\/|$)/.test(op.file) || op.file.startsWith("/")) add("file", `The file "${short(op.file)}" is outside the Part's folder. Pick a G-code file from the Part.`);
         break;
       case "probe":
-        for (const [k, v] of Object.entries(op.outputs)) checkExpr(`${at}.outputs.${k}`, v, true);
-        paramExprs(op.params, `${at}.params`);
+        for (const [k, v] of Object.entries(op.outputs)) checkExpr(`outputs.${k}`, v);
+        paramExprs(op.params, "params");
         break;
       case "adjust":
-        for (const c of op.changes) checkExpr(`${at}.changes(${c.target})`, c.expr, true);
+        for (const c of op.changes) checkExpr(`changes.${c.target}`, c.expr);
         break;
       case "align":
-        checkExpr(`${at}.error.magnitude`, op.error.magnitude, true);
-        if (op.error.angleDeg) checkExpr(`${at}.error.angleDeg`, op.error.angleDeg, true);
-        for (const e of templateExprs(op.instruction)) checkExpr(`${at}.instruction`, e, true);
-        if (op.present) for (const e of templateExprs(op.present)) checkExpr(`${at}.present`, e, true);
-        paramExprs(op.measure.params, `${at}.measure.params`);
+        checkExpr("error.magnitude", op.error.magnitude);
+        if (op.error.angleDeg) checkExpr("error.angleDeg", op.error.angleDeg);
+        for (const e of templateExprs(op.instruction)) checkExpr("instruction", e);
+        if (op.present) for (const e of templateExprs(op.present)) checkExpr("present", e);
+        paramExprs(op.measure.params, "measure.params");
         break;
       default:
         break;
     }
     seen.add(op.id);
   }
-  if (issues.length) throw new ProcessError(`process has ${issues.length} problem${issues.length === 1 ? "" : "s"}:\n${issues.map((s) => `- ${s}`).join("\n")}`, issues);
+  if (issues.length) throw ProcessError.of(issues);
 }
 
 // ---------------------------------------------------------------------------

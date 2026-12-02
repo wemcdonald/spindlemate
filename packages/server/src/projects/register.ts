@@ -8,10 +8,13 @@
  * REST: GET /api/parts, /api/parts/:id, /api/parts/:id/file?path=, /api/parts/:id/files/<path> (raw, typed, ETag), /api/runs, /api/runs/:id
  */
 import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import type { ClientMessage, CopilotConversationSummary, CopilotDisplayMessage, LibraryFile, Process, ServerMessage } from "@mc/protocol";
 import type { AppExtension } from "../app.js";
-import { ProcessError, validateProcess } from "./process.js";
+import { parseProcessYaml, ProcessError, processToYaml, stepWhere, validateProcess, type ProcessIssue } from "./process.js";
+import { safeRepoPath } from "./parts.js";
 import type { Projects } from "./index.js";
 
 export interface ProjectsWiring {
@@ -124,10 +127,46 @@ export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsW
   app.get("/api/runs", async () => p.runs.list(50));
   app.get<{ Params: { id: string } }>("/api/runs/:id", async (req, reply) => p.runs.get(req.params.id) ?? reply.code(404).send({ error: "not found" }));
 
+  /**
+   * Save from the editor. For a Part it writes process.yaml (creating it when the Part has none
+   * yet, e.g. a repo imported without one) and commits it on the controller branch. Everything is
+   * checked first, so nothing is written or committed for a process that wouldn't load.
+   */
   const saveProcess = async (proc: Process): Promise<Process> => {
-    if (proc.partId) return p.parts.saveProcess(proc);
-    validateProcess(proc);
-    return p.processes.record(proc, { commit: undefined, files: {} }).process;
+    const partId = proc.partId;
+    if (!partId) {
+      validateProcess(proc);
+      return p.processes.record(proc, { commit: undefined, files: {} }).process;
+    }
+    if (!p.parts.exists(partId)) throw new Error(`There's no Part ${partId} to save this process into.`);
+    let yaml: string;
+    try {
+      yaml = processToYaml(proc);
+    } catch (e) {
+      throw ProcessError.of([{ where: "Process", opId: undefined, setupId: undefined, field: undefined, text: `It couldn't be written out (${(e as Error).message}).` }]);
+    }
+    parseProcessYaml(yaml, partId); // plain-words problems, with the step each is in
+    // A cut runs its file as committed in the Part, so the file must be in the repo at HEAD.
+    const missing: ProcessIssue[] = [];
+    for (const [i, op] of proc.ops.entries()) {
+      if (op.kind !== "cut") continue;
+      try {
+        await p.parts.readAt(partId, "HEAD", op.file);
+      } catch {
+        missing.push({
+          where: stepWhere(i, op.id, op.title),
+          opId: op.id,
+          setupId: op.setupId,
+          field: "file",
+          text: `The G-code file "${op.file}" isn't in the Part (or isn't committed yet). Pick one of the Part's G-code files.`,
+        });
+      }
+    }
+    if (missing.length) throw ProcessError.of(missing);
+    // process.yaml may live in a folder that doesn't exist yet (part.yaml `process:`)
+    const rel = safeRepoPath(p.parts.manifest(partId).process ?? "process.yaml");
+    mkdirSync(dirname(join(p.parts.path(partId), rel)), { recursive: true });
+    return p.parts.saveProcess(proc);
   };
 
   return {
