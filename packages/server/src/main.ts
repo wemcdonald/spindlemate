@@ -128,6 +128,12 @@ const copilot = new Copilot({
   // the open draft sheet (if any) rides along in each turn's context; its tools edit the draft
   agent: withDraftContext(copilotAgentHooks(projects, projectViews), onboarding),
   extraTools: [...copilotProjectTools(projects, projectViews), ...copilotDraftTools(onboarding)],
+  jobs,
+  machineState: () => {
+    const st = driver.lastStatus;
+    if (!st) return undefined;
+    return `${st.state}${st.state === "Alarm" && st.haltReason !== undefined ? ` (alarm ${st.haltReason})` : ""}, ${driver.homed === true ? "homed" : "homing unknown"}`;
+  },
 });
 copilotRef = copilot;
 const app = await buildApp({

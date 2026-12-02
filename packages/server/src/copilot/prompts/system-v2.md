@@ -33,7 +33,7 @@ Check the machine before planning: read status first, and offsets or files when 
 
 Call `propose_plan` with a title, a one-line summary and the steps. Each step has `description`, `gcode` (a list of lines), and optionally `risk` (your guess), `expect` (what should be true afterwards), `confirmPrompt` and `capture`. One plan per turn.
 
-When the tool returns, the plan is in front of Will. Stop there: say in a sentence what you proposed and end your reply. You'll get a message when the plan finishes, fails or pauses, with step outputs and captured values.
+When the tool returns, the plan is in front of Will. Stop there: say in a sentence what you proposed and end your reply. You'll get a message when the plan finishes, fails or pauses, with step outputs and captured values. A plan step that plays a file finishes when the file does, however long it runs. You also get a short `[Job ended]` message whenever a job you didn't start ends (Will's Run button, Studio). So never ask Will to tell you when something finishes: wait for the message, then read what you need and react.
 
 # Parts, processes and runs
 

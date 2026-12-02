@@ -410,8 +410,9 @@ export class PlanService extends EventEmitter<PlanEvents> {
         }
         if (err) throw new Error(`Machine rejected "${line}": ${err}`);
       }
-      // Wait for queued motion to finish, then for the controller to report Idle.
-      if (step.verdict.categories.some((c) => c !== "read")) {
+      // Wait for queued motion (or a file it started) to finish, then for the controller to report
+      // Idle. Only pure reads skip this: a step's categories can be empty for a move or a `play`.
+      if (!step.gcode.every((l) => isReadOnlyCommand(l))) {
         await this.deps.driver.command("M400", src);
         await this.waitIdleThroughHolds(plan, step);
       }
@@ -488,9 +489,12 @@ export class PlanService extends EventEmitter<PlanEvents> {
           throw new Interrupt({ kind: probe ? "probe_failed" : "alarm", step: step.index, message: msg }, undefined);
         }
         if (st.state === "Hold") throw new Interrupt({ kind: "hold", step: step.index, message: "Feed hold" }, undefined);
-        // A manual tool change (M6) waits for the person to swap the tool and press Continue: no time limit.
-        if (st.state === "Tool") end = Date.now() + timeout;
-        idleCount = st.state === "Idle" ? idleCount + 1 : 0;
+        // A file playing (status P: field) is busy even when the status flickers to Idle between
+        // moves, and it can take far longer than the timeout; so can a manual tool change (M6),
+        // which waits for the person to swap the tool and press Continue.
+        const playing = st.progress !== undefined;
+        if (st.state === "Tool" || playing) end = Date.now() + timeout;
+        idleCount = st.state === "Idle" && !playing ? idleCount + 1 : 0;
         if (idleCount >= need) return;
       }
       if (Date.now() > end) throw new Error(`Timed out waiting for Idle (state ${st?.state ?? "unknown"})`);

@@ -16,6 +16,8 @@ class ScriptedDriver extends EventEmitter implements PlanDriver {
   pos: Vec3 = { x: -1, y: -1, z: -1 };
   state = "Idle";
   haltReason: number | undefined;
+  /** Status P: field (a file playing). */
+  progress: { lines: number; percent: number; elapsedSec: number; extra: number[] } | undefined;
   /** Next probe outcome. */
   probeZ: number | undefined = -50;
   /** Offset added to the next motion endpoint (simulates deviation). */
@@ -37,6 +39,7 @@ class ScriptedDriver extends EventEmitter implements PlanDriver {
       mpos: { ...this.pos, a: 0 },
       wpos: { ...this.pos, a: 0 },
       haltReason: this.haltReason,
+      progress: this.progress,
     } as unknown as MachineStatus;
     if (this.connection !== "stale") this.statusAt = Date.now();
     this.emit("status", this.lastStatus);
@@ -174,6 +177,19 @@ describe("PlanService", () => {
     expect(p.pause).toMatchObject({ kind: "confirm", step: 1 });
     expect(driver.sent).toContain("G53 G0 Z-21");
     svc.continue(p.id);
+    await until(() => p.status === "done");
+  });
+
+  it("a step that plays a file waits for the whole file: Idle flickers and the idle timeout don't end it", async () => {
+    const { svc, driver } = setup();
+    driver.onLine = (l) => {
+      if (l.startsWith("play ")) driver.progress = { lines: 10, percent: 5, elapsedSec: 1, extra: [] }; // status says Idle between moves
+    };
+    const p = await svc.submit({ title: "play", summary: "", steps: [{ description: "Run the probe file", gcode: ["play /sd/gcodes/probe.nc"] }] }, "copilot");
+    await svc.approve(p.id);
+    await new Promise((r) => setTimeout(r, 2600)); // longer than the idle timeout (2 s)
+    expect(p.status).toBe("running");
+    driver.progress = undefined; // the file ended
     await until(() => p.status === "done");
   });
 

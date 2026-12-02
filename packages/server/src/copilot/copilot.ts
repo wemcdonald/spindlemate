@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { ApprovalMode, CopilotDisplayMessage, CopilotEvent, LibraryFile, Plan, PlanInput, PlanSource } from "@mc/protocol";
+import type { ApprovalMode, CopilotDisplayMessage, CopilotEvent, JobState, LibraryFile, Plan, PlanInput, PlanSource } from "@mc/protocol";
 import type { Store } from "../store.js";
 import type { SubmitOptions } from "../plans.js";
 import { ConversationStore, summaryOf, type Conversation } from "./conversations.js";
@@ -44,6 +44,10 @@ export interface CopilotDeps {
   agent?: CopilotAgentHooks;
   /** Extra tools (projects/tools.ts), called with the conversation they run in. */
   extraTools?: CopilotTool[];
+  /** Job lifecycle: when a job ends, the copilot hears about it (unless its own plan started it). */
+  jobs?: { on(event: "job", fn: (j: JobState) => void): unknown };
+  /** Live machine state, for the job-ended message. */
+  machineState?: () => string | undefined;
 }
 
 /** Hooks the projects module uses to make the copilot a per-Part agent. */
@@ -96,6 +100,7 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     this.conversations = new ConversationStore(deps.store.db);
     this.system = deps.systemPrompt ?? loadSystemPrompt();
     deps.plans.on("plan", (p) => this.onPlan(p));
+    deps.jobs?.on("job", (j) => this.onJob(j));
   }
 
   get tools(): ToolSpec[] {
@@ -340,6 +345,42 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     const text = describeOutcome(p);
     const shown = `Plan "${p.title}" ${p.status === "paused" ? `paused (${p.pause?.kind ?? ""})` : p.status}.`;
     void this.enqueue(conv.id, () => this.runTurn(conv, text, { role: "event", text: shown, planId: p.id }));
+  }
+
+  // ---------- job outcomes ----------
+
+  private jobPhase: JobState["phase"] = "idle";
+  /** The running job was started while a copilot plan ran: that plan's outcome reports it. */
+  private jobOwnedByPlan = false;
+
+  /**
+   * A job that ends (done, failed, aborted) is told to the copilot, concisely, so it can react:
+   * read the results, explain an alarm, suggest the next step. Jobs a copilot plan started are
+   * reported by the plan's outcome instead. Goes to the conversation on Will's screen.
+   */
+  private onJob(j: JobState): void {
+    const prev = this.jobPhase;
+    this.jobPhase = j.phase;
+    const active = (p: JobState["phase"]) => p === "uploading" || p === "starting" || p === "running" || p === "paused" || p === "toolchange";
+    if (active(j.phase) && !active(prev)) this.jobOwnedByPlan = this.deps.plans.active?.conversationId !== undefined;
+    if (!active(prev) || (j.phase !== "done" && j.phase !== "failed" && j.phase !== "aborted")) return;
+    if (this.jobOwnedByPlan) return;
+    const convId = this.deps.agent?.current() ?? this.conversations.list(1)[0]?.id;
+    const conv = convId ? this.conversations.get(convId) : undefined;
+    if (!conv) return;
+    const key = `job:${j.startedAt ?? 0}:${j.phase}`;
+    if (this.fed.has(key)) return;
+    this.fed.add(key);
+    const name = j.path?.split("/").pop() ?? "The job";
+    const verb = j.phase === "done" ? "finished" : j.phase === "failed" ? "failed" : "was aborted";
+    const secs = j.startedAt !== undefined && j.endedAt !== undefined ? Math.round((j.endedAt - j.startedAt) / 1000) : undefined;
+    const took = secs === undefined ? "" : ` after ${secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}`;
+    const machine = this.deps.machineState?.();
+    const text = [
+      `[Job ended] ${name} ${verb}${took}${j.message ? ` (${j.message})` : ""}.${machine ? ` Machine: ${machine}.` : ""}`,
+      "Read what you need (read_machine, get_offsets, get_probe_results, get_events) and tell Will in a sentence or two what it means or what's next. If nothing needs doing, say so in one line.",
+    ].join("\n");
+    void this.enqueue(conv.id, () => this.runTurn(conv, text, { role: "event", text: `${name} ${verb}${took}.` }));
   }
 
   // ---------- helpers ----------
