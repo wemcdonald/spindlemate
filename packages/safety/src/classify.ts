@@ -540,11 +540,14 @@ function probeGate(ctx: LineCtx): void {
         `Even with the probe in the spindle, the Z1 would use ${tool === "unknown" ? "the wrong tool" : tool}'s length (the 2026-11-28 crashes). ` +
         `Register it first (Register probe: M493.2 T9999, then M491 to measure it), then re-check`,
     });
-  } else if (pr.alive === false) {
+  } else if (pr.alive === false && ctx.cfg.requireProbeCheck !== false) {
     out.push({
       verdict: "blocked",
       category: "probe_not_ready",
-      reason: "Probe signal check failed (M492.3: probe dead or not set): reseat, retry, or test the probe input in diagnostics",
+      reason:
+        "Probe signal check failed (M492.3: probe dead or not set): reseat, retry, or test the probe input in diagnostics. " +
+        "A probe touch clears it: measure the probe on the tool setter (M491). " +
+        "For a probe that can't pass M492.3 on its own, turn off \"Block probing after a failed probe check\" in Settings → Safety",
     });
   }
 }

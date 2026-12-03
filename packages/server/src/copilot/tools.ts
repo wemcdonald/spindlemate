@@ -279,7 +279,7 @@ export const readTools: AnyTool[] = [
   defineTool({
     name: "get_tool_state",
     description:
-      "Active tool as the machine sees it (T9999 = 3D probe, T0 = wired probe), its length offset (TLO), TOOLMZ (setter reading of the last measured tool), REFMZ (reference tool's setter reading, which G10 with a Z word re-bases to the current tool) and which tool REFMZ is based on; plus probe registration and the last probe signal check (M492.3). Probing is blocked unless the probe is registered and its check has not failed.",
+      "Active tool as the machine sees it (T9999 = 3D probe, T0 = wired probe), its length offset (TLO), TOOLMZ (setter reading of the last measured tool), REFMZ (reference tool's setter reading, which G10 with a Z word re-bases to the current tool) and which tool REFMZ is based on; plus probe registration and the last probe signal check (M492.3). Probing is blocked unless the probe is registered and its check has not failed (a real probe touch, a G38 contact or M491 on the setter, clears a failed check; Will can turn the block off in Settings → Safety).",
     schema: z.object({}),
     run: async (deps) => {
       if (!deps.machineState) return { unavailable: "Tool state is not wired on this server" };

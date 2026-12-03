@@ -6,6 +6,7 @@ import { PlanService } from "../src/plans.js";
 import { Store } from "../src/store.js";
 import { tcpTransport } from "../src/transport.js";
 import { safetyClassifier } from "../src/classifier.js";
+import { classifyPlan } from "@mc/safety";
 import { liveSnapshot } from "../src/snapshot.js";
 import { MachineStateService } from "../src/machineState.js";
 import { readToolByName, type ToolDeps } from "../src/copilot/tools.js";
@@ -216,6 +217,54 @@ describe("MachineStateService", () => {
     fake.tool = 3;
     await until(() => state.tool.tool === 3);
     await expect(state.probeCheck()).rejects.toThrow(/not a probe/);
+  });
+
+  it("a real probe touch clears a failed signal check: a G38 contact, or measuring the probe on the setter", async () => {
+    const { driver, fake, state, plans } = await setup({ fake: { tool: 0, probeAlive: false, probeSurfaces: { z: -25 } } });
+    await homed(driver);
+    await state.probeCheck();
+    expect(state.probe.alive).toBe(false);
+    await driver.unlock("ui");
+    await until(() => driver.lastStatus?.state === "Idle");
+    // the contact itself (sent outside a plan, so the classifier doesn't stop it)
+    await driver.command("G38.2 Z-30 F300", "ui");
+    await until(() => state.probe.alive === true);
+    expect(state.probe.message).toBe("Probe made contact");
+    await until(() => driver.lastStatus?.state === "Idle");
+    const p = await plans.submit({ title: "probe", summary: "", steps: [{ description: "Probe", gcode: ["G38.2 Z-5 F100"] }] }, "ui");
+    expect(p.status, p.message).toBe("proposed");
+
+    // fails again, then M491 on the setter: once the machine has moved and settled with no failure, it's fine
+    fake.probeAlive = false;
+    await state.probeCheck();
+    expect(state.probe.alive).toBe(false);
+    await driver.unlock("ui");
+    await until(() => driver.lastStatus?.state === "Idle");
+    fake.probeAlive = true;
+    await driver.command("M491", "ui");
+    fake.state = "Run"; // the fake measures instantly; the real one travels to the setter
+    await until(() => driver.lastStatus?.state === "Run");
+    expect(state.probe.alive).toBe(false);
+    fake.state = "Idle";
+    await until(() => state.probe.alive === true);
+    expect(state.probe.message).toBe("Probe touched the tool setter");
+  });
+
+  it("requireProbeCheck: false lets probing through after a failed check (still needs the probe registered)", async () => {
+    const { driver, fake, state, plans } = await setup({ fake: { tool: 0, probeAlive: false } });
+    await homed(driver);
+    await state.probeCheck();
+    await driver.unlock("ui");
+    await until(() => driver.lastStatus?.state === "Idle");
+    const snap = await liveSnapshot(driver, state);
+    expect(snap.probe).toEqual({ registered: true, alive: false });
+    const steps = [{ description: "Probe", gcode: ["G38.2 Z-5 F100"] }];
+    expect(classifyPlan(snap, steps, DEFAULT_SAFETY_CONFIG).verdict).toBe("blocked");
+    expect(classifyPlan(snap, steps, { ...DEFAULT_SAFETY_CONFIG, requireProbeCheck: false }).verdict).toBe("confirm");
+    fake.tool = 2;
+    await until(() => state.tool.tool === 2);
+    const p = await plans.submit({ title: "probe", summary: "", steps }, "ui");
+    expect(p.status).toBe("rejected");
   });
 
   it("probeRegister proposes relabel + measure + verify; running it registers and measures the probe", async () => {

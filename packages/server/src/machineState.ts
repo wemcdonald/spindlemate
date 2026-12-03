@@ -23,6 +23,7 @@ import type Database from "better-sqlite3";
 import {
   EMPTY_ROTARY_STATE,
   PROBE_DEAD_RE,
+  parseProbeLine,
   ROTARY_CONFIG_KEYS,
   configNumber,
   decodeFuncSetting,
@@ -105,7 +106,7 @@ const WCS_TARGET = /^(G5[4-9](?:\.[1-3])?)\.([XYZA])$/;
 const UNDO_WCS = new Set(["G54", "G55", "G56", "G57", "G58", "G59"]);
 
 export const PROBE_FAIL_TEXT =
-  "Probe signal check failed: reseat, retry, or test the probe input in diagnostics. (The firmware's M492.3 only passes within 10 s of a probe trigger, and halts with alarm 12 otherwise; clear it with $X.)";
+  "Probe signal check failed: reseat, retry, or test the probe input in diagnostics. (The firmware's M492.3 only passes within 10 s of a probe trigger, and halts with alarm 12 otherwise; clear it with $X.) A real touch clears it: measure the probe on the tool setter (M491).";
 
 interface SentCommand {
   line: string;
@@ -132,6 +133,10 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
   /** Tool that was active when TOOLMZ was last measured (resolved once the machine settles). */
   private toolMzTool: number | undefined;
   private toolMzPending = false;
+  /** An M491 (or M6 to a probe tool) was sent: once the machine has moved and settles without a probe failure, the probe is proven to work. */
+  private probeMeasure: { seenBusy: boolean } | undefined;
+  /** A G38 probe move was sent and its `[PRB:…]` reply hasn't come yet. */
+  private probeMoveSent = false;
   private commands: SentCommand[] = [];
   private lastPlay: SentCommand | undefined;
   private jobActive = false;
@@ -308,6 +313,11 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
 
   private onSent(line: string, source: CommandSource): void {
     if (source === "server" && !/^play\b/i.test(line)) return; // our own reads
+    // Measuring a probe on the tool setter touches it, and the firmware's own M492.3 at the end then passes.
+    if (/^M\s*0*491(?![\d.])/i.test(line.trim()) ? probeKindOf(this.toolState.tool) !== undefined : /M\s*0*6(?![\d.])/i.test(line) && /T\s*(0|9999)(?![\d.])/i.test(line)) {
+      this.probeMeasure = { seenBusy: false };
+    }
+    if (/G\s*0*38\.[2-5]/i.test(line)) this.probeMoveSent = true;
     if (/^config-(set|load)\b/i.test(line)) this.rotaryRead = false; // re-read the rotary keys at the next refresh
     if (!RELEVANT.test(line)) return;
     const a = this.deps.plans.active;
@@ -321,7 +331,16 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
   }
 
   private onText(line: string): void {
-    if (PROBE_DEAD_RE.test(line)) this.markProbeDead(line.trim());
+    if (PROBE_DEAD_RE.test(line)) {
+      this.markProbeDead(line.trim());
+      return;
+    }
+    // `$#` repeats the last probe result too, so only the PRB line that answers a probe move counts.
+    const prb = parseProbeLine(line);
+    if (prb && this.probeMoveSent) {
+      this.probeMoveSent = false;
+      if (prb.success) this.markProbeAlive("Probe made contact");
+    }
   }
 
   private onStatus(s: MachineStatus): void {
@@ -349,6 +368,14 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       this.emitRotary();
     }
     if (s.state === "Alarm" && s.haltReason === 12 && this.lastAlarm !== 12) this.markProbeDead("Alarm 12: probe dead or not set");
+    if (this.probeMeasure) {
+      if (s.state === "Alarm") this.probeMeasure = undefined;
+      else if (s.state !== "Idle") this.probeMeasure.seenBusy = true;
+      else if (this.probeMeasure.seenBusy) {
+        this.probeMeasure = undefined;
+        this.markProbeAlive("Probe touched the tool setter");
+      }
+    }
     this.lastAlarm = s.state === "Alarm" ? s.haltReason : undefined;
     if (this.refreshPending && !this.refreshing && !this.settleTimer && this.canRead()) this.scheduleRefresh(this.opts.settleMs);
   }
@@ -369,7 +396,17 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     this.emitTool();
   }
 
+  /** A real probe touch proves the probe works, whatever the last M492.3 said. Only for a registered probe. */
+  private markProbeAlive(text: string): void {
+    if (!this.probeState.registered || this.probeState.alive === true) return;
+    const was = this.probeState.alive;
+    this.probeState = { ...this.probeState, alive: true, checkedAt: Date.now(), message: text };
+    this.deps.store.log("machine", "probe.check", { alive: true, text, was });
+    this.emitTool();
+  }
+
   private markProbeDead(text: string): void {
+    this.probeMeasure = undefined;
     this.probeState = { ...this.probeState, alive: false, checkedAt: Date.now(), message: PROBE_FAIL_TEXT };
     this.deps.store.log("machine", "probe.check", { alive: false, text });
     this.emitTool();

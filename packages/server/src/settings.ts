@@ -119,7 +119,9 @@ export function validateSafety(v: unknown): SafetyConfig {
   const denylist = [...new Set((dl as string[]).map((x) => x.trim()).filter(Boolean))];
   const clearanceZ = num(v["clearanceZ"], "clearanceZ");
   if (clearanceZ < min.z || clearanceZ > max.z) throw new ValidationError("clearanceZ must be within the Z travel");
-  return { clearanceZ, clearanceTolerance, travel: { min, max }, confirm, denylist, positionTolerance };
+  const rpc = v["requireProbeCheck"];
+  if (rpc !== undefined && typeof rpc !== "boolean") throw new ValidationError("requireProbeCheck must be a boolean");
+  return { clearanceZ, clearanceTolerance, travel: { min, max }, confirm, denylist, positionTolerance, ...(rpc === false ? { requireProbeCheck: false } : {}) };
 }
 
 export function validateApprovalMode(v: unknown): ApprovalMode {

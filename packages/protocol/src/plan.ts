@@ -69,6 +69,12 @@ export interface SafetyConfig {
   denylist: string[];
   /** Allowed deviation (mm) between the predicted and actual position after a step. */
   positionTolerance: number;
+  /**
+   * Block probing after a failed probe signal check (M492.3 or alarm 12) until the probe makes
+   * contact again. Missing = true (fail closed). false suits a probe that can't pass M492.3 on its
+   * own: the firmware's check only passes within 10 s of a probe trigger.
+   */
+  requireProbeCheck?: boolean;
 }
 
 /** What a step should capture into the plan's results once it finishes. */
@@ -203,4 +209,5 @@ export const DEFAULT_SAFETY_CONFIG: SafetyConfig = {
   confirm: {},
   denylist: ["config-set", "config-default", "config-restore", "dfu", "upgrade", "reset", "M500", "M502", "M498.2", "rm", "mv", "format"],
   positionTolerance: 0.1,
+  requireProbeCheck: true,
 };

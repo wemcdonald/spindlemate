@@ -27,5 +27,6 @@ export function resolveConfig(partial: Partial<SafetyConfig> | undefined): Safet
     confirm,
     denylist: Array.isArray(p.denylist) ? p.denylist.filter((e): e is string => typeof e === "string") : [...d.denylist],
     positionTolerance: finite(p.positionTolerance) && p.positionTolerance >= 0 ? p.positionTolerance : d.positionTolerance,
+    requireProbeCheck: typeof p.requireProbeCheck === "boolean" ? p.requireProbeCheck : true,
   };
 }

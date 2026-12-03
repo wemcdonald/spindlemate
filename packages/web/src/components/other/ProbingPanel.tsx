@@ -235,7 +235,7 @@ function ProbeStatus() {
       </div>
       {probe?.message && <div className="small dim">{probe.message}</div>}
       <div className="btnrow" style={{ marginTop: 8 }}>
-        <button disabled={off} title={readOnly ? RO_TIP : "Check the probe signal (M492.3)"} onClick={() => send({ type: "probeCheck" })}>Check signal</button>
+        <button disabled={off} title={readOnly ? RO_TIP : "Tap the probe tip, then press within 10 s (M492.3). Without a recent touch the check fails and the machine alarms (12)."} onClick={() => send({ type: "probeCheck" })}>Check signal</button>
         <button disabled={off} title={readOnly ? RO_TIP : "Register the 3D probe as the active tool (M493.2 T9999)"} onClick={() => send({ type: "probeRegister", probe: "3d" })}>Register 3D probe</button>
         <button disabled={off} title={readOnly ? RO_TIP : "Register the wired probe (T0)"} onClick={() => send({ type: "probeRegister", probe: "wired" })}>Register wired probe</button>
       </div>

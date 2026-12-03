@@ -72,6 +72,7 @@ export function SafetySection({ safety }: { safety: SafetyConfig }) {
     // missing key = confirm (fail closed)
     confirm: Object.fromEntries(CONFIRM_LABELS.map(([k]) => [k, safety.confirm[k] ?? true])) as Record<ConfirmCategory, boolean>,
     denylist: safety.denylist,
+    requireProbeCheck: safety.requireProbeCheck !== false,
   }));
   const [newDeny, setNewDeny] = useState("");
   const [busy, setBusy] = useState(false);
@@ -92,6 +93,7 @@ export function SafetySection({ safety }: { safety: SafetyConfig }) {
       },
       confirm: d.confirm,
       denylist: d.denylist,
+      ...(d.requireProbeCheck ? {} : { requireProbeCheck: false }),
     };
     await save("safety", body, "Safety");
     setBusy(false);
@@ -143,6 +145,17 @@ export function SafetySection({ safety }: { safety: SafetyConfig }) {
             {label}
           </label>
         ))}
+      </div>
+      <div className="dim small">Probe</div>
+      <div className="checks">
+        <label className="check">
+          <input type="checkbox" checked={d.requireProbeCheck} onChange={(e) => setD({ ...d, requireProbeCheck: e.target.checked })} />
+          Block probing after a failed probe check
+        </label>
+      </div>
+      <div className="dim small">
+        The check (M492.3) only passes within 10 s of the probe touching something, so it can fail for a probe that works. Any real touch clears it (a probe
+        contact, or measuring the probe on the tool setter). Turn this off if your probe still can't pass it.
       </div>
       <div className="dim small">Always blocked (command prefixes)</div>
       <div className="chips">
