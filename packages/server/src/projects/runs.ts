@@ -51,6 +51,7 @@ import type {
 import type { SubmitOptions } from "../plans.js";
 import type { Store } from "../store.js";
 import { buildRoutine, type RoutineParams } from "../routines.js";
+import { ROUTINE_IDS, ROUTINE_SCHEMAS, isRoutine } from "./routineParams.js";
 import { sanitizeName } from "../library.js";
 import { evaluate, ExprError, fillTemplate, fmtNum, refsOf, scopeOf, templateExprs, type Scope } from "./expr.js";
 import { storedSlot, valueLabel, workOriginName } from "@mc/protocol";
@@ -258,20 +259,11 @@ export const stubPreflight: Preflight = async ({ text, setup }) => {
   return { passed: true, warnings, errors: [] };
 };
 
-const num = z.number();
-const routineSchemas = {
-  probeZ: z.object({ x: num.optional(), y: num.optional(), rapidDown: num.optional(), maxDepth: num, feed: num.optional(), zeroWcs: z.string().optional(), clearanceZ: num.optional() }).strict(),
-  stockLength: z.object({ x: num.optional(), y: num.optional(), rapidDown: num.optional(), maxDepth: num, feed: num.optional(), zeroWcs: z.string().optional(), clearanceZ: num.optional(), referenceZ: num }).strict(),
-  cornerXY: z
-    .object({ cornerX: num, cornerY: num, topZ: num, depth: num.optional(), standoff: num.optional(), maxTravel: num.optional(), feed: num.optional(), tipRadius: num.optional(), zeroWcs: z.string().optional(), clearanceZ: num.optional() })
-    .strict(),
-  rotaryRunout: z.object({ x: num, y: num, angles: z.array(num).optional(), rapidDown: num.optional(), maxDepth: num, feed: num.optional(), clearanceZ: num.optional() }).strict(),
-} as const;
 
 /** Build a built-in routine's plan from op params (string params are expressions or words). */
 export function routinePlan(name: string, params: Record<string, number | string>, scope: Scope, setup: Setup | undefined): PlanInput {
-  if (!Object.hasOwn(routineSchemas, name)) throw new Error(`Unknown routine "${name}" (known: ${Object.keys(routineSchemas).join(", ")})`);
-  const schema = routineSchemas[name as keyof typeof routineSchemas];
+  if (!isRoutine(name)) throw new Error(`Unknown routine "${name}" (known: ${ROUTINE_IDS.join(", ")})`);
+  const schema = ROUTINE_SCHEMAS[name];
   const vals: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(params)) {
     if (typeof v === "number") vals[k] = v;

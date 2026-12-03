@@ -216,12 +216,94 @@ export function rotaryRunout(o: RotaryRunoutOpts): PlanInput {
   };
 }
 
-export type RoutineName = "probeZ" | "stockLength" | "cornerXY" | "rotaryRunout";
+export interface CenterOpts extends ClearanceOpts {
+  /** "boss": a round bar or pin, touched from outside; "bore": a hole, touched from inside. */
+  kind: "boss" | "bore";
+  /** Approximate machine XY of the centre. */
+  x: number;
+  y: number;
+  /** Approximate diameter (mm). */
+  diameter: number;
+  /** Machine Z of the top of the boss, or of the face the bore opens in. */
+  topZ: number;
+  /** How far below the top to touch the sides (mm). Default 3. */
+  depth?: number;
+  /** Boss only: start this far outside the expected edge (mm). Default 5. */
+  standoff?: number;
+  /** Longest side touch (mm). Default: standoff + 5 for a boss, radius + 3 for a bore. */
+  maxTravel?: number;
+  feed?: number;
+  /** Probe tip radius (mm). Default 1. Only the diameter depends on it, not the centre. */
+  tipRadius?: number;
+}
+
+/**
+ * Centre of a round boss or bore: four side touches (−X, +X, −Y, +Y) at `depth` below the top.
+ * Every touch starts from clearance with its own descent, so no XY move happens below clearance.
+ * Captures xMinus/xPlus/yMinus/yPlus (machine coords of the probe centre at contact).
+ * Centre = ((xMinus + xPlus)/2, (yMinus + yPlus)/2), whatever the tip radius.
+ * Diameter = xPlus − xMinus − 2r for a boss, + 2r for a bore.
+ */
+export function centerXY(o: CenterOpts): PlanInput {
+  if (o.kind !== "boss" && o.kind !== "bore") throw new Error(`centerXY kind must be "boss" or "bore", not "${String(o.kind)}"`);
+  if (!(o.diameter > 0)) throw new Error("centerXY diameter must be > 0");
+  const cz = o.clearanceZ ?? -1;
+  const depth = o.depth ?? 3;
+  const feed = o.feed ?? 100;
+  const r = o.tipRadius ?? 1;
+  const R = o.diameter / 2;
+  const zProbe = o.topZ - depth;
+  const boss = o.kind === "boss";
+  const so = o.standoff ?? 5;
+  if (!boss && R - r <= 0.5) throw new Error(`centerXY: a ${f3(o.diameter)} mm bore is too small for a ${f3(2 * r)} mm tip`);
+  const travel = o.maxTravel ?? (boss ? so + 5 : R + 3);
+  const sides: { name: string; axis: "X" | "Y"; dir: 1 | -1; label: string }[] = [
+    { name: "xMinus", axis: "X", dir: -1, label: "−X side" },
+    { name: "xPlus", axis: "X", dir: 1, label: "+X side" },
+    { name: "yMinus", axis: "Y", dir: -1, label: "−Y side" },
+    { name: "yPlus", axis: "Y", dir: 1, label: "+Y side" },
+  ];
+  const steps: StepInput[] = [probeRequirement(), retract(cz)];
+  for (const sd of sides) {
+    // boss: start outside that side and probe toward the centre; bore: start at the centre and probe out
+    const off = boss ? sd.dir * (R + so) : 0;
+    const sx = sd.axis === "X" ? o.x + off : o.x;
+    const sy = sd.axis === "Y" ? o.y + off : o.y;
+    const toward = boss ? -sd.dir : sd.dir;
+    steps.push(travelXY(sx, sy));
+    steps.push({
+      description: `Lower ${boss ? `beside the ${sd.label}` : "into the bore"} to Z${f3(zProbe)} (machine, ${f3(depth)} mm below the top)`,
+      gcode: [`G90 G53 G0 Z${f3(zProbe)}`],
+      risk: "high",
+      expect: boss ? `Probe is ${f3(so)} mm outside the ${sd.label}, below the top` : "Probe is inside the bore, clear of the wall",
+    });
+    steps.push({
+      description: `Probe ${toward > 0 ? "+" : "−"}${sd.axis} up to ${f3(travel)} mm to the ${sd.label}`,
+      gcode: [`G38.2 ${sd.axis}${f3(toward * travel)} F${feed}`],
+      capture: { kind: "probe", name: sd.name, axis: sd.axis === "X" ? "x" : "y" },
+      risk: "high",
+    });
+    steps.push({ description: `Back off 2 mm in ${sd.axis}`, gcode: [`G91 G0 ${sd.axis}${f3(-toward * 2)}`, "G90"], risk: "low" });
+    steps.push(retract(cz));
+  }
+  const what = boss ? "boss" : "bore";
+  return {
+    title: `Find the ${what} centre (XY)`,
+    summary:
+      `Touch the ${what} near X${f3(o.x)} Y${f3(o.y)} (⌀${f3(o.diameter)}) on four sides, ${f3(depth)} mm below the top. ` +
+      `Centre = ((xMinus + xPlus)/2, (yMinus + yPlus)/2); diameter = xPlus − xMinus ${boss ? "−" : "+"} 2 × ${f3(r)} (tip radius). ` +
+      "Needs the probe registered as the active tool.",
+    steps,
+  };
+}
+
+export type RoutineName = "probeZ" | "stockLength" | "cornerXY" | "rotaryRunout" | "centerXY";
 export type RoutineParams =
   | { routine: "probeZ"; opts: ProbeZOpts }
   | { routine: "stockLength"; opts: StockLengthOpts }
   | { routine: "cornerXY"; opts: CornerOpts }
-  | { routine: "rotaryRunout"; opts: RotaryRunoutOpts };
+  | { routine: "rotaryRunout"; opts: RotaryRunoutOpts }
+  | { routine: "centerXY"; opts: CenterOpts };
 
 export function buildRoutine(r: RoutineParams): PlanInput {
   switch (r.routine) {
@@ -233,5 +315,7 @@ export function buildRoutine(r: RoutineParams): PlanInput {
       return cornerXY(r.opts);
     case "rotaryRunout":
       return rotaryRunout(r.opts);
+    case "centerXY":
+      return centerXY(r.opts);
   }
 }

@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { AdjustOp, CutOp, DraftOp, DraftQuestion, ManualOp, MeasureOp, Op, PlanInput, Process, ProbeOp, ProcessDraft, Requirement, Setup, SourceRef, WcsSlot } from "@mc/protocol";
-import { sharedWcsIssues, validateProcess } from "../projects/process.js";
+import { issueLine, routineIssues, sharedWcsIssues, validateProcess } from "../projects/process.js";
 import { fmt, freeSlot, rewriteWcsLine, signed } from "./gcodeText.js";
 
 // ---------------------------------------------------------------------------
@@ -170,7 +170,10 @@ export function toProcess(d: ProcessDraft, partId: string | undefined): Process 
 /** Problems that would stop the draft saving (empty = it validates). */
 export function draftIssues(d: ProcessDraft): string[] {
   try {
-    validateProcess(toProcess(d, undefined));
+    const proc = toProcess(d, undefined);
+    const routines = routineIssues(proc);
+    if (routines.length) return routines.map(issueLine);
+    validateProcess(proc);
     return [];
   } catch (e) {
     const issues = (e as { issues?: unknown }).issues;

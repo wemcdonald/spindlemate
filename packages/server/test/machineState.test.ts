@@ -28,7 +28,7 @@ async function until(fn: () => boolean, ms = 8000): Promise<void> {
   }
 }
 
-async function setup(o: { fake?: FakeZ1Options; readOnly?: boolean; idlePollMs?: number } = {}) {
+async function setup(o: { fake?: FakeZ1Options; readOnly?: boolean; idlePollMs?: number; unmeasuredGraceMs?: number } = {}) {
   const fake = new FakeZ1({ tcpPort: 0, speedMmPerSec: 400, playDurationMs: 800, ...(o.fake ?? {}) });
   const { tcpPort } = await fake.start();
   cleanups.push(() => fake.stop());
@@ -51,7 +51,7 @@ async function setup(o: { fake?: FakeZ1Options; readOnly?: boolean; idlePollMs?:
     },
     idleTimeoutMs: 10000,
   });
-  const state: MachineStateService = new MachineStateService({ driver, store, plans, options: { idlePollMs: o.idlePollMs ?? 60_000, settleMs: 50 } });
+  const state: MachineStateService = new MachineStateService({ driver, store, plans, options: { idlePollMs: o.idlePollMs ?? 60_000, settleMs: 50, ...(o.unmeasuredGraceMs !== undefined ? { unmeasuredGraceMs: o.unmeasuredGraceMs } : {}) } });
   cleanups.push(() => state.stop());
   const changes: OffsetChange[] = [];
   const tools: [ToolState, ProbeState][] = [];
@@ -248,6 +248,21 @@ describe("MachineStateService", () => {
     fake.state = "Idle";
     await until(() => state.probe.alive === true);
     expect(state.probe.message).toBe("Probe touched the tool setter");
+  });
+
+  it("warns when a cutter's number changes without a tool change or measure (M493.2 only relabels)", async () => {
+    const { driver, state, notes } = await setup({ fake: { tool: 1 }, unmeasuredGraceMs: 300 });
+    await homed(driver);
+    await driver.command("M493.2 T2", "ui");
+    await until(() => notes.some((n) => /T2 hasn't been measured/.test(n)));
+    expect(notes.find((n) => /T2 hasn't been measured/.test(n))).toMatch(/still uses T1's length/);
+    // measured right after: no warning
+    notes.length = 0;
+    await driver.command("M493.2 T3", "ui");
+    await driver.command("M491", "ui");
+    await until(() => state.tool.tool === 3);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(notes.filter((n) => /hasn't been measured/.test(n))).toEqual([]);
   });
 
   it("requireProbeCheck: false lets probing through after a failed check (still needs the probe registered)", async () => {

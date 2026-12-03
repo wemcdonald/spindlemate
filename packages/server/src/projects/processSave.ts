@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Op, Process, Setup, WcsSlot } from "@mc/protocol";
-import { parseProcessYaml, ProcessError, processToYaml, stepWhere, validateProcess, type ProcessIssue } from "./process.js";
+import { parseProcessYaml, ProcessError, processToYaml, routineIssues, stepWhere, validateProcess, type ProcessIssue } from "./process.js";
 import { safeRepoPath } from "./parts.js";
 import type { Projects } from "./index.js";
 
@@ -16,6 +16,8 @@ export type ProcessEditor = "ui" | "copilot" | "mcp";
  */
 export async function saveProcessChecked(p: Projects, proc: Process, by: ProcessEditor): Promise<Process> {
   const partId = proc.partId;
+  const routines = routineIssues(proc);
+  if (routines.length) throw ProcessError.of(routines);
   if (!partId) {
     validateProcess(proc);
     return p.processes.record(proc, { commit: undefined, files: {} }).process;
@@ -85,7 +87,12 @@ export function patchProcess(proc: Process, patch: ProcessPatch): Process {
     }
   }
   for (const a of patch.add ?? []) {
-    const op = a.op as unknown as Op;
+    // The lists a step can leave out (as in process.yaml) start empty, so later checks can read them.
+    const raw = a.op;
+    const lists: Record<string, unknown> = { requires: raw["requires"] ?? [], passIf: raw["passIf"] ?? [] };
+    if (raw["kind"] === "probe") lists["outputs"] = raw["outputs"] ?? {};
+    if (raw["kind"] === "cut") lists["expect"] = raw["expect"] ?? [];
+    const op = { ...raw, ...lists } as unknown as Op;
     if (typeof op.id !== "string" || !op.id) throw new Error("A new step needs an id.");
     if (ops.some((o) => o.id === op.id)) throw new Error(`There is already a step ${op.id}; pick a new id.`);
     const at = a.after === undefined ? 0 : byId(a.after) + 1;

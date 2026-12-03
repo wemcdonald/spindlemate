@@ -37,6 +37,24 @@ import {
  * This is combined with the interpreter's own per-axis uncertainty (after probes, tool changes,
  * unknown codes...). Uncertain moves are never auto, except a Z-only move to a known machine Z at or
  * above clearance (it can only go up, or stay above clearance).
+ *
+ * Probe bounds
+ * ------------
+ * A probe (G38.2-.5) stops somewhere on the straight segment from its start to its target (at
+ * contact, or at the target; the Z1 does no automatic pull-off). When a probe starts from a fully
+ * known position with a known target and no bound is already active, the stop point is "bounded"
+ * instead of unknown: the primary and shadow worlds take the target end (their probe-moved axes are
+ * marked known again), and a third interpreter `q` is started at the other end (the probe's start).
+ * Every later operation the interpreter models (G0/G1 relative or absolute, G53, G10 L20, G92,
+ * G28.1...) is affine in the start position, so any quantity on the real machine lies between its
+ * value in the primary and in `q`, and every check we make on a straight move (endpoint inside
+ * travel, Z going down, minimum Z of an XY move vs clearance) has its worst case at one of the two
+ * ends. So a straight move whose positions differ between the primary and `q` is checked at both
+ * ends and gets the worse findings. This avoids per-axis interval plumbing through the interpreter.
+ * Fail closed: arcs, or a line where the two interpreters emit different moves, are reported as
+ * uncertain like today and the bound collapses (everything that differs becomes uncertain in the
+ * primary). Only one bound at a time: a second probe while one is active is unknown as before.
+ * Predicted end positions stay undefined while `q` disagrees (the executor's deviation check).
  */
 
 const RANK: Record<Verdict, number> = { auto: 0, confirm: 1, blocked: 2 };
@@ -71,6 +89,11 @@ interface World {
   probe: { registered: boolean; alive: boolean | undefined } | undefined;
   /** Tool length offset from the snapshot, if known (to predict the G10 L2 readout jump). */
   tlo: number | undefined;
+  /**
+   * Active probe bound: the primary world as if the last probe had stopped at its start instead of
+   * its target (see "Probe bounds" above). Undefined when no bound is active.
+   */
+  q: Interpreter | undefined;
 }
 
 // Arbitrary perturbations for the shadow world.
@@ -94,6 +117,10 @@ function diffMask(a: Vec4, b: Vec4): AxisMask {
   if (Math.abs(a.y - b.y) > EPS) m |= Y;
   if (Math.abs(a.z - b.z) > EPS) m |= Z;
   return m;
+}
+/** diffMask including A. */
+function diffMask4(a: Vec4, b: Vec4): AxisMask {
+  return diffMask(a, b) | (Math.abs(a.a - b.a) > EPS ? AXIS_BIT.a : 0);
 }
 
 // ------------------------------------------------------------------ formatting
@@ -163,8 +190,66 @@ function makeWorld(snapshot: SafetySnapshot): World {
     tool: finite(snap.tool) ? snap.tool : undefined,
     probe,
     tlo: tloOk ? snap.toolOffsetZ : undefined,
+    q: undefined,
   };
 }
+
+// ------------------------------------------------------------------ probe bounds
+
+/**
+ * Start a probe bound after a probe line (see "Probe bounds" above): `q` copies the primary but sits
+ * at the probe's start on the probed axes, and the primary/shadow stop treating those axes as
+ * unknown. The interpreter has no API to clear position uncertainty, so this writes the mask in its
+ * live state (the only place the classifier mutates interpreter state).
+ */
+function startBound(w: World, from: Vec4, moved: AxisMask): void {
+  const st = w.p.state;
+  const pick = (ax: "x" | "y" | "z"): number => (moved & AXIS_BIT[ax] ? from[ax] : st.mpos[ax]);
+  const mpos: Vec4 = { x: pick("x"), y: pick("y"), z: pick("z"), a: st.mpos.a };
+  w.q = new Interpreter({
+    activeWcs: st.activeWcs,
+    motion: st.motion,
+    feed: st.feed,
+    tool: st.tool,
+    spindle: st.spindle,
+    spindleSpeed: st.spindleSpeed,
+    homed: st.homed,
+    mpos,
+    wcsOffsets: { ...st.wcsOffsets },
+    g92Offset: st.g92Offset,
+    toolOffset: st.toolOffset,
+    units: st.units,
+    distance: st.distance,
+    plane: st.plane,
+    storedPositions: { g28: st.storedPositions.g28, g30: st.storedPositions.g30 },
+    uncertainPosition: st.uncertain.position & ~moved,
+  });
+  w.p.state.uncertain.position &= ~moved;
+  w.s.state.uncertain.position &= ~moved;
+}
+
+/** End the bound, failing closed: everything that differs between the primary and `q` becomes uncertain. */
+function collapseBound(w: World): void {
+  const q = w.q;
+  if (q === undefined) return;
+  const a = w.p.state, b = q.state;
+  a.uncertain.position |= diffMask4(a.mpos, b.mpos);
+  for (const n of WCS_NAMES) a.uncertain.wcs[n] |= diffMask4(a.wcsOffsets[n], b.wcsOffsets[n]);
+  a.uncertain.g92 |= diffMask4(a.g92Offset, b.g92Offset);
+  a.uncertain.toolOffset |= diffMask4(a.toolOffset, b.toolOffset);
+  if (diffMask4(a.storedPositions.g28, b.storedPositions.g28) !== 0) a.storedPositions.known.g28 = false;
+  if (diffMask4(a.storedPositions.g30, b.storedPositions.g30) !== 0) a.storedPositions.known.g30 = false;
+  w.q = undefined;
+}
+
+/** The bound no longer matters once nothing depends on where the probe stopped. */
+function boundResolved(a: Readonly<MachineState>, b: Readonly<MachineState>): boolean {
+  if (diffMask4(a.mpos, b.mpos) || diffMask4(a.g92Offset, b.g92Offset) || diffMask4(a.toolOffset, b.toolOffset)) return false;
+  if (diffMask4(a.storedPositions.g28, b.storedPositions.g28) || diffMask4(a.storedPositions.g30, b.storedPositions.g30)) return false;
+  return WCS_NAMES.every((n) => diffMask4(a.wcsOffsets[n], b.wcsOffsets[n]) === 0);
+}
+
+const BOUND_NOTE = " (for anywhere the earlier probe could have stopped)";
 
 /**
  * After something we cannot model (a job, a raw console command, unparseable input, an unknown code)
@@ -205,6 +290,8 @@ function loseTrack(w: World): void {
     distance: st.distance === "absolute" ? "relative" : "absolute",
     plane: st.plane === "XY" ? "ZX" : "XY",
   });
+  // Everything is uncertain now; a probe bound has nothing left to add.
+  w.q = undefined;
 }
 
 // ------------------------------------------------------------------ line analysis
@@ -312,6 +399,7 @@ function runLine(ctx: LineCtx, line: string): void {
   const before: MachineState = w.p.snapshot();
   const r: StepResult = w.p.step(interpLine);
   const rs: StepResult = w.s.step(interpLine);
+  const rq: StepResult | undefined = w.q?.step(interpLine);
   const codes = gmCodes(parsed, t);
 
   // ----- events
@@ -387,7 +475,7 @@ function runLine(ctx: LineCtx, line: string): void {
   }
 
   // ----- moves
-  analyzeMoves(ctx, t, before, r, rs);
+  const mr = analyzeMoves(ctx, t, before, r, rs, rq);
 
   // ----- anything that may have changed state we cannot model
   const lost =
@@ -395,6 +483,11 @@ function runLine(ctx: LineCtx, line: string): void {
     (parsed.kind === "dollar" && r.warnings.some((wn) => wn.unsupported === true)) ||
     (!before.tainted && r.state.tainted);
   if (lost) loseTrack(w);
+  else {
+    if (mr.collapse) collapseBound(w);
+    else if (w.q !== undefined && boundResolved(w.p.state, w.q.state)) w.q = undefined;
+    if (mr.bound !== undefined && w.q === undefined && msgs.length === 0) startBound(w, mr.bound.from, mr.bound.moved);
+  }
 
   // Track the active tool / probe registration through the plan (M6 Tn, M493.2 Tn).
   const newTool = toolAfter(parsed, r);
@@ -501,7 +594,11 @@ function g10L2Reason(w: World, t: string, parsed: ParsedLine): string {
   const jump = wordVal(parsed, "Z") !== undefined && w.tlo !== undefined && Math.abs(w.tlo) > EPS ? ` Here Z would jump by ${fmtDist(w.tlo)} mm.` : "";
   // Suggest the L20 equivalent: the work value that gives the same stored offset at the current position.
   const st = w.p.state;
-  const known = (st.uncertain.position & XYZ) === 0 && !w.noPosException;
+  const qs = w.q?.state;
+  const known =
+    (st.uncertain.position & XYZ) === 0 &&
+    !w.noPosException &&
+    (qs === undefined || (diffMask(st.mpos, qs.mpos) === 0 && diffMask(st.g92Offset, qs.g92Offset) === 0));
   const parts: string[] = [];
   if (known && parsed.kind === "gcode") {
     for (const ax of ["x", "y", "z"] as const) {
@@ -615,6 +712,39 @@ function travelFinding(cfg: SafetyConfig, pts: Vec4[], mask: AxisMask, t: string
   return undefined;
 }
 
+/**
+ * Travel on the axes that depend on where an earlier probe stopped: `p` is the end with the probe at
+ * its target, `q` with it at its start (undefined: not covered by the bound). Blocked when an axis is
+ * out on the same side at both ends (so everywhere between); a confirm when it may be out.
+ */
+function boundedTravel(cfg: SafetyConfig, p: Vec4, q: Vec4 | undefined, mask: AxisMask, t: string): Finding | undefined {
+  let maybe: { ax: "x" | "y" | "z"; v: number } | undefined;
+  for (const ax of ["x", "y", "z"] as const) {
+    if (!(mask & AXIS_BIT[ax])) continue;
+    const lo = cfg.travel?.min?.[ax], hi = cfg.travel?.max?.[ax];
+    if (!finite(lo) || !finite(hi)) return travelFinding(cfg, [p], XYZ & ~AXIS_BIT[ax], t, false);
+    const below = (v: number) => v < lo - EPS, above = (v: number) => v > hi + EPS;
+    if (q !== undefined && ((below(p[ax]) && below(q[ax])) || (above(p[ax]) && above(q[ax])))) {
+      const f = travelFinding(cfg, [p], XYZ & ~AXIS_BIT[ax], t, false);
+      return f && { ...f, reason: f.reason + BOUND_NOTE };
+    }
+    if (maybe === undefined) {
+      if (!insideTravel(cfg, p[ax], ax)) maybe = { ax, v: p[ax] };
+      else if (q !== undefined && !insideTravel(cfg, q[ax], ax)) maybe = { ax, v: q[ax] };
+    }
+  }
+  if (maybe === undefined) return undefined;
+  const A = maybe.ax.toUpperCase();
+  return {
+    verdict: "confirm",
+    category: "uncertain_position",
+    reason:
+      `${code(t)} may reach ${A} ${fmtPos(maybe.v)} (machine), outside machine travel (${A} ${String(cfg.travel?.min?.[maybe.ax])} to ` +
+      `${String(cfg.travel?.max?.[maybe.ax])}), depending on where the earlier probe stopped`,
+    prompt: `Move from a position that depends on where the probe stopped: ${code(t)} may leave machine travel`,
+  };
+}
+
 function pathPoints(m: Move): Vec4[] {
   const out: Vec4[] = [];
   const p = m.path;
@@ -623,10 +753,27 @@ function pathPoints(m: Move): Vec4[] {
   return out;
 }
 
-function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResult, rs: StepResult): void {
+interface MovesResult {
+  /** A move depended on the probe bound in a way it cannot cover: collapse it after this line. */
+  collapse: boolean;
+  /** This line was a single probe from a fully known position: start a bound after it. */
+  bound: { from: Vec4; moved: AxisMask } | undefined;
+}
+
+/** Moves the probe bound covers: straight segments, so their checks are worst at one of the two ends. */
+const BOUNDABLE = new Set<Move["kind"]>(["rapid", "feed", "jog", "probe", "home"]);
+
+const axesText = (mask: AxisMask): string =>
+  ["x", "y", "z"].filter((a) => mask & AXIS_BIT[a as "x"]).map((a) => a.toUpperCase()).join("");
+
+function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResult, rs: StepResult, rq: StepResult | undefined): MovesResult {
   const { w, cfg, out } = ctx;
+  const res: MovesResult = { collapse: false, bound: undefined };
   const moves = r.moves;
-  if (moves.length === 0) return;
+  // With a bound active, `q` must emit the same moves; otherwise the line is not covered by it.
+  const qSame = rq === undefined || rq.moves.length === moves.length;
+  if (!qSame) res.collapse = true;
+  if (moves.length === 0) return res;
   const same = rs.moves.length === moves.length;
   const startMask = before.uncertain.position & XYZ;
   const endMask = r.state.uncertain.position & XYZ;
@@ -636,6 +783,7 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
   let prevTo = startMask;
   let unhomedReported = false;
   let travelReported = false;
+  let maybeTravelReported = false;
 
   for (let i = 0; i < moves.length; i++) {
     const m = moves[i]!;
@@ -644,6 +792,14 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
     const fromMask = (i === 0 ? startMask : prevTo) | (sm ? diffMask(m.from, sm.from) : XYZ);
     const toMask = ((last ? endMask : startMask | endMask) | (sm ? diffMask(m.to, sm.to) : XYZ)) & XYZ;
     prevTo = toMask;
+    // Probe bound: the same move with the probe stopped at its start. bFrom/bTo: axes that depend on
+    // where it stopped (XYZ when `q` did something different, which also collapses the bound).
+    const qm = rq !== undefined && qSame ? rq.moves[i] : undefined;
+    const bFrom = rq === undefined ? 0 : qm ? diffMask(m.from, qm.from) : XYZ;
+    const bTo = rq === undefined ? 0 : qm ? diffMask(m.to, qm.to) : XYZ;
+    const bnd = bFrom | bTo;
+    const boundOk = bnd === 0 || (qm !== undefined && BOUNDABLE.has(m.kind) && !m.path && !qm.path);
+    if (!boundOk) res.collapse = true;
 
     if (m.kind !== "home" && !wasHomedAt(before, moves, i) && !unhomedReported) {
       unhomedReported = true;
@@ -657,8 +813,20 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
     // Travel: endpoint (and arc path when the arc is fully known). Probes: the commanded target.
     if (!travelReported) {
       const tMask = m.kind === "probe" ? (startMask | offUnc | (sm ? diffMask(m.to, sm.to) : XYZ)) & XYZ : toMask;
-      let f = travelFinding(cfg, [m.to], tMask, t, false);
-      if (!f && m.path && (fromMask | toMask) === 0) f = travelFinding(cfg, pathPoints(m), 0, t, true);
+      // Axes that do not depend on where the probe stopped: checked as before.
+      let f = travelFinding(cfg, [m.to], tMask | bTo, t, false);
+      if (!f && bTo !== 0) {
+        const bt = boundedTravel(cfg, m.to, qm?.to, bTo & ~tMask, t);
+        if (bt?.verdict === "blocked") f = bt;
+        else if (bt && !maybeTravelReported) {
+          // Out of travel for only part of the range: unknown, as without the bound (the executor
+          // re-checks the step from the live position), and the bound ends here.
+          maybeTravelReported = true;
+          res.collapse = true;
+          out.push(bt);
+        }
+      }
+      if (!f && m.path && (fromMask | toMask | bnd) === 0) f = travelFinding(cfg, pathPoints(m), 0, t, true);
       if (f) {
         travelReported = true;
         out.push(f);
@@ -682,13 +850,25 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
     if (m.kind === "probe") {
       probeGate(ctx);
       out.push({ verdict: "confirm", category: "probe", reason: probeText(m) });
-      if (fromMask !== 0) {
+      if ((fromMask | bFrom) !== 0) {
         out.push({
           verdict: "confirm",
           category: "uncertain_position",
           reason: `The probe in ${code(t)} starts from an unknown position, so its path cannot be checked`,
           prompt: "",
         });
+      } else if (
+        moves.length === 1 &&
+        rq === undefined &&
+        !w.noPosException &&
+        r.warnings.length === 0 &&
+        sm !== undefined &&
+        diffMask4(m.to, sm.to) === 0 &&
+        Math.abs(m.to.a - m.from.a) <= EPS
+      ) {
+        // Known start and target: the stop point is bounded by the segment (see "Probe bounds").
+        const moved = diffMask(m.from, m.to);
+        if (moved !== 0 && (r.state.uncertain.position & XYZ) === moved) res.bound = { from: m.from, moved };
       }
       continue;
     }
@@ -701,23 +881,41 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
         ((fromMask ^ toMask) & (X | Y)) === 0 &&
         (!sm || (Math.abs(sm.to.x - sm.from.x) <= EPS && Math.abs(sm.to.y - sm.from.y) <= EPS)) &&
         m.kind !== "arc";
-      if (!w.noPosException && zOnly && (toMask & Z) === 0 && m.to.z >= clr && insideTravel(cfg, m.to.z, "z")) {
+      // With a bound, the other end must be a Z-only rise to at/above clearance too.
+      const qUp =
+        bnd === 0 ||
+        (boundOk &&
+          qm !== undefined &&
+          Math.abs(qm.to.x - qm.from.x) <= EPS &&
+          Math.abs(qm.to.y - qm.from.y) <= EPS &&
+          qm.to.z >= clr &&
+          insideTravel(cfg, qm.to.z, "z"));
+      if (!w.noPosException && zOnly && qUp && (toMask & Z) === 0 && m.to.z >= clr && insideTravel(cfg, m.to.z, "z")) {
         out.push({
           verdict: "auto",
           category: "z_up",
-          reason: `Raises Z to ${fmtPos(m.to.z)} (machine, at/above clearance) from an unknown height`,
+          reason: `Raises Z to ${fmtPos(qm ? Math.min(m.to.z, qm.to.z) : m.to.z)} (machine, at/above clearance) from an unknown height`,
         });
       } else {
-        const axes = ["x", "y", "z"].filter((a) => unc & AXIS_BIT[a as "x"]).map((a) => a.toUpperCase()).join("");
         out.push({
           verdict: "confirm",
           category: "uncertain_position",
-          reason: `${code(t)} starts or ends at an unknown position (${axes}), so it cannot be checked against clearance or travel`,
+          reason: `${code(t)} starts or ends at an unknown position (${axesText(unc)}), so it cannot be checked against clearance or travel`,
           prompt: `Move from or to an unknown position: ${code(t)} (it cannot be checked against clearance or travel)`,
         });
       }
+    } else if (!boundOk) {
+      // Depends on where an earlier probe stopped, in a way the bound does not cover (arc, or a
+      // different sequence of moves): unknown, exactly as without the bound.
+      out.push({
+        verdict: "confirm",
+        category: "uncertain_position",
+        reason: `${code(t)} starts or ends at an unknown position (${axesText(bnd)}, after a probe), so it cannot be checked against clearance or travel`,
+        prompt: `Move from or to an unknown position: ${code(t)} (it cannot be checked against clearance or travel)`,
+      });
     } else {
-      geometry(ctx, m, clr);
+      if (bnd !== 0 && qm !== undefined) boundedGeometry(ctx, m, qm, clr);
+      else geometry(ctx, m, clr);
       if (m.uncertain) {
         out.push({
           verdict: "confirm",
@@ -726,6 +924,31 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
         });
       }
     }
+  }
+  return res;
+}
+
+/**
+ * geometry() for a straight move whose position depends on where an earlier probe stopped: `m` is the
+ * move with the probe at its target, `qm` with it at its start. Every point in between is a convex
+ * combination, so Z-down, XY motion and the minimum Z are worst at one end (see "Probe bounds"). Uses
+ * the worse end's findings, plus any category only the other end raises.
+ */
+function boundedGeometry(ctx: LineCtx, m: Move, qm: Move, clr: number): void {
+  const a: Finding[] = [];
+  const b: Finding[] = [];
+  geometry({ ...ctx, out: a }, m, clr);
+  geometry({ ...ctx, out: b }, qm, clr);
+  const score = (fs: Finding[]): number => {
+    let s = 0;
+    for (const f of fs) s = Math.max(s, RANK[f.verdict] * 100 + (f.verdict === "auto" ? 0 : fs.length));
+    return s;
+  };
+  const [worse, other] = score(b) > score(a) ? [b, a] : [a, b];
+  const cats = new Set(worse.map((f) => f.category));
+  const picked = [...worse, ...other.filter((f) => f.verdict !== "auto" && !cats.has(f.category))];
+  for (const f of picked) {
+    ctx.out.push({ ...f, reason: f.reason + BOUND_NOTE, ...(f.prompt !== undefined && f.prompt !== "" ? { prompt: f.prompt + BOUND_NOTE } : {}) });
   }
 }
 
@@ -838,6 +1061,8 @@ function finalize(findings: Finding[], cfg: SafetyConfig, predictedEnd: Vec3 | u
 function predicted(w: World): Vec3 | undefined {
   const a = w.p.state, b = w.s.state;
   if ((a.uncertain.position & XYZ) !== 0 || diffMask(a.mpos, b.mpos) !== 0) return undefined;
+  // Still depends on where a probe stopped: not predictable (the executor skips its deviation check).
+  if (w.q !== undefined && diffMask(a.mpos, w.q.state.mpos) !== 0) return undefined;
   return { x: a.mpos.x, y: a.mpos.y, z: a.mpos.z };
 }
 

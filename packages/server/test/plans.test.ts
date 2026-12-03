@@ -109,7 +109,7 @@ afterEach(() => {
   for (const c of cleanups.splice(0)) c();
 });
 
-function setup(mode: Plan["mode"] = "plan_with_checkpoints") {
+function setup(mode: Plan["mode"] = "plan_with_checkpoints", extra: { jobStartTimeoutMs?: number } = {}) {
   const driver = new ScriptedDriver();
   const store = new Store(":memory:");
   cleanups.push(() => driver.stop(), () => store.close());
@@ -125,6 +125,7 @@ function setup(mode: Plan["mode"] = "plan_with_checkpoints") {
       return m ? { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]), success: m[4] === "1" } : undefined;
     },
     idleTimeoutMs: 2000,
+    ...extra,
   });
   return { driver, store, svc };
 }
@@ -199,6 +200,57 @@ describe("PlanService", () => {
     expect(p.status).toBe("running");
     driver.progress = undefined; // the file ended
     await until(() => p.status === "done");
+  });
+
+  it("a step that plays a file waits for it to start: Idle before the file begins doesn't end the step", async () => {
+    const { svc, driver } = setup();
+    driver.onLine = (l) => {
+      if (l.startsWith("play ")) setTimeout(() => (driver.progress = { lines: 10, percent: 0, elapsedSec: 0, extra: [] }), 900); // the file takes a moment to begin
+    };
+    const p = await svc.submit({ title: "rough", summary: "", steps: [{ description: "Rough", gcode: ["play /sd/gcodes/rough.nc"] }, { description: "after", gcode: ["G0 X1"] }] }, "copilot");
+    await svc.approve(p.id);
+    await until(() => driver.progress !== undefined);
+    expect(p.steps[0]!.status).toBe("running");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(p.steps[0]!.status).toBe("running");
+    expect(driver.sent).not.toContain("G0 X1");
+    driver.progress = undefined; // the file ended
+    await until(() => p.status === "done");
+  });
+
+  it("waitFor: pauses for Will in every mode, approval doesn't answer it, and a step with no G-code is just the pause", async () => {
+    const { svc, driver } = setup("plan_and_chain");
+    const p = await svc.submit(
+      {
+        title: "two-part check",
+        summary: "",
+        steps: [
+          { description: "Push the probe tip", gcode: [], waitFor: "Push the probe tip and hold it, then press Continue" },
+          { description: "Read", gcode: ["G0 X1"], waitFor: "Let go of the tip, then press Continue" },
+        ],
+      },
+      "copilot",
+    );
+    expect(p.status, p.message).toBe("proposed");
+    await svc.approve(p.id, "ui", { confirmFirst: true });
+    await until(() => p.status === "paused");
+    expect(p.pause).toMatchObject({ kind: "confirm", step: 0, prompt: "Push the probe tip and hold it, then press Continue" });
+    svc.continue(p.id);
+    await until(() => p.status === "paused" && p.pause?.step === 1);
+    expect(p.steps[0]!.status).toBe("done");
+    expect(driver.sent).not.toContain("G0 X1");
+    expect(p.pause).toMatchObject({ prompt: "Let go of the tip, then press Continue" });
+    svc.continue(p.id);
+    await until(() => p.status === "done");
+    expect(driver.sent).toContain("G0 X1");
+  });
+
+  it("a file that never starts fails the step instead of passing it", async () => {
+    const { svc } = setup(undefined, { jobStartTimeoutMs: 600 });
+    const p = await svc.submit({ title: "rough", summary: "", steps: [{ description: "Rough", gcode: ["play /sd/gcodes/rough.nc"] }] }, "copilot");
+    await svc.approve(p.id);
+    await until(() => p.status === "failed");
+    expect(p.message).toMatch(/the file didn't start within 1 s/);
   });
 
   it("Continue after a feed hold: Hold reports while the resume lands don't pause the plan again", async () => {

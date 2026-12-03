@@ -15,7 +15,7 @@ import { z } from "zod";
 import type { DraftErrorReason, LibraryFile, Process, ProcessDraft } from "@mc/protocol";
 import type { Provider } from "../copilot/provider.js";
 import type { PartStore } from "../projects/parts.js";
-import { parseProcessYaml, ProcessError, processToYaml, validateProcess } from "../projects/process.js";
+import { parseProcessYaml, ProcessError, processToYaml, routineIssues, validateProcess } from "../projects/process.js";
 import type { EventRow, Store } from "../store.js";
 import { answerRecommended, applyAnswer, clock, syncDerived, toProcess, type Drafted } from "./draftModel.js";
 import { rewriteWcs } from "./gcodeText.js";
@@ -267,6 +267,8 @@ export class DraftService {
     if (!d.ops.length) throw new DraftError("The draft has no steps to save.", draftId);
     const proc = toProcess(d, d.origin.kind === "repo" ? d.origin.partId : undefined);
     try {
+      const routines = routineIssues(proc);
+      if (routines.length) throw ProcessError.of(routines);
       validateProcess(proc);
       parseProcessYaml(processToYaml(proc), proc.partId);
     } catch (e) {

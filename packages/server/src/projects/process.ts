@@ -9,6 +9,7 @@
  * MD5 of every file its ops use. Any change to either creates version n+1; runs stay pinned to
  * their version (and read files at its commit) until a human adopts a newer one.
  */
+import { routineProblem } from "./routineParams.js";
 import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
 import YAML from "yaml";
@@ -592,6 +593,22 @@ export function sharedWcsProblems(p: Process): ProcessIssue[] {
       });
   }
   return issues;
+}
+
+/**
+ * Built-in routines must exist and get only their own settings. Checked when a process is saved
+ * (Steps editor, copilot, Save Part), not when one loads, so a process saved before this check
+ * still opens and its step fails when it runs, as before.
+ */
+export function routineIssues(p: Process): ProcessIssue[] {
+  const out: ProcessIssue[] = [];
+  for (const [i, op] of p.ops.entries()) {
+    const spec = op.kind === "probe" ? op : op.kind === "align" ? op.measure : undefined;
+    if (!spec?.routine) continue;
+    const text = routineProblem(spec.routine, spec.params);
+    if (text) out.push({ where: stepWhere(i, op.id, op.title), opId: op.id, setupId: op.setupId, field: "routine", text });
+  }
+  return out;
 }
 
 /** Cross-field checks: unique ids, setup refs, shared WCS slots, expressions that parse and refer to earlier ops. */

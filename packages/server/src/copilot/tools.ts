@@ -120,12 +120,19 @@ const captureSchema = z.discriminatedUnion("kind", [
 
 const stepSchema = z.object({
   description: z.string().min(1).describe("Plain English: what this step does and why. One sentence or two."),
-  gcode: z.array(z.string()).min(1).describe("G-code / console lines sent in order"),
+  gcode: z.array(z.string()).describe("G-code / console lines sent in order. Empty only for a step that just waits for Will (waitFor)."),
   risk: z.enum(["low", "medium", "high"]).optional().describe("Your own risk guess. Advisory; the server's classifier decides."),
   expect: z.string().optional().describe("What should be true after the step"),
   confirmPrompt: z.string().optional().describe("Plain-English question shown if this step needs Will's confirmation"),
+  waitFor: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Pause before this step until Will presses Continue, in every approval mode, showing this text: what Will should do first (\"Push the probe tip and hold it, then press Continue\"). With no gcode the step is just that pause.",
+    ),
   capture: captureSchema.optional().describe("Value to record once the step finishes"),
-});
+}).refine((s) => s.gcode.length > 0 || s.waitFor !== undefined, { message: "a step needs gcode, or waitFor for a step that only waits for Will", path: ["gcode"] });
 
 export const planInputSchema = z.object({
   title: z.string().min(1).describe("Short title, e.g. 'Measure rod length'"),
@@ -146,6 +153,7 @@ export function toPlanInput(p: PlanInputParsed): import("@mc/protocol").PlanInpu
       ...(s.risk !== undefined ? { risk: s.risk } : {}),
       ...(s.expect !== undefined ? { expect: s.expect } : {}),
       ...(s.confirmPrompt !== undefined ? { confirmPrompt: s.confirmPrompt } : {}),
+      ...(s.waitFor !== undefined ? { waitFor: s.waitFor } : {}),
       ...(s.capture !== undefined ? { capture: s.capture } : {}),
     })),
   };

@@ -94,6 +94,12 @@ export interface StepInput {
   expect?: string;
   /** Question shown when this step needs confirmation. The executor writes one if missing. */
   confirmPrompt?: string;
+  /**
+   * Wait for Will before this step, in every approval mode: the plan pauses showing this text
+   * ("Push the probe tip and hold it, then press Continue"). Approving the plan doesn't count.
+   * A step with only `waitFor` (no G-code) is a pure pause.
+   */
+  waitFor?: string;
   capture?: CaptureSpec;
 }
 

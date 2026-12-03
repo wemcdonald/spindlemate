@@ -87,6 +87,12 @@ describe("copilot edits a saved process", () => {
     expect(missing).toMatchObject({ ok: false, error: expect.stringMatching(/no step op99.*op10, op20/) });
     const kind = await call("process_update", { steps: [{ id: "op20", set: { kind: "cut" } }] });
     expect(kind).toMatchObject({ ok: false, error: expect.stringMatching(/kind can't change/) });
+    // a made-up routine fails now, not when the step runs
+    const probe = { id: "op45", kind: "probe", title: "Centre-find", setupId: "setup2", routine: "probeBossCenter", params: { diameter: 32 } };
+    const made = await call("process_update", { add: [{ after: "op40", op: probe }] });
+    expect(made).toMatchObject({ ok: false, error: expect.stringMatching(/^Not saved\. .*"probeBossCenter" isn't a built-in probe routine\. Use one of: .*centerXY/) });
+    const wrong = await call("process_update", { add: [{ after: "op40", op: { ...probe, routine: "centerXY" } }] });
+    expect(wrong).toMatchObject({ ok: false, error: expect.stringMatching(/centerXY needs kind, x, y, topZ/) });
     expect(git("rev-parse", "HEAD").trim()).toBe(head);
   });
 });

@@ -78,9 +78,11 @@ export interface MachineStateOptions {
   causeSlackMs: number;
   /** Wait this long after a relevant command before re-reading (if the machine is already Idle). */
   settleMs: number;
+  /** A tool number that changed without a tool change or measure warns after this long, unless one follows. */
+  unmeasuredGraceMs: number;
 }
 
-export const DEFAULT_MACHINE_STATE_OPTIONS: MachineStateOptions = { idlePollMs: 10_000, causeSlackMs: 2_000, settleMs: 300 };
+export const DEFAULT_MACHINE_STATE_OPTIONS: MachineStateOptions = { idlePollMs: 10_000, causeSlackMs: 2_000, settleMs: 300, unmeasuredGraceMs: 10_000 };
 
 export interface MachineStateDeps {
   driver: MachineStateDriver;
@@ -137,6 +139,10 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
   private probeMeasure: { seenBusy: boolean } | undefined;
   /** A G38 probe move was sent and its `[PRB:…]` reply hasn't come yet. */
   private probeMoveSent = false;
+  /** Last time the machine was at a tool change (state Tool) or was asked to measure (M491). */
+  private measuredAt = 0;
+  /** The tool number changed with no tool change or measure around it (M493.2 relabels only). */
+  private unmeasured: { tool: number; prev: number; at: number } | undefined;
   private commands: SentCommand[] = [];
   private lastPlay: SentCommand | undefined;
   private jobActive = false;
@@ -318,6 +324,10 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       this.probeMeasure = { seenBusy: false };
     }
     if (/G\s*0*38\.[2-5]/i.test(line)) this.probeMoveSent = true;
+    if (/M\s*0*491(?![\d.])|M\s*0*6(?![\d.])/i.test(line)) {
+      this.measuredAt = Date.now();
+      this.unmeasured = undefined;
+    }
     if (/^config-(set|load)\b/i.test(line)) this.rotaryRead = false; // re-read the rotary keys at the next refresh
     if (!RELEVANT.test(line)) return;
     const a = this.deps.plans.active;
@@ -368,6 +378,23 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       this.emitRotary();
     }
     if (s.state === "Alarm" && s.haltReason === 12 && this.lastAlarm !== 12) this.markProbeDead("Alarm 12: probe dead or not set");
+    if (s.state === "Tool") {
+      this.measuredAt = now;
+      this.unmeasured = undefined;
+    }
+    if (this.unmeasured && now - this.unmeasured.at > this.opts.unmeasuredGraceMs) {
+      const u = this.unmeasured;
+      this.unmeasured = undefined;
+      if (this.toolState.tool === u.tool) {
+        this.deps.store.log("machine", "tool.unmeasured", { tool: u.tool, prev: u.prev });
+        this.emit(
+          "notify",
+          "warning",
+          `T${u.tool} hasn't been measured`,
+          `The tool number changed from T${u.prev} to T${u.tool} without a tool change or measurement (M493.2 only relabels), so the machine still uses T${u.prev}'s length. Measure it (Measure in the Tool cell, or M491) before cutting.`,
+        );
+      }
+    }
     if (this.probeMeasure) {
       if (s.state === "Alarm") this.probeMeasure = undefined;
       else if (s.state !== "Idle") this.probeMeasure.seenBusy = true;
@@ -383,6 +410,13 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
   private setTool(t: number): void {
     if (t === this.toolState.tool) return;
     const known = this.toolState.tool !== undefined;
+    const prev = this.toolState.tool;
+    // A cutter's number changed with no tool change or measure in the last 2 minutes: the machine
+    // still uses the old tool's length (M493.2 only relabels). Checked again a little later, so a
+    // relabel that a tool change follows at once (a forced-change trick in a file) says nothing.
+    if (prev !== undefined && prev >= 0 && t >= 0 && probeKindOf(t) === undefined && Date.now() - this.measuredAt > 120_000) {
+      this.unmeasured = { tool: t, prev, at: Date.now() };
+    }
     this.toolState.tool = t;
     const which = probeKindOf(t);
     this.probeState = {

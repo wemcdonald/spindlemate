@@ -64,6 +64,8 @@ export interface PlanServiceDeps {
   readOnly?: () => boolean;
   /** Max wait for Idle before/after a step (homing and long moves can take a while). */
   idleTimeoutMs?: number;
+  /** How long a step that starts a file waits for it to begin (default 30 s). */
+  jobStartTimeoutMs?: number;
   /** Status must report Idle this many consecutive polls after motion to count as settled. */
   settlePolls?: number;
 }
@@ -247,7 +249,8 @@ export class PlanService extends EventEmitter<PlanEvents> {
     this.stopRequested = false;
     // Run on the card shows step 1's question beside it, so pressing Run answers it: no second
     // click before anything has happened. Later questions still pause (the machine has moved by then).
-    this.confirmed.set(plan.id, new Set(opts.confirmFirst ? [0] : []));
+    // Approving answers the first step's question, but not a step that waits for Will to do something.
+    this.confirmed.set(plan.id, new Set(opts.confirmFirst && plan.steps[0]?.waitFor === undefined ? [0] : []));
     this.deps.store.log(by, "plan.approved", opts.confirmFirst ? { id, confirmedFirst: true } : { id });
     this.update(plan);
     void this.loop(plan);
@@ -396,10 +399,10 @@ export class PlanService extends EventEmitter<PlanEvents> {
         step.verdict = live;
         if (live.verdict === "blocked") throw new Error(`Step ${step.index + 1} blocked: ${live.reasons.join("; ")}`);
         this.checkStale(step, live);
-        const needsConfirm = live.verdict === "confirm" || plan.mode === "per_step";
+        const needsConfirm = step.waitFor !== undefined || live.verdict === "confirm" || plan.mode === "per_step";
         if (needsConfirm && !this.confirmed.get(plan.id)?.has(step.index)) {
           step.status = "awaiting_confirm";
-          const prompt = step.confirmPrompt ?? (live.verdict === "confirm" ? this.deps.classifier.prompt(step, live, snap.mpos) : `${step.description}. Continue?`);
+          const prompt = step.waitFor ?? step.confirmPrompt ?? (live.verdict === "confirm" ? this.deps.classifier.prompt(step, live, snap.mpos) : `${step.description}. Continue?`);
           await this.pauseFor(plan, { kind: "confirm", step: step.index, prompt });
           continue; // re-check from the top (state may have changed while waiting)
         }
@@ -442,6 +445,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
       // Idle. Only pure reads skip this: a step's categories can be empty for a move or a `play`.
       if (!step.gcode.every((l) => isReadOnlyCommand(l))) {
         await this.deps.driver.command("M400", src);
+        if (step.verdict.categories.includes("job_start") || step.gcode.some((l) => /^play\b/i.test(l.trim()))) await this.waitJobStart(plan, step);
         await this.waitIdleThroughHolds(plan, step);
       }
     } finally {
@@ -495,6 +499,24 @@ export class PlanService extends EventEmitter<PlanEvents> {
     if (!w) throw new Error(`Step ${step.index + 1}: could not read ${spec.wcs}`);
     void plan;
     return { name: spec.name, value: w, at };
+  }
+
+  /**
+   * A step that starts a file (`play`): the machine can still report Idle for a moment before the
+   * file begins, which would end the step at once. Wait until the status shows the file playing
+   * (P: field) or the machine busy, so the step ends when the job does. An alarm or hold here is
+   * left to waitIdle, which turns it into a pause.
+   */
+  private async waitJobStart(plan: Plan, step: PlanStep): Promise<void> {
+    const end = Date.now() + (this.deps.jobStartTimeoutMs ?? 30_000);
+    for (;;) {
+      this.checkStop(plan);
+      this.checkLink(step);
+      const st = this.deps.driver.lastStatus;
+      if (st && (st.progress !== undefined || st.state !== "Idle")) return;
+      if (Date.now() > end) throw new Error(`Step ${step.index + 1}: the file didn't start within ${Math.round((this.deps.jobStartTimeoutMs ?? 30_000) / 1000)} s (the machine stayed Idle)`);
+      await this.nextStatus();
+    }
   }
 
   /** Wait until the machine is Idle; turn alarms, holds and link loss into pauses. `beforeStep`: also refuse a stale link for motion steps. */

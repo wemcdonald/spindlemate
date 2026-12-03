@@ -63,7 +63,8 @@ const cases: Case[] = [
   { name: "G38.3 probe X", lines: ["G91 G38.3 X-10 F50"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe"], reason: /Probe toward -X up to 10 mm at 50 mm\/min/ },
   { name: "probe target out of travel", lines: ["G53 G38.2 Z-200 F100"], verdict: "blocked", cats: ["probe", "out_of_travel"] },
   { name: "G91 Z2 after known probe contact", lines: ["G91 G0 Z2"], snap: { mpos: { x: -100, y: -80, z: -45.3 } }, verdict: "auto", cats: ["z_up"], end: { z: -43.3 } },
-  { name: "probe then retract in same step", lines: ["G38.2 Z-30 F100", "G91 G0 Z2"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe", "uncertain_position"], end: null },
+  // The probe stops between Z -21 and -51, so the back-off ends between -19 and -49: checkable, but not predictable.
+  { name: "probe then retract in same step", lines: ["G38.2 Z-30 F100", "G91 G0 Z2"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe", "z_up"], not: ["uncertain_position"], end: null },
   { name: "probe then G53 Z-1 same step", lines: ["G91 G38.2 Z-30 F100", "G53 G0 Z-1"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe", "z_up"], not: ["uncertain_position"], end: { x: -100, y: -80, z: -1 } },
 
   // ---- Z moves
@@ -351,7 +352,7 @@ describe("Z probe flow plan", () => {
   const plan = classifyPlan(snap({ mpos: { x: -50, y: -50, z: -30 } }), steps, CFG);
 
   it("verdicts per step", () => {
-    expect(plan.steps.map((s) => s.verdict)).toEqual(["auto", "auto", "confirm", "confirm", "confirm", "auto"]);
+    expect(plan.steps.map((s) => s.verdict)).toEqual(["auto", "auto", "confirm", "confirm", "auto", "auto"]);
     expect(plan.verdict).toBe("confirm");
   });
   it("categories", () => {
@@ -359,7 +360,8 @@ describe("Z probe flow plan", () => {
     expect(plan.steps[1]!.categories).toContain("xy_at_clearance");
     expect(plan.steps[2]!.categories).toContain("z_down");
     expect(plan.steps[3]!.categories).toContain("probe");
-    expect(plan.steps[4]!.categories).toContain("uncertain_position");
+    // Bounded by the probe segment (Z -51..-21), so the 2 mm back-off is a checked rise.
+    expect(plan.steps[4]!.categories).toEqual(["z_up"]);
     expect(plan.steps[5]!.categories).toContain("z_up");
   });
   it("chains predicted positions", () => {
@@ -553,6 +555,189 @@ describe("fuzz: never throws, never auto for anything that moves", () => {
       const low = Math.min(start.z, end.z) < -1.05;
       const expected: Verdict = out ? "blocked" : down || (xy && low) ? "confirm" : "auto";
       expect(v.verdict, `${JSON.stringify(start)} ${line}`).toBe(expected);
+    }
+  });
+});
+
+// After a probe, the stop point is bounded by the probe segment (start .. target), not unknown.
+describe("probe bounds", () => {
+  const RANK: Record<Verdict, number> = { auto: 0, confirm: 1, blocked: 2 };
+  const plan = (start: Vec3, steps: string[][], c: SafetyConfig = CFG) => classifyPlan(snap({ mpos: start }), steps.map((g) => step(g)), c);
+
+  it("(1) probe -Z, relative lift, G53 retract: lift is a checked rise, retract predictable", () => {
+    const p = plan({ x: -100, y: -80, z: -21 }, [["G38.2 Z-30 F100"], ["G91 G0 Z3"], ["G90 G53 G0 Z-1"]]);
+    expect(p.steps.map((s) => s.verdict)).toEqual(["confirm", "auto", "auto"]);
+    expect(p.steps[1]!.categories).toEqual(["z_up"]);
+    expect(p.steps[1]!.reasons.join(" ")).toMatch(/earlier probe could have stopped/);
+    // Still not predictable while it depends on the contact point (executor skips the deviation check).
+    expect(p.steps[0]!.predictedEnd).toBeUndefined();
+    expect(p.steps[1]!.predictedEnd).toBeUndefined();
+    expect(p.steps[2]!.predictedEnd).toEqual({ x: -100, y: -80, z: -1 });
+  });
+
+  it("(1b) the same sequence in one step", () => {
+    const v = classifyStep(snap({ mpos: { x: -100, y: -80, z: -21 } }), step(["G38.2 Z-30 F100", "G91 G0 Z3", "G90 G53 G0 Z-1"]), CFG);
+    expect(v.verdict).toBe("confirm");
+    expect(v.categories).toEqual(["probe", "z_up"]);
+    expect(v.predictedEnd).toEqual({ x: -100, y: -80, z: -1 });
+  });
+
+  it("(2) probe +X at clearance, back off X-2, then XY at clearance: all checked", () => {
+    const p = plan({ x: -210, y: -140, z: -1 }, [["G38.2 X20 F100"], ["G91 G0 X-2", "G90"], ["G90 G53 G0 X-190 Y-160"]]);
+    expect(p.steps.map((s) => s.verdict)).toEqual(["confirm", "auto", "auto"]);
+    expect(p.steps[1]!.categories).toEqual(["xy_at_clearance"]);
+    expect(p.steps[1]!.predictedEnd).toBeUndefined();
+    expect(p.steps[2]!.categories).toEqual(["xy_at_clearance"]);
+    expect(p.steps[2]!.predictedEnd).toEqual({ x: -190, y: -160, z: -1 });
+  });
+
+  it("(2b) probe +X below clearance: back-off asks as an XY move below clearance, not as unknown", () => {
+    const p = plan({ x: -210, y: -140, z: -63 }, [["G38.2 X20 F100"], ["G91 G0 X-2", "G90"], ["G90 G53 G0 Z-1"], ["G90 G53 G0 X-190 Y-160"]]);
+    expect(p.steps.map((s) => s.verdict)).toEqual(["confirm", "confirm", "auto", "auto"]);
+    expect(p.steps[1]!.categories).toEqual(["xy_below_clearance"]);
+  });
+
+  it("(3) a relative move that leaves travel wherever the probe stopped is blocked", () => {
+    // X stops in -390..-370; X-40 ends in -430..-410: outside X -400 at every stop point.
+    const x = plan({ x: -390, y: -140, z: -1 }, [["G38.2 X20 F100"], ["G91 G0 X-40"]]);
+    expect(x.steps[1]!.verdict).toBe("blocked");
+    expect(x.steps[1]!.categories).toContain("out_of_travel");
+    expect(x.steps[1]!.reasons.join(" ")).toMatch(/X -410\.0.*earlier probe could have stopped/);
+    // Z stops in -51..-21; Z+60 ends in 9..39, above Z 0 at every stop point.
+    const z = plan({ x: -100, y: -80, z: -21 }, [["G38.2 Z-30 F100"], ["G91 G0 Z60"]]);
+    expect(z.steps[1]!.verdict).toBe("blocked");
+    expect(z.steps[1]!.categories).toContain("out_of_travel");
+  });
+
+  it("(3b) out of travel for only part of the range: never auto, unknown as before, and the bound ends", () => {
+    // X-15 ends in -405..-385: outside X -400 only if the probe touched within 5 mm of its start.
+    const x = plan({ x: -390, y: -140, z: -1 }, [["G38.2 X20 F100"], ["G91 G0 X-15"], ["G91 G0 X1"]]);
+    expect(x.steps[1]!.verdict).toBe("confirm");
+    expect(x.steps[1]!.categories).toContain("uncertain_position");
+    expect(x.steps[1]!.categories).not.toContain("out_of_travel");
+    expect(x.steps[1]!.reasons.join(" ")).toMatch(/may reach X -405\.0.*depending on where the earlier probe stopped/);
+    expect(x.steps[2]!.categories).toContain("uncertain_position");
+    // Z+22 ends in -29..1; Z-10 after a deep probe ends in -151..-31 (out only at the target end).
+    for (const [d, back] of [["Z-30", "Z22"], ["Z-120", "Z-10"]]) {
+      const z = plan({ x: -100, y: -80, z: -21 }, [[`G38.2 ${d} F100`], [`G91 G0 ${back}`]]);
+      expect(z.steps[1]!.verdict, back).toBe("confirm");
+      expect(z.steps[1]!.categories, back).toContain("uncertain_position");
+    }
+    // The probeZ routine from the top of travel: the 2 mm back-off may pass Z max, so it asks (as before),
+    // and the G53 retract after it is still auto.
+    const top = resolveConfig({ travel: { min: { x: -400, y: -300, z: -150 }, max: { x: 0, y: 0, z: -1 } } });
+    const r = plan({ x: -100, y: -80, z: -1 }, [["G38.2 Z-30 F100"], ["G91 G0 Z2", "G90"], ["G90 G53 G0 Z-1"]], top);
+    expect(r.steps.map((v) => v.verdict)).toEqual(["confirm", "confirm", "auto"]);
+  });
+
+  it("(4) an XY move at a Z that may be below clearance still asks", () => {
+    // Z stops in -15..-5; +5 gives -10..0; the X move may then be below clearance.
+    const p = plan({ x: -100, y: -80, z: -5 }, [["G38.2 Z-10 F100"], ["G91 G0 Z5"], ["G91 G0 X-5"]]);
+    expect(p.steps[1]!.verdict).toBe("auto");
+    expect(p.steps[2]!.verdict).toBe("confirm");
+    expect(p.steps[2]!.categories).toContain("xy_below_clearance");
+    // Even when one end of the range is at clearance.
+    const q = plan({ x: -100, y: -80, z: -1 }, [["G38.2 Z-10 F100"], ["G91 G0 X-5"]]);
+    expect(q.steps[1]!.verdict).toBe("confirm");
+    expect(q.steps[1]!.categories).toContain("xy_below_clearance");
+    // A descent with XY after the probe asks for both.
+    const d = plan({ x: -100, y: -80, z: -1 }, [["G38.2 Z-10 F100"], ["G91 G0 X-5 Z-2"]]);
+    expect(d.steps[1]!.categories).toEqual(expect.arrayContaining(["z_down", "xy_below_clearance"]));
+  });
+
+  it("zeroing a WCS at the contact, then a work-Z move, is checked over the range", () => {
+    const p = plan({ x: -100, y: -80, z: -21 }, [["G38.2 Z-30 F100"], ["G10 L20 P0 Z0"], ["G90 G0 Z5"], ["G90 G0 Z-5"]]);
+    expect(p.steps[2]!.verdict).toBe("auto");
+    expect(p.steps[2]!.categories).toEqual(["z_up"]);
+    expect(p.steps[2]!.predictedEnd).toBeUndefined();
+    expect(p.steps[3]!.categories).toContain("z_down");
+  });
+
+  it("fails closed: arcs after a probe are unknown and collapse the bound", () => {
+    const p = plan({ x: -100, y: -80, z: -1 }, [["G38.2 X10 F100"], ["G91 G2 X5 Y0 I2.5 J0 F100"], ["G91 G0 X-1"]]);
+    expect(p.steps[1]!.categories).toContain("uncertain_position");
+    expect(p.steps[2]!.categories).toContain("uncertain_position");
+  });
+
+  it("fails closed: a second probe while a bound is active stays unknown", () => {
+    const p = plan({ x: -100, y: -80, z: -21 }, [["G38.2 Z-30 F100"], ["G38.2 X10 F100"], ["G91 G0 X-1"]]);
+    expect(p.steps[1]!.categories).toContain("uncertain_position");
+    expect(p.steps[2]!.categories).toContain("uncertain_position");
+  });
+
+  it("fails closed: unknown codes, tool changes and jobs after a probe still lose the position", () => {
+    for (const mid of [["M777"], ["M6 T2"], ["play /sd/a.nc"]]) {
+      const p = plan({ x: -100, y: -80, z: -21 }, [["G38.2 Z-30 F100"], mid, ["G91 G0 Z2"]]);
+      expect(p.steps[2]!.categories, mid[0]).toContain("uncertain_position");
+    }
+  });
+
+  it("property: the bounded verdict is never looser than at any actual stop point", () => {
+    const r = rng(4242);
+    const AX = ["X", "Y", "Z"] as const;
+    for (let n = 0; n < 600; n++) {
+      const start = { x: -20 - r() * 360, y: -20 - r() * 260, z: -1 - (r() < 0.4 ? 0 : r() * 120) };
+      const pa = AX[Math.floor(r() * 3)]!;
+      const dist = (r() < 0.5 ? -1 : 1) * (1 + r() * 30);
+      const probe = `G38.2 ${pa}${dist.toFixed(3)} F100`;
+      const axes = AX.filter(() => r() < 0.5);
+      if (axes.length === 0) continue;
+      const rel = r() < 0.6;
+      const words = axes.map((a) => `${a}${(rel ? (r() - 0.5) * 60 : a === "Z" ? -r() * 160 : -r() * 420).toFixed(3)}`).join(" ");
+      const follow = rel ? `G91 G0 ${words}` : `G90 G53 G0 ${words}`;
+      const bounded = classifyPlan(snap({ mpos: start }), [step([probe]), step([follow])], CFG).steps[1]!;
+      for (const s of [0, 0.3, 0.5, 0.8, 1]) {
+        const k = pa.toLowerCase() as "x";
+        const stop = { ...start, [k]: start[k] + s * dist };
+        const v = classifyStep(snap({ mpos: stop }), step([follow]), CFG);
+        const info = JSON.stringify({ start, probe, follow, s, v, bounded });
+        if (v.verdict === "blocked" && bounded.verdict !== "blocked") {
+          // Blocked at some stop points only: asks as an unknown position (the executor re-checks it live).
+          expect(bounded.verdict, info).toBe("confirm");
+          expect(bounded.categories, info).toContain("uncertain_position");
+        } else expect(RANK[bounded.verdict], info).toBeGreaterThanOrEqual(RANK[v.verdict]);
+        if (bounded.verdict !== "blocked") {
+          for (const c of ["z_down", "xy_below_clearance"] as const) if (v.categories.includes(c)) expect(bounded.categories, info).toContain(c);
+        }
+      }
+    }
+  });
+
+  // (5) cornerXY in packages/server/src/routines.ts, with cornerX -200, cornerY -150, topZ -60 (defaults otherwise).
+  const corner = (backX: string[], backY: string[]): string[][] => [
+    ["M498"], ["G90 G53 G0 Z-1"], ["G90 G53 G0 X-210 Y-140"], ["G90 G53 G0 Z-63"], ["G38.2 X20 F100"], backX, ["G90 G53 G0 Z-1"],
+    ["G90 G53 G0 X-190 Y-160"], ["G90 G53 G0 Z-63"], ["G38.2 Y20 F100"], backY, ["G90 G53 G0 Z-1"],
+  ];
+  // Verdicts before probe bounds (every move after a probe was "uncertain_position" until an absolute move).
+  const BEFORE: Verdict[] = ["auto", "auto", "auto", "confirm", "confirm", "confirm", "auto", "confirm", "confirm", "confirm", "confirm", "auto"];
+  const START = { x: -50, y: -50, z: -30 };
+
+  it("(5) cornerXY: at least as permissive as before, and the travel between faces is now auto", () => {
+    const p = plan(START, corner(["G91 G0 X-2", "G90"], ["G91 G0 Y-2", "G90"]));
+    const got = p.steps.map((s) => s.verdict);
+    got.forEach((v, i) => expect(RANK[v], `step ${i}`).toBeLessThanOrEqual(RANK[BEFORE[i]!]));
+    expect(got).toEqual(["auto", "auto", "auto", "confirm", "confirm", "confirm", "auto", "auto", "confirm", "confirm", "confirm", "auto"]);
+    // Back-offs are still asked (they move XY below clearance), but for that reason, not as unknown.
+    for (const i of [5, 10]) expect(p.steps[i]!.categories).toEqual(["xy_below_clearance"]);
+    expect(p.steps.flatMap((s) => s.categories)).not.toContain("uncertain_position");
+  });
+
+  it("(5) cornerXY unsafe variants are never more permissive than before", () => {
+    // Back off the wrong way (into the stock): still asks.
+    const wrong = plan(START, corner(["G91 G0 X2", "G90"], ["G91 G0 Y2", "G90"]));
+    for (const i of [5, 10]) expect(RANK[wrong.steps[i]!.verdict]).toBeGreaterThanOrEqual(RANK.confirm);
+    // Skip the retract and travel to the next face at probing depth: still asks.
+    const low = plan(START, [...corner(["G91 G0 X-2", "G90"], []).slice(0, 6), ["G90 G53 G0 X-190 Y-160"]]);
+    expect(low.steps[6]!.verdict).toBe("confirm");
+    expect(low.steps[6]!.categories).toContain("xy_below_clearance");
+    // A back-off past the travel limit: was a confirm, now blocked.
+    const far = plan(START, corner(["G91 G0 X-300", "G90"], ["G91 G0 Y-2", "G90"]));
+    expect(far.steps[5]!.verdict).toBe("blocked");
+    // Every step of every variant: never auto where the old classifier asked, except retract-then-travel at clearance.
+    for (const v of [wrong, far]) {
+      v.steps.forEach((s, i) => {
+        if (i !== 7) expect(RANK[s.verdict], `step ${i}`).toBeGreaterThanOrEqual(RANK[BEFORE[i]!]);
+      });
     }
   });
 });

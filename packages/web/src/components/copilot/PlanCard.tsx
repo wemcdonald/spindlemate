@@ -174,14 +174,15 @@ function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; cu
           {step.description}
           {!open && <code>{step.gcode.join(" · ")}</code>}
         </span>
-        <span className={`v ${VERDICT_CLS[v]}`} title={step.verdict.reasons.join("\n")}>
-          {VERDICT_LABEL[v]}
+        <span className={`v ${VERDICT_CLS[step.waitFor !== undefined && v === "auto" ? "confirm" : v]}`} title={[...(step.waitFor !== undefined ? [`Waits for you: ${step.waitFor}`] : []), ...step.verdict.reasons].join("\n")}>
+          {step.waitFor !== undefined && v !== "blocked" ? "waits for you" : VERDICT_LABEL[v]}
         </span>
       </button>
       {diff && <Diff lines={diff} />}
       {open && (
         <div className="step-b">
-          <pre className="gcode">{step.gcode.join("\n")}</pre>
+          {step.waitFor !== undefined && <div className="small">Waits for you: {step.waitFor}</div>}
+          {step.gcode.length > 0 && <pre className="gcode">{step.gcode.join("\n")}</pre>}
           {step.verdict.reasons.length > 0 && (
             <ul className="reasons">
               {step.verdict.reasons.map((r, i) => (
@@ -230,7 +231,8 @@ const LONG = 6;
  */
 export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanActions; busy: boolean }) {
   const s0 = plan.steps[0];
-  const firstAsks = s0 && (s0.verdict.verdict === "confirm" || plan.mode === "per_step") ? (s0.confirmPrompt ?? `${s0.description}.`) : undefined;
+  // A first step that waits for Will pauses after Run anyway, so the card doesn't ask it beside Run.
+  const firstAsks = s0 && s0.waitFor === undefined && (s0.verdict.verdict === "confirm" || plan.mode === "per_step") ? (s0.confirmPrompt ?? `${s0.description}.`) : undefined;
   const [expanded, setExpanded] = useState(false);
   const pause = plan.pause;
   const live = plan.status === "running" || plan.status === "paused";
@@ -252,7 +254,7 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
     run = [];
   };
   for (const s of plan.steps) {
-    const plain = s.verdict.verdict === "auto" && !diffs.has(s.index) && !(live && plan.current === s.index) && s.status !== "failed";
+    const plain = s.verdict.verdict === "auto" && s.waitFor === undefined && !diffs.has(s.index) && !(live && plan.current === s.index) && s.status !== "failed";
     if (fold && plain) run.push(s);
     else {
       flush();
