@@ -9,7 +9,7 @@ import type { Store } from "./store.js";
  * next). Reads are `config-get sd <key>`. A write is allowed only for a listed key and value, only
  * when the machine is connected, Idle and no plan is running, and always:
  *   1. reads the old value,
- *   2. saves a copy of the whole config.txt on the server,
+ *   2. keeps the old value in a file on the server (see backup()),
  *   3. sends `config-set sd <key> <value>`,
  *   4. reads the value back, and fails if it doesn't match,
  *   5. logs the old and new values.
@@ -21,7 +21,7 @@ export interface ConfigDriver {
   readonly lastStatus: MachineStatus | undefined;
   readonly uploading: boolean;
   readonly opts: { readOnly: boolean };
-  command(line: string, source: CommandSource, opts?: { expectReply?: boolean; hideReply?: boolean; quietMs?: number; timeoutMs?: number }): Promise<string[]>;
+  command(line: string, source: CommandSource): Promise<string[]>;
 }
 
 export interface MachineConfigDeps {
@@ -71,7 +71,7 @@ export class MachineConfigService {
     const before = await this.get(key);
     if (before === value) return { key, before, after: value, changed: false, backup: undefined };
 
-    const backup = await this.backup();
+    const backup = this.backup(key, before);
     const reply = await this.deps.driver.command(`config-set sd ${key} ${value}`, "ui");
     const text = reply.join(" ").trim();
     if (!/has been set to/i.test(text)) throw new Error(`config-set didn't confirm: ${text || "no reply"}`);
@@ -95,22 +95,16 @@ export class MachineConfigService {
     return r.value === undefined ? null : stripComment(r.value);
   }
 
-  /** Copy config.txt to the server before changing it. Refuses to write if the copy looks wrong. */
-  private async backup(): Promise<string> {
-    // The Z1 sends a file in bursts: wait up to 2 s of silence (not the usual 250 ms) and 60 s in all.
-    const raw = await this.deps.driver.command("cat /sd/config.txt -e", "ui", { hideReply: true, quietMs: 2000, timeoutMs: 60_000 });
-    const lines = raw.map((l) => l.replace(/\x04/g, "")).filter((l) => l.trim() !== "" && !/^ok\b/i.test(l));
-    const body = lines.join("\n");
-    const looksRight = lines.length >= 10 && !/file not found/i.test(body) && lines.some((l) => /^\s*[a-z_]+(\.[a-z0-9_]+)*\s+\S/i.test(l));
-    if (!looksRight) {
-      const first = (lines[0] ?? "").slice(0, 80);
-      this.deps.store.log("server", "config_backup_failed", { lines: lines.length, rawLines: raw.length, first }); // never the file itself
-      throw new Error(`couldn't back up config.txt first, so nothing was changed (the read gave ${lines.length} line${lines.length === 1 ? "" : "s"}${first ? `, starting "${first}"` : ""})`);
-    }
+  /**
+   * Keep the old value on the server before changing it. Not a copy of the whole file: `cat`
+   * answers "File not found" for every file on fw 1.0.12, and config-set changes only this one
+   * line, so the old value is what an undo needs. (A whole-file copy waits on the Z1's download.)
+   */
+  private backup(key: string, before: string | null): string {
     mkdirSync(this.deps.backupDir, { recursive: true });
-    const at = new Date(this.deps.now?.() ?? Date.now()).toISOString().replace(/[:.]/g, "-");
-    const path = join(this.deps.backupDir, `config-${at}.txt`);
-    writeFileSync(path, `${body}\n`);
+    const at = new Date(this.deps.now?.() ?? Date.now()).toISOString();
+    const path = join(this.deps.backupDir, `${at.replace(/[:.]/g, "-")}-${key}.json`);
+    writeFileSync(path, `${JSON.stringify({ key, before, at, note: before === null ? "the key was not in config.txt" : undefined })}\n`);
     return path;
   }
 }

@@ -49,6 +49,6 @@ export interface MachineConfigChange {
   after: string;
   /** false when the value was already set (nothing written, no backup). */
   changed: boolean;
-  /** Where the copy of config.txt taken before the write was saved (server side). */
+  /** The server file holding the old value, kept before the write. */
   backup: string | undefined;
 }

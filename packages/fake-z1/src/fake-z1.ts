@@ -430,11 +430,6 @@ export class FakeZ1 {
     this.text(`sd: ${key} has been set to ${value}\r\n`);
   }
 
-  /** config.txt as the machine would print it: the keys config-get knows, one per line. */
-  private configText(): string {
-    return ["# fake-z1 config.txt", "user_setting_start true", ...Object.entries(this.config).map(([k, v]) => `${k} ${v}`)].join("\n");
-  }
-
   private diagnose(): string {
     return `{S:${this.spindleRpm},12000,0,0,40,28|L:0,0|V:1,42|F:0,0|G:${this.light ? 1 : 0},0,0,0,0|T:${this.tool}|C:1|E:0,0,0,0,0,1,0,0|P:0,0|I:0|RSSI:-73}\n`;
   }
@@ -896,22 +891,12 @@ export class FakeZ1 {
 
   /** Tests: `cat` answers "File not found" for every file, as the Z1 on fw 1.0.12 does. */
   failCat = false;
-  /** Send config.txt in two bursts this far apart (the real Z1 pauses mid-file). */
-  configCatGapMs = 0;
 
   /** `cat file [limit] [-e]` (SimpleShell.cpp cat_command): the file's text, up to `limit` lines. */
   private cmdCat(args: string[]): void {
     const pos = args.filter((a) => !a.startsWith("-"));
     const path = unescapePath(pos[0] ?? "");
     const limit = pos[1] !== undefined ? Number(pos[1]) : -1;
-    if (path === "/sd/config.txt" && !this.failCat) {
-      const lines = this.configText().split("\n");
-      if (this.configCatGapMs <= 0) return this.text(`${lines.join("\n")}\n`);
-      const half = Math.ceil(lines.length / 2);
-      this.text(`${lines.slice(0, half).join("\n")}\n`);
-      setTimeout(() => this.text(`${lines.slice(half).join("\n")}\n`), this.configCatGapMs);
-      return;
-    }
     const f = this.sd.get(path);
     if (!f || f.dir || this.failCat) return this.text(`File not found: ${path}\r\n`);
     if (!f.data) return this.text(`; fake-z1 has no content for ${path}\n`);

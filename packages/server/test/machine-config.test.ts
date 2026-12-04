@@ -1,5 +1,5 @@
 /**
- * Settings → Camera writes the Z1's config.txt: read, back up, config-set, read back, log.
+ * Settings → Camera writes the Z1's config.txt: read, keep the old value, config-set, read back, log.
  * Real driver + fake-z1, and the HTTP routes through buildApp.
  */
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
@@ -48,8 +48,6 @@ async function setup(o: { lock?: string; readOnly?: boolean } = {}) {
   const settings = new Settings(store.db);
   const library = new Library(store.db, mkdtempSync(join(tmpdir(), "mc-lib-")), () => undefined);
   const backupDir = join(mkdtempSync(join(tmpdir(), "mc-cfg-")), "backups");
-  const texts: string[] = [];
-  driver.on("text", (t) => texts.push(t));
   const machineConfig = new MachineConfigService({ driver, store, backupDir, manualLock: () => o.lock });
   const app = await buildApp({
     driver,
@@ -71,12 +69,12 @@ async function setup(o: { lock?: string; readOnly?: boolean } = {}) {
     const res = await app.inject({ method, url, ...(body !== undefined ? { payload: body as object } : {}) });
     return { status: res.statusCode, body: JSON.parse(res.body) as T };
   };
-  return { fake, driver, store, backupDir, json, texts };
+  return { fake, driver, store, backupDir, json };
 }
 
 describe("machine config (Settings → Camera stream size)", () => {
   it("reads the stream size, writes a new one after backing up config.txt, and logs it", async () => {
-    const { fake, store, backupDir, json, texts } = await setup();
+    const { fake, store, backupDir, json } = await setup();
     const r = await json<MachineConfigValues>("GET", `/api/machine-config?key=${CAMERA_STREAM_KEY}`);
     expect(r.body.values).toEqual([{ key: CAMERA_STREAM_KEY, value: "11" }]);
 
@@ -84,10 +82,9 @@ describe("machine config (Settings → Camera stream size)", () => {
     expect(w.status).toBe(200);
     expect(w.body).toMatchObject({ key: CAMERA_STREAM_KEY, before: "11", after: "13", changed: true });
     expect(fake.config[CAMERA_STREAM_KEY]).toBe("13");
-    // the backup holds the old value, and the whole file didn't flood the console
+    // the old value is kept on the server first
     expect(w.body.backup?.startsWith(backupDir)).toBe(true);
-    expect(readFileSync(w.body.backup!, "utf8")).toContain(`${CAMERA_STREAM_KEY} 11`);
-    expect(texts.some((t) => t.includes("user_setting_start"))).toBe(false);
+    expect(JSON.parse(readFileSync(w.body.backup!, "utf8"))).toMatchObject({ key: CAMERA_STREAM_KEY, before: "11" });
     expect(store.recent().find((e) => e.type === "machine_config_changed")?.payload).toMatchObject({ key: CAMERA_STREAM_KEY, before: "11", after: "13" });
 
     // the same value again: nothing written, no backup
@@ -96,19 +93,15 @@ describe("machine config (Settings → Camera stream size)", () => {
     expect(again.body.backup).toBeUndefined();
   });
 
-  it("waits out a pause mid-file when backing up, and says what it got when the read is short", async () => {
-    const { fake, json, store } = await setup();
-    fake.configCatGapMs = 800; // longer than the usual 250 ms reply gap
+  it("adds the line when config.txt doesn't have the key yet, and keeps that it was missing", async () => {
+    const { fake, json } = await setup();
+    delete fake.config[CAMERA_STREAM_KEY];
+    const r = await json<MachineConfigValues>("GET", `/api/machine-config?key=${CAMERA_STREAM_KEY}`);
+    expect(r.body.values).toEqual([{ key: CAMERA_STREAM_KEY, value: null }]);
     const w = await json<MachineConfigChange>("PUT", "/api/machine-config", { key: CAMERA_STREAM_KEY, value: "12" });
-    expect(w.status).toBe(200);
-    expect(readFileSync(w.body.backup!, "utf8").trim().split("\n").length).toBeGreaterThanOrEqual(15);
-
-    fake.failCat = true;
-    const bad = await json<{ error: string }>("PUT", "/api/machine-config", { key: CAMERA_STREAM_KEY, value: "13" });
-    expect(bad.status).toBe(502);
-    expect(bad.body.error).toMatch(/couldn't back up config.txt first, so nothing was changed \(the read gave 1 line, starting "File not found/);
+    expect(w.body).toMatchObject({ before: null, after: "12", changed: true });
     expect(fake.config[CAMERA_STREAM_KEY]).toBe("12");
-    expect(store.recent().find((e) => e.type === "config_backup_failed")?.payload).toMatchObject({ lines: 1 });
+    expect(JSON.parse(readFileSync(w.body.backup!, "utf8"))).toMatchObject({ before: null, note: "the key was not in config.txt" });
   });
 
   it("refuses other keys, other sizes and key-shaped injections", async () => {

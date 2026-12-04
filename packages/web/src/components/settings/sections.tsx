@@ -246,6 +246,8 @@ export function CameraSection() {
   const [choice, setChoice] = useState<number>(CAMERA_STREAM_DEFAULT);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string | undefined>(undefined);
+  /** What Undo puts back after a change (null: the key wasn't in config.txt, so the Z1 default). */
+  const [undo, setUndo] = useState<number | null | undefined>(undefined);
 
   const read = async () => {
     setReadError(undefined);
@@ -265,19 +267,30 @@ export function CameraSection() {
     if (idle && current === undefined) void read();
   }, [idle]);
 
-  const submit = async () => {
+  const write = async (code: number, isUndo: boolean) => {
     setBusy(true);
     setSaved(undefined);
     try {
-      const r = await api<MachineConfigChange>("PUT", "/api/machine-config", { key: CAMERA_STREAM_KEY, value: String(choice) });
-      setCurrent(Number(r.after));
-      setSaved(r.changed ? `Set to ${framesizeLabel(Number(r.after))}. The old config.txt was saved on the server first.` : "Already set to that.");
-      if (r.changed) addToast({ level: "success", title: "Camera size saved on the Z1", body: "If the picture doesn't change size, restart the Z1." });
+      const r = await api<MachineConfigChange>("PUT", "/api/machine-config", { key: CAMERA_STREAM_KEY, value: String(code) });
+      const after = Number(r.after);
+      setCurrent(after);
+      setChoice(after);
+      if (!r.changed) setSaved("Already set to that.");
+      else if (isUndo) {
+        setUndo(undefined);
+        setSaved(`Back to ${framesizeLabel(after)}.`);
+      } else {
+        const before = r.before === null ? null : Number(r.before);
+        setUndo(before === null || CAMERA_STREAM_CHOICES.includes(before) ? before : undefined);
+        setSaved(`Set to ${framesizeLabel(after)}. The old value (${r.before === null ? "not set" : framesizeLabel(Number(r.before))}) is kept on the server.`);
+        addToast({ level: "success", title: "Camera size saved on the Z1", body: "If the picture doesn't change size, restart the Z1." });
+      }
     } catch (e) {
       addToast({ level: "error", title: "Camera size not changed", body: errorMessage(e) });
     }
     setBusy(false);
   };
+  const submit = () => write(choice, false);
 
   const options = [...CAMERA_STREAM_CHOICES];
   if (typeof current === "number" && !options.includes(current)) options.unshift(current);
@@ -306,13 +319,18 @@ export function CameraSection() {
       </div>
       <p className="dim small">
         Saved in the Z1's config.txt (<code className="mono">{CAMERA_STREAM_KEY}</code>), so Makera's apps see it too. Bigger pictures cost WiFi bandwidth and frame rate. Only
-        while the Z1 is Idle; a copy of config.txt is kept on the server before each change.
+        while the Z1 is Idle; the old value is kept on the server before each change.
       </p>
       {saved && <p className="small">{saved}</p>}
       <div className="btnrow">
         {readError && (
           <button className="ghost" disabled={!idle} onClick={() => void read()}>
             Read again
+          </button>
+        )}
+        {undo !== undefined && (
+          <button className="ghost" disabled={busy || !idle} onClick={() => void write(undo ?? CAMERA_STREAM_DEFAULT, true)}>
+            Undo (back to {framesizeLabel(undo ?? CAMERA_STREAM_DEFAULT)})
           </button>
         )}
         <button className="active" disabled={busy || !idle || current === undefined || choice === current} onClick={() => void submit()}>

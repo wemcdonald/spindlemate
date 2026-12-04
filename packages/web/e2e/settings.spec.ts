@@ -143,11 +143,13 @@ test("Camera: the stream size is read from the Z1's config.txt and saved back to
   await expect(saveBtn).toBeDisabled(); // nothing changed yet
   await size.selectOption("13");
   await saveBtn.click();
-  await expect(settings).toContainText("Set to 1280×720 (HD).");
+  await expect(settings).toContainText("Set to 1280×720 (HD). The old value (800×600 (SVGA)) is kept on the server.");
   await expect(settings).toContainText("Now 1280×720 (HD)");
   await page.screenshot({ path: `${OUT}settings-camera.png` });
   const back = (await (await page.request.get(`${base()}/api/machine-config?key=mainboard.video_stream_framesize`)).json()) as { values: { value: string }[] };
   expect(back.values[0]?.value).toBe("13");
-  // put it back for the other tests
-  await page.request.put(`${base()}/api/machine-config`, { data: { key: "mainboard.video_stream_framesize", value: "11" } });
+  // Undo puts the old value back (and leaves the fake as the other tests expect it)
+  await settings.getByRole("button", { name: "Undo (back to 800×600 (SVGA))" }).click();
+  await expect(settings).toContainText("Back to 800×600 (SVGA).");
+  await expect(settings.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
 });
