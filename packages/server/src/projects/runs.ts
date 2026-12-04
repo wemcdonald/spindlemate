@@ -323,6 +323,8 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   private preflights = new Map<string, PreflightResult & { path: string }>();
   private adjusts = new SavedMap<string, PreparedAdjust>(() => this.saveInflight());
   private adhoc = new SavedMap<string, PreparedAdjust>(() => this.saveInflight());
+  /** Copilot's "this step was done / skip it" notes, waiting for Will (mark_op requests). */
+  private marks = new Map<string, { status: "passed" | "skipped"; reason: string; by: Actor }>();
   private startedBy = new SavedMap<string, Actor>(() => this.saveInflight());
   /** The setup of the last machine step started (for "is that setup mounted?"). In memory only. */
   private lastMachineSetup: { processId: string; setupId: string; name: string } | undefined;
@@ -450,7 +452,94 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       const [runId, piece, opId] = key.split("|") as [string, string, string];
       out.push({ kind: "approve_adjust", runId, piece: Number(piece), opId, diff: a.diff });
     }
+    for (const [key, m] of this.marks) {
+      const [runId, piece, opId] = key.split("|") as [string, string, string];
+      const run = this.runs.get(runId);
+      const op = run ? this.processOf(run).ops.find((o) => o.id === opId) : undefined;
+      out.push({ kind: "mark_op", runId, piece: Number(piece), opId, title: op ? `${op.label} ${op.title}` : opId, status: m.status, reason: m.reason });
+    }
     return out;
+  }
+
+  // ---------- work done outside the run (copilot plans, by hand) ----------
+
+  /** Which open run and piece a step belongs to: the run given, else the most recent open run with that step; its current piece. */
+  resolveStep(opId: string, runId?: string | undefined, piece?: number | undefined): { runId: string; piece: number } {
+    const runs = runId ? [this.mustOpen(runId)] : this.open().filter((r) => (r.status === "active" || r.status === "paused") && this.processOf(r).ops.some((o) => o.id === opId)).sort((a, b) => b.updatedAt - a.updatedAt);
+    const run = runs[0];
+    if (!run) throw new Error(`No open run has a step ${opId}`);
+    if (!this.processOf(run).ops.some((o) => o.id === opId)) throw new Error(`Run ${run.name} has no step ${opId}`);
+    const p = piece ?? run.cursor?.piece ?? run.pieces.find((t) => t.status !== "done" && t.status !== "scrapped")?.pieceNo;
+    if (p === undefined) throw new Error(`Run ${run.name} has no piece left`);
+    return { runId: run.id, piece: p };
+  }
+
+  /** The copilot asks to mark a step done or skipped; it shows in the Now bar for Will to confirm. */
+  requestMark(opId: string, status: "passed" | "skipped", reason: string, by: Actor, at: { runId?: string | undefined; piece?: number | undefined } = {}): { runId: string; piece: number; opId: string } {
+    const why = reason.trim();
+    if (!why) throw new Error("Say what was done, or why to skip it");
+    const { runId, piece } = this.resolveStep(opId, at.runId, at.piece);
+    const c = this.ctx(runId, piece, opId);
+    if (c.rec.status === "running") throw new Error(`${c.op.label} is running in the run; it will finish there`);
+    if (FINISHED.has(c.rec.status)) throw new Error(`${c.op.label} is already ${c.rec.status} on piece ${piece}`);
+    this.marks.set(keyOf(runId, piece, opId), { status, reason: why, by });
+    this.log("run.op.mark_requested", this.tag(c, { status, reason: why, by }));
+    this.refresh();
+    return { runId, piece, opId };
+  }
+
+  /** Will answers a mark_op request. */
+  answerMark(runId: string, piece: number, opId: string, ok: boolean): Promise<void> {
+    return this.serial(runId, async () => {
+      const key = keyOf(runId, piece, opId);
+      const m = this.marks.get(key);
+      if (!m) throw new Error("That request is gone");
+      this.marks.delete(key);
+      if (!ok) {
+        this.refresh();
+        return;
+      }
+      await this.markOp(this.ctx(runId, piece, opId), m.status, m.reason, {}, undefined, m.by);
+    });
+  }
+
+  /** Record a step as done (values and gates as if the run had done it) or skipped, then move the run on. */
+  private async markOp(c: Ctx, status: "passed" | "skipped", note: string, values: Record<string, number>, planId: string | undefined, by: Actor): Promise<void> {
+    if (planId && !c.rec.planIds.includes(planId)) c.rec.planIds.push(planId);
+    c.rec.note = note;
+    c.rec.startedAt ??= Date.now();
+    this.marks.delete(c.key);
+    if (status === "skipped") {
+      c.rec.status = "skipped";
+      c.rec.finishedAt = Date.now();
+      this.log("run.op.skipped", this.tag(c, { reason: note, by }));
+      if (c.run.status === "active") await this.advance(c.run);
+      else this.touch(c.run);
+      return;
+    }
+    if (c.run.status === "active") return this.finishOp(c, values);
+    // a paused run: record it without moving the cursor
+    Object.assign(c.rec.values, values);
+    c.rec.status = "passed";
+    c.rec.finishedAt = Date.now();
+    this.log("run.op.passed", this.tag(c, { values: c.rec.values, by }));
+    this.touch(c.run);
+  }
+
+  /** A plan that said which step it does ended cleanly: that step is done, with the plan's captures. */
+  private onPlanForOp(p: Plan & { forOp: NonNullable<Plan["forOp"]> }): void {
+    let at: { runId: string; piece: number };
+    try {
+      at = this.resolveStep(p.forOp.opId, p.forOp.runId, p.forOp.piece);
+    } catch (e) {
+      this.log("run.op.forop_unmatched", { plan: p.id, forOp: p.forOp, error: (e as Error).message });
+      return;
+    }
+    void this.serial(at.runId, async () => {
+      const c = this.ctx(at.runId, at.piece, p.forOp.opId);
+      if (c.rec.planIds.includes(p.id) || FINISHED.has(c.rec.status) || c.rec.status === "running") return;
+      await this.markOp(c, "passed", `Done by ${p.source} plan "${p.title}"`, flattenCaptures(p.results), p.id, p.source);
+    });
   }
 
   /** Ops in unfinished runs of this part that still need a file (for pull safety and diff summaries). */
@@ -1187,6 +1276,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   }
 
   private onPlan(p: Plan): void {
+    if (p.forOp && p.status === "done" && !this.planWatch.has(p.id)) return this.onPlanForOp(p as Plan & { forOp: NonNullable<Plan["forOp"]> });
     const w = this.planWatch.get(p.id);
     if (!w || !PLAN_FINAL.has(p.status)) return;
     this.planWatch.delete(p.id);

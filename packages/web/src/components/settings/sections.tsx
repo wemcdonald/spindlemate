@@ -73,6 +73,8 @@ export function SafetySection({ safety }: { safety: SafetyConfig }) {
     confirm: Object.fromEntries(CONFIRM_LABELS.map(([k]) => [k, safety.confirm[k] ?? true])) as Record<ConfirmCategory, boolean>,
     denylist: safety.denylist,
     requireProbeCheck: safety.requireProbeCheck !== false,
+    useKnownSurfaces: safety.useKnownSurfaces !== false,
+    repeats: safety.repeats ?? "fewer_stops",
   }));
   const [newDeny, setNewDeny] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,6 +96,8 @@ export function SafetySection({ safety }: { safety: SafetyConfig }) {
       confirm: d.confirm,
       denylist: d.denylist,
       ...(d.requireProbeCheck ? {} : { requireProbeCheck: false }),
+      useKnownSurfaces: d.useKnownSurfaces,
+      repeats: d.repeats,
     };
     await save("safety", body, "Safety");
     setBusy(false);
@@ -156,6 +160,36 @@ export function SafetySection({ safety }: { safety: SafetyConfig }) {
       <div className="dim small">
         The check (M492.3) only passes within 10 s of the probe touching something, so it can fail for a probe that works. Any real touch clears it (a probe
         contact, or measuring the probe on the tool setter). Turn this off if your probe still can't pass it.
+      </div>
+      <div className="dim small">Earned trust</div>
+      <div className="checks">
+        <label className="check">
+          <input type="checkbox" checked={d.useKnownSurfaces} onChange={(e) => setD({ ...d, useKnownSurfaces: e.target.checked })} />
+          Trust surfaces the probe just measured
+        </label>
+      </div>
+      <div className="dim small">
+        After a probe touch, a fast move down that stays 2 mm above that spot, or a probe that ends within 3 mm past it, runs without asking. Forgotten after 30 min, an
+        alarm, a reset, a tool change or a new tool length.
+      </div>
+      <div className="checks" role="radiogroup" aria-label="Repeats">
+        {(
+          [
+            ["ask", "Repeats: ask every time"],
+            ["fewer_stops", "Repeats: fewer stops on a clean repeat"],
+            ["run_when_asked", "Repeats: …and run one without approval when I say so"],
+          ] as const
+        ).map(([k, label]) => (
+          <label key={k} className="check">
+            <input type="radio" name="repeats" checked={d.repeats === k} onChange={() => setD({ ...d, repeats: k })} />
+            {label}
+          </label>
+        ))}
+      </div>
+      <div className="dim small">
+        A clean repeat is the copilot's plan done again with small changes (X/Y within 2 mm, Z within 0.5 mm, A, slower feeds), same tool, tool length and work origin,
+        within 2 h of the original and with no alarm since. The server checks it. It skips the stops the original had; the spindle, cuts, tool changes and offset
+        writes always ask. "Without approval" needs two clean runs and your say-so in the chat.
       </div>
       <div className="dim small">Always blocked (command prefixes)</div>
       <div className="chips">

@@ -12,7 +12,7 @@ import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource 
 import { escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
 import { PlanService } from "./plans.js";
 import { safetyClassifier } from "./classifier.js";
-import { liveSnapshot } from "./snapshot.js";
+import { liveSnapshot, mountedSetup } from "./snapshot.js";
 import { Copilot } from "./copilot/copilot.js";
 import { effectiveAiSettings, providerFromSettings } from "./copilot/factory.js";
 import { registerCopilot } from "./copilot/register.js";
@@ -26,7 +26,7 @@ import { registerProjects } from "./projects/register.js";
 import { copilotDraftTools, withDraftContext } from "./onboarding/copilot.js";
 import { createOnboarding } from "./onboarding/plugin.js";
 import { copilotAgentHooks, copilotProjectTools, mcpHolder, mcpProjectTools, ProjectViews } from "./projects/tools.js";
-import type { JobState, WcsSlot } from "@mc/protocol";
+import type { JobState, Setup, WcsSlot } from "@mc/protocol";
 
 const env = process.env;
 const readOnly = env["READ_ONLY"] !== "0";
@@ -62,7 +62,12 @@ const plans: PlanService = new PlanService({
   classifier: safetyClassifier,
   safety: () => settings.get("safety"),
   approvalMode: () => settings.get("approvalMode"),
-  snapshot: () => liveSnapshot(driver, machineState),
+  snapshot: () =>
+    liveSnapshot(driver, machineState, {
+      surfaces: () => machineState.surfaces,
+      setup: () => currentSetup(),
+      wcsZRebased: (wcs) => machineState.wcsZRebased(wcs),
+    }),
   parseProbe: parseProbeLine,
   readOnly: () => readOnly,
   readWcs: async (wcs) => {
@@ -110,6 +115,17 @@ const projects = createProjects({
   },
 });
 const projectViews = new ProjectViews(projects, readWcs);
+
+/** The setup on the machine per the active runs (for the A-axis check); see mountedSetup. */
+function currentSetup(): Setup | undefined {
+  return mountedSetup(projects.runs.open(), (run) => {
+    try {
+      return projects.runs.processOf(run);
+    } catch {
+      return undefined;
+    }
+  });
+}
 
 // AI settings: the settings store wins; env (AI_*) fills fields left unset (e.g. effort, fallbacks).
 const aiSettings = () => effectiveAiSettings(settings.get("ai"));

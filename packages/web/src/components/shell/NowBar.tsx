@@ -42,7 +42,7 @@ function Segments({ segs, wide }: { segs: OpSegment[]; wide?: boolean }) {
   return (
     <span className={`nb-segs ${wide ? "wide" : ""}`} aria-hidden="true">
       {segs.map((g) => (
-        <i key={g.opId} className={`${g.state} ${g.newSetup ? "brk" : ""}`} title={`${g.label} ${g.title}: ${g.state}`} />
+        <i key={g.opId} className={`${g.state} ${g.newSetup ? "brk" : ""}`} title={`${g.label} ${g.title}: ${g.state}${g.note ? ` · ${g.note}` : ""}`} />
       ))}
     </span>
   );
@@ -268,7 +268,12 @@ function PhoneBar() {
           {open ? "▴" : "▾"}
         </span>
       </button>
-      {!open && primary && <ActionButton a={primary} />}
+      {!open && primary && !top.read && <ActionButton a={primary} />}
+      {!open && top.read && (
+        <button className="small" onClick={() => setOpen(true)} title="Read it first: the buttons are inside">
+          Read
+        </button>
+      )}
       {top.progress && !open && <i className="nb-pbar" style={{ width: `${top.progress.pct}%` }} aria-hidden="true" />}
       {open && (
         <div className="nb-sheet">

@@ -1,6 +1,8 @@
-import { DEFAULT_SAFETY_CONFIG, type ConfirmCategory, type SafetyConfig, type Vec3 } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, TRUST_DEFAULTS, type ConfirmCategory, type SafetyConfig, type Vec3 } from "@mc/protocol";
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+/** A non-negative finite number, else the default (also for NaN or a negative value). */
+const nonNeg = (v: unknown, d: number): number => (finite(v) && v >= 0 ? v : d);
 
 function vec(v: unknown, base: Vec3): Vec3 {
   if (typeof v !== "object" || v === null) return { ...base };
@@ -28,5 +30,12 @@ export function resolveConfig(partial: Partial<SafetyConfig> | undefined): Safet
     denylist: Array.isArray(p.denylist) ? p.denylist.filter((e): e is string => typeof e === "string") : [...d.denylist],
     positionTolerance: finite(p.positionTolerance) && p.positionTolerance >= 0 ? p.positionTolerance : d.positionTolerance,
     requireProbeCheck: typeof p.requireProbeCheck === "boolean" ? p.requireProbeCheck : true,
+    useKnownSurfaces: typeof p.useKnownSurfaces === "boolean" ? p.useKnownSurfaces : true,
+    surfaceRadius: nonNeg(p.surfaceRadius, TRUST_DEFAULTS.surfaceRadius),
+    surfaceClearance: nonNeg(p.surfaceClearance, TRUST_DEFAULTS.surfaceClearance),
+    probeOvertravel: nonNeg(p.probeOvertravel, TRUST_DEFAULTS.probeOvertravel),
+    surfaceTtlMs: nonNeg(p.surfaceTtlMs, TRUST_DEFAULTS.surfaceTtlMs),
+    rotaryClearance: nonNeg(p.rotaryClearance, TRUST_DEFAULTS.rotaryClearance),
+    rotaryMinRadius: nonNeg(p.rotaryMinRadius, TRUST_DEFAULTS.rotaryMinRadius),
   };
 }

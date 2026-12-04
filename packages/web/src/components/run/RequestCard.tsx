@@ -27,13 +27,15 @@ export function RequestCard({ request }: { request: HumanRequest }) {
   return <NowPointer key={key} r={request} />;
 }
 
-function NowPointer({ r }: { r: Extract<HumanRequest, { kind: "start_op" | "checklist" | "check" }> }) {
+function NowPointer({ r }: { r: Extract<HumanRequest, { kind: "start_op" | "checklist" | "check" | "mark_op" }> }) {
   const detail =
     r.kind === "start_op"
       ? [...r.blockedBy.map((b) => `Blocked: ${b}`), ...r.warnings].join(" · ")
       : r.kind === "checklist"
         ? r.items.join(" · ")
-        : r.question;
+        : r.kind === "mark_op"
+          ? r.reason
+          : r.question;
   return (
     <div className="rn-ask rn-ask-col rn-ptr" role="status">
       <b>{requestLabel(r)}</b>
@@ -62,6 +64,8 @@ export function requestLabel(r: HumanRequest): string {
       return "Check";
     case "gate_failed":
       return "Gate failed";
+    case "mark_op":
+      return r.status === "passed" ? "Copilot: mark done?" : "Copilot: skip?";
   }
 }
 

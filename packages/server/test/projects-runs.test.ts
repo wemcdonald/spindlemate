@@ -156,6 +156,41 @@ describe("RunEngine", () => {
     expect(t.store.recent(500).some((e) => e.type === "offset.change")).toBe(true);
   });
 
+  it("a plan that says which step it does marks that step done when it ends cleanly, and the run moves on", async () => {
+    const t = await setup();
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    expect(req(t, run.id)).toMatchObject({ kind: "checklist", opId: "op10" });
+    // a copilot plan that did op10 (it didn't come from the run)
+    const plan = await t.plans.submit({ title: "Chuck and check", summary: "s", steps: [{ description: "Absolute mode", gcode: ["G90"] }], forOp: { opId: "op10" } }, "copilot", { preApproved: true });
+    expect(plan.forOp).toEqual({ opId: "op10" });
+    await until(() => t.projects.runs.get(run.id)!.pieces[0]!.ops.find((o) => o.opId === "op10")!.status === "passed");
+    const rec = t.projects.runs.get(run.id)!.pieces[0]!.ops.find((o) => o.opId === "op10")!;
+    expect(rec.planIds).toEqual([plan.id]);
+    expect(rec.note).toBe('Done by copilot plan "Chuck and check"');
+    expect(t.projects.runs.get(run.id)!.cursor?.opId).toBe("op20");
+    // the same plan seen again (a restart replays finished plans) changes nothing
+    expect(t.projects.runs.resolveStep("op10")).toEqual({ runId: run.id, piece: 1 });
+  });
+
+  it("run_mark_op: the copilot says a step was done; Will confirms in the Now bar, or says no", async () => {
+    const t = await setup();
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    expect(() => t.projects.runs.requestMark("op99", "passed", "done by hand", "copilot")).toThrow(/No open run has a step op99/);
+    t.projects.runs.requestMark("op10", "skipped", "Bar was already chucked", "copilot");
+    expect(t.projects.runs.requests()).toContainEqual({ kind: "mark_op", runId: run.id, piece: 1, opId: "op10", title: "Op 10 Chuck the bar", status: "skipped", reason: "Bar was already chucked" });
+    await t.projects.runs.answerMark(run.id, 1, "op10", false);
+    expect(t.projects.runs.requests().some((r) => r.kind === "mark_op")).toBe(false);
+    expect(t.projects.runs.get(run.id)!.pieces[0]!.ops[0]!.status).not.toBe("skipped");
+    t.projects.runs.requestMark("op10", "skipped", "Bar was already chucked", "copilot");
+    await t.projects.runs.answerMark(run.id, 1, "op10", true);
+    const rec = t.projects.runs.get(run.id)!.pieces[0]!.ops[0]!;
+    expect(rec).toMatchObject({ status: "skipped", note: "Bar was already chucked" });
+    expect(t.projects.runs.get(run.id)!.cursor?.opId).toBe("op20");
+    expect(() => t.projects.runs.requestMark("op10", "passed", "again", "copilot")).toThrow(/already skipped/);
+  });
+
   it("align loop: instructs with angle + trend until the gate passes", async () => {
     const t = await setup();
     // round 1: e = 0.5*sqrt(0.4^2 + 0) = 0.2 (high side at 180°); round 2: e = 0.03

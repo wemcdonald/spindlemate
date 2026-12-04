@@ -13,6 +13,8 @@
  *    position (research/rotary.md). The firmware can't report whether the module is mounted.
  *  - text `ERROR: ... Probe dead or not set ...` (M492.3, also the check at the end of M491/M6 for a
  *    probe tool) and alarm 12: probe signal check failed.
+ *  - `[PRB:x,y,z:1]` answering a G38.2/.3 sent by us: a known surface (top or side face) for the
+ *    safety checker, kept until anything could make it wrong (see `surfaces`).
  *
  * Reads `$#` + `M498` + `$G` on connect, every `idlePollMs` while Idle (never during a job or an
  * upload), and once the machine is Idle after any command that can change offsets or tools.
@@ -35,6 +37,7 @@ import {
   parseProbeCheck,
   probeKindOf,
   type ConnectionState,
+  type KnownSurface,
   type MachineStatus,
   type OffsetChange,
   type OffsetDiff,
@@ -102,6 +105,16 @@ type Axis = "x" | "y" | "z" | "a";
 
 /** Commands that can change offsets, TLO/REFMZ/TOOLMZ, the active tool or the active WCS. */
 const RELEVANT = /G\s*0*10(?![\d.])|G\s*0*92|M\s*0*6(?![\d.])|M\s*49[0-3]|T\s*-?\d|^play\b|G\s*0*38|M\s*495|M\s*480|^\$H|G\s*0*28|G\s*0*5[4-9]/i;
+/** Lines after which no known surface can be trusted: unlock, homing, reset, a tool change or measure, a relabel, a job, a config change. */
+const FORGETS_SURFACES = /^\$X\b|^\$H|G\s*0*28\.2|^<reset>|M\s*0*6(?![\d.])|M\s*0*49[013](?!\d)|^play\b|^config-(set|load|default|restore)\b|^upload\b/i;
+/** A G10 with a Z word: on the Z1 it zeroes TLO (re-bases REFMZ) without changing the tool. */
+const G10_Z = /G\s*0*10(?![\d.]).*Z\s*[-+]?[\d.]/i;
+/** How long after a G10 with Z a TLO change still counts as its re-base. */
+const REBASE_WINDOW_MS = 10_000;
+const MAX_SURFACES = 32;
+/** The `[PRB:…]` a G38 move prints (3 decimals); `$#` prints its repeat with 4. */
+const PROBE_REPLY = /^\[PRB:-?\d+\.\d{3},-?\d+\.\d{3},-?\d+\.\d{3}:[01]\]$/;
+
 /** Values from different sources differ in the last digit (status 3 dp, `$#` 4 dp). */
 const TOL = 6e-4;
 const WCS_TARGET = /^(G5[4-9](?:\.[1-3])?)\.([XYZA])$/;
@@ -139,6 +152,12 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
   private probeMeasure: { seenBusy: boolean } | undefined;
   /** A G38 probe move was sent and its `[PRB:…]` reply hasn't come yet. */
   private probeMoveSent = false;
+  /** Face a pending G38.2/.3 toward contact would touch (single-axis probes only). */
+  private probeFace: KnownSurface["normal"] | undefined;
+  /** Known surfaces, newest first. */
+  private known: KnownSurface[] = [];
+  /** Last G10 with a Z word we saw sent. */
+  private g10ZAt: number | undefined;
   /** Last time the machine was at a tool change (state Tool) or was asked to measure (M491). */
   private measuredAt = 0;
   /** The tool number changed with no tool change or measure around it (M493.2 relabels only). */
@@ -209,6 +228,59 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     return { ...this.wcsTable };
   }
 
+  /**
+   * Surfaces measured by probe touches, newest first, for the safety checker. Cleared by an alarm,
+   * unlock, reset, homing, a tool change / measure / relabel, a job, a config change, a lost link,
+   * a new tool number, or a TLO change that isn't a G10 re-base (in which case the surfaces keep
+   * their machine Z and take the new TLO: the tool, and so the machine-frame contact, is unchanged).
+   * Age is checked by the classifier (surfaceTtlMs).
+   */
+  get surfaces(): KnownSurface[] {
+    return this.known.map((s) => ({ ...s, point: { ...s.point } }));
+  }
+
+  /**
+   * The WCS's Z can't be trusted as a machine-frame height: the journal has a REFMZ change newer
+   * than the last change to `<wcs>.Z`. On the Z1 any G10 with Z re-bases REFMZ, which shifts every
+   * other WCS's Z readout by the old TLO.
+   */
+  wcsZRebased(wcs: string): boolean {
+    const last = this.changes({ targets: ["REFMZ", `${wcs}.Z`], limit: 1 })[0];
+    return last !== undefined && !last.diffs.some((d) => d.target === `${wcs}.Z`);
+  }
+
+  private forgetSurfaces(why: string): void {
+    // A probe move in flight can't produce a trusted contact after this either.
+    this.probeMoveSent = false;
+    this.probeFace = undefined;
+    if (this.known.length === 0) return;
+    this.known = [];
+    this.deps.store.log("machine", "surface.forget", { why });
+  }
+
+  private addSurface(p: { x: number; y: number; z: number }, normal: KnownSurface["normal"]): void {
+    const tool = this.toolState.tool;
+    const tlo = this.toolState.tlo;
+    if (tool === undefined || tlo === undefined) return;
+    const s: KnownSurface = { point: { x: p.x, y: p.y, z: p.z }, normal, tool, tlo, at: Date.now() };
+    // A new touch of the same face nearby replaces the old one.
+    this.known = [s, ...this.known.filter((o) => !(o.normal === normal && Math.hypot(o.point.x - p.x, o.point.y - p.y, o.point.z - p.z) < 1))].slice(0, MAX_SURFACES);
+    this.deps.store.log("machine", "surface.touch", s);
+  }
+
+  /** TLO moved: a G10-with-Z re-base keeps the surfaces (same tool); anything else forgets them. */
+  private tloChanged(prev: number | undefined, next: number): void {
+    if (prev === undefined || Math.abs(prev - next) <= TOL) return;
+    // one G10, one re-base: the next TLO change after it is the re-base, whatever we hold
+    const rebase = this.g10ZAt !== undefined && Date.now() - this.g10ZAt <= REBASE_WINDOW_MS;
+    this.g10ZAt = undefined;
+    if (this.known.length === 0) return;
+    if (rebase) {
+      this.known = this.known.map((s) => ({ ...s, tlo: next }));
+      this.deps.store.log("machine", "surface.rebase", { from: prev, to: next });
+    } else this.forgetSurfaces(`TLO changed ${fv(prev)} → ${fv(next)}`);
+  }
+
   /** For the classifier snapshot: undefined until the active tool is known (probing then blocked). */
   probeSnapshot(): SafetySnapshot["probe"] {
     if (this.toolState.tool === undefined) return undefined;
@@ -255,7 +327,10 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
         }
         if (off.tlo !== undefined) {
           vals["TLO"] = off.tlo;
-          if (this.deps.driver.lastStatus?.tool === undefined) this.toolState.tlo = off.tlo;
+          if (this.deps.driver.lastStatus?.tool === undefined) {
+            this.tloChanged(this.toolState.tlo, off.tlo);
+            this.toolState.tlo = off.tlo;
+          }
         }
         let table: ReturnType<typeof parseM498> | undefined;
         try {
@@ -270,7 +345,10 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
           if (table.refMz !== undefined) this.toolState.refMz = table.refMz;
           if (this.deps.driver.lastStatus?.tool === undefined) {
             if (table.tool !== undefined) this.setTool(table.tool);
-            if (table.tlo !== undefined && off.tlo === undefined) this.toolState.tlo = table.tlo;
+            if (table.tlo !== undefined && off.tlo === undefined) {
+              this.tloChanged(this.toolState.tlo, table.tlo);
+              this.toolState.tlo = table.tlo;
+            }
           }
         }
         try {
@@ -312,18 +390,26 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     // (Re)connected: read everything, so changes made while we were away (Studio, pendant) show up.
     if (c === "connected" && prev !== "connected" && prev !== "stale") this.scheduleRefresh(this.opts.settleMs);
     if (c === "disconnected" || c === "released" || c === "busy") {
+      // someone else may drive the machine while we can't see it
+      this.forgetSurfaces(`link ${c}`);
       this.refreshPending = true;
       this.rotaryRead = false; // another machine (or a changed config) may answer next time
     }
   }
 
   private onSent(line: string, source: CommandSource): void {
+    const t = line.trim();
+    if (FORGETS_SURFACES.test(t)) this.forgetSurfaces(t);
     if (source === "server" && !/^play\b/i.test(line)) return; // our own reads
+    if (G10_Z.test(t)) this.g10ZAt = Date.now();
     // Measuring a probe on the tool setter touches it, and the firmware's own M492.3 at the end then passes.
     if (/^M\s*0*491(?![\d.])/i.test(line.trim()) ? probeKindOf(this.toolState.tool) !== undefined : /M\s*0*6(?![\d.])/i.test(line) && /T\s*(0|9999)(?![\d.])/i.test(line)) {
       this.probeMeasure = { seenBusy: false };
     }
-    if (/G\s*0*38\.[2-5]/i.test(line)) this.probeMoveSent = true;
+    if (/G\s*0*38\.[2-5]/i.test(line)) {
+      this.probeMoveSent = true;
+      this.probeFace = probeFace(line);
+    }
     if (/M\s*0*491(?![\d.])|M\s*0*6(?![\d.])/i.test(line)) {
       this.measuredAt = Date.now();
       this.unmeasured = undefined;
@@ -345,11 +431,16 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       this.markProbeDead(line.trim());
       return;
     }
-    // `$#` repeats the last probe result too, so only the PRB line that answers a probe move counts.
-    const prb = parseProbeLine(line);
+    // `$#` repeats the last probe result too (4 decimals, SimpleShell.cpp:1478), so only the PRB line
+    // that answers a probe move (3 decimals, ZProbe.cpp:599) counts.
+    const prb = PROBE_REPLY.test(line.trim()) ? parseProbeLine(line) : undefined;
     if (prb && this.probeMoveSent) {
       this.probeMoveSent = false;
-      if (prb.success) this.markProbeAlive("Probe made contact");
+      if (prb.success) {
+        this.markProbeAlive("Probe made contact");
+        if (this.probeFace !== undefined) this.addSurface(prb, this.probeFace);
+      }
+      this.probeFace = undefined;
     }
   }
 
@@ -362,9 +453,13 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       this.jobEndedAt = now;
       this.refreshPending = true; // job end: offsets may have changed inside the file
     }
+    if (s.state === "Alarm") this.forgetSurfaces(`alarm${s.haltReason !== undefined ? ` ${s.haltReason}` : ""}`);
     if (s.tool) {
       this.setTool(s.tool.number);
-      if (this.toolState.tlo === undefined || Math.abs(this.toolState.tlo - s.tool.tlo) > TOL) this.toolState.tlo = s.tool.tlo;
+      if (this.toolState.tlo === undefined || Math.abs(this.toolState.tlo - s.tool.tlo) > TOL) {
+        this.tloChanged(this.toolState.tlo, s.tool.tlo);
+        this.toolState.tlo = s.tool.tlo;
+      }
       // While a re-read is due (a relevant command was just sent), let it pick up TLO together with
       // the WCS / REFMZ values so one command gives one change record.
       if (!this.refreshPending && !this.refreshing) this.ingest({ TLO: s.tool.tlo }, now);
@@ -418,6 +513,7 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       this.unmeasured = { tool: t, prev, at: Date.now() };
     }
     this.toolState.tool = t;
+    this.forgetSurfaces(`tool T${prev ?? "?"} → T${t}`);
     const which = probeKindOf(t);
     this.probeState = {
       registered: which !== undefined,
@@ -708,6 +804,26 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
 }
 
 const undoBlurb = "(TLO, TOOLMZ and REFMZ are set by measuring the tool: M491 or a tool change; G92 with G92.1)";
+
+/**
+ * The face a G38.2/.3 (toward contact) touches, from its single axis word: on the Z1 the word is a
+ * signed distance, so its sign is the direction (relative even under G90, like the interpreter's
+ * G38 model in gcode/src/interpreter.ts). Z- touches a top ("+z"); X+ touches a face whose
+ * outward normal is -X. Undefined for probes away (.4/.5), several axes, or no axis.
+ */
+export function probeFace(line: string): KnownSurface["normal"] | undefined {
+  const u = line.toUpperCase().replace(/\(.*?\)|;.*$/g, "");
+  if (!/G\s*0*38\.[23](?![\d])/.test(u)) return undefined;
+  const moved: { axis: "x" | "y" | "z"; v: number }[] = [];
+  for (const axis of ["x", "y", "z"] as const) {
+    const m = new RegExp(`${axis.toUpperCase()}\\s*([-+]?\\d*\\.?\\d+)`).exec(u);
+    const v = m ? Number(m[1]) : 0;
+    if (Number.isFinite(v) && v !== 0) moved.push({ axis, v });
+  }
+  if (moved.length !== 1) return undefined;
+  const { axis, v } = moved[0]!;
+  return `${v < 0 ? "+" : "-"}${axis}` as KnownSurface["normal"];
+}
 
 function isUndoableTarget(t: string): boolean {
   const m = WCS_TARGET.exec(t);

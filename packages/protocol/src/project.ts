@@ -366,7 +366,9 @@ export type HumanRequest =
   | { kind: "approve_adjust"; runId: string; piece: number; opId: string; diff: OffsetDiff[] }
   | { kind: "align"; runId: string; piece: number; opId: string; round: number; magnitude: number; angleDeg: number | undefined; instruction: string; trend: number[] }
   | { kind: "check"; runId: string; piece: number; opId: string; question: string }
-  | { kind: "gate_failed"; runId: string; piece: number; opId: string; failures: string[] };
+  | { kind: "gate_failed"; runId: string; piece: number; opId: string; failures: string[] }
+  /** The copilot says a step was done (or should be skipped) outside the run; Will confirms. */
+  | { kind: "mark_op"; runId: string; piece: number; opId: string; title: string; status: "passed" | "skipped"; reason: string };
 
 // ---------------------------------------------------------------------------
 // Machine-state extensions
@@ -491,6 +493,8 @@ export type ProjectClientMessage =
   | { type: "opCheckAnswer"; runId: string; piece: number; opId: string; ok: boolean }
   | { type: "opOverride"; runId: string; piece: number; opId: string; reason: string }
   | { type: "opRetry"; runId: string; piece: number; opId: string }
+  /** Answer a copilot's mark_op request. */
+  | { type: "opMarkAnswer"; runId: string; piece: number; opId: string; ok: boolean }
   | { type: "pieceScrap"; runId: string; piece: number; reason: string }
   /** Move a run's remaining pieces to a newer process version (undefined = latest). */
   | { type: "runAdoptProcess"; runId: string; version: number | undefined }

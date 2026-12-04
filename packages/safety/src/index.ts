@@ -7,3 +7,4 @@
  */
 export { classifyPlan, classifyStep, defaultConfirmPrompt } from "./classify.js";
 export { resolveConfig } from "./config.js";
+export { DEFAULT_REPEAT_TOLERANCE, matchRepeat, REPEATABLE, type PreviousStep, type RepeatResult, type RepeatTolerance } from "./repeat.js";

@@ -174,9 +174,15 @@ function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; cu
           {step.description}
           {!open && <code>{step.gcode.join(" · ")}</code>}
         </span>
-        <span className={`v ${VERDICT_CLS[step.waitFor !== undefined && v === "auto" ? "confirm" : v]}`} title={[...(step.waitFor !== undefined ? [`Waits for you: ${step.waitFor}`] : []), ...step.verdict.reasons].join("\n")}>
-          {step.waitFor !== undefined && v !== "blocked" ? "waits for you" : VERDICT_LABEL[v]}
-        </span>
+        {step.trusted && v === "confirm" && step.waitFor === undefined ? (
+          <span className="v ok" title={["Clean repeat: this step asked last time and ran cleanly, so it doesn't ask now.", ...step.verdict.reasons].join("\n")}>
+            safe on repeat
+          </span>
+        ) : (
+          <span className={`v ${VERDICT_CLS[step.waitFor !== undefined && v === "auto" ? "confirm" : v]}`} title={[...(step.waitFor !== undefined ? [`Waits for you: ${step.waitFor}`] : []), ...step.verdict.reasons].join("\n")}>
+            {step.waitFor !== undefined && v !== "blocked" ? "waits for you" : VERDICT_LABEL[v]}
+          </span>
+        )}
       </button>
       {diff && <Diff lines={diff} />}
       {open && (
@@ -240,7 +246,7 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
   const diffs = useOffsetDiffs(plan);
   const failing = reqs.filter((r) => r.ok === false);
   const counts = { auto: 0, confirm: 0, blocked: 0 };
-  for (const s of plan.steps) counts[s.verdict.verdict]++;
+  for (const s of plan.steps) counts[s.trusted && s.verdict.verdict === "confirm" ? "auto" : s.verdict.verdict]++;
   const blockedReason = plan.status === "proposed" && failing.length ? `Blocked now: ${failing.map((r) => r.why ?? r.label).join("; ")}` : undefined;
   const approveOff = busy ? "Another plan or job is active" : blockedReason;
 
@@ -273,6 +279,18 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
         <span className="v" title="Proposed by">{plan.source}</span>
       </div>
       {plan.summary && <div className="plan-sum">{plan.summary}</div>}
+      {plan.repeat &&
+        (plan.repeat.verified ? (
+          <div className="plan-repeat ok" title="The server checked it: same steps and lines, small changes only, same tool, tool length and work origin, the earlier plan ran cleanly and nothing alarmed since.">
+            Repeat · {plan.repeat.cleanRuns} clean run{plan.repeat.cleanRuns === 1 ? "" : "s"}
+            {plan.repeat.changes.length > 0 ? ` · changed: ${plan.repeat.changes.join(", ")}` : " · no changes"}
+            {plan.repeat.autoStarted ? " · started without asking, as you said" : ""}
+          </div>
+        ) : (
+          <div className="plan-repeat" title="The copilot called this a repeat; the server didn't accept it, so every step asks as usual.">
+            Not a repeat: {plan.repeat.reason}
+          </div>
+        ))}
       {(plan.status === "proposed" || live) && (
         <div className="reqs" aria-label="Requirements">
           <span className="lbl">Requires</span>

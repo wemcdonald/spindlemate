@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeZ1, type FakeZ1Options } from "fake-z1";
-import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type OffsetChange, type Plan, type ProbeState, type RotaryState, type ToolState } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type OffsetChange, type Plan, type Process, type Run, type ProbeState, type RotaryState, type ToolState } from "@mc/protocol";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError } from "../src/driver.js";
 import { PlanService } from "../src/plans.js";
 import { Store } from "../src/store.js";
 import { tcpTransport } from "../src/transport.js";
 import { safetyClassifier } from "../src/classifier.js";
 import { classifyPlan } from "@mc/safety";
-import { liveSnapshot } from "../src/snapshot.js";
-import { MachineStateService } from "../src/machineState.js";
+import { liveSnapshot, mountedSetup, rotaryFor } from "../src/snapshot.js";
+import { MachineStateService, probeFace } from "../src/machineState.js";
 import { readToolByName, type ToolDeps } from "../src/copilot/tools.js";
 import { Library } from "../src/library.js";
 import { mkdtempSync } from "node:fs";
@@ -403,5 +403,154 @@ describe("MachineStateService: rotary (4th axis)", () => {
     await driver.command("config-set sd coordinate.rotation_offset_y 90", "ui", { expectReply: false });
     await state.refresh();
     await until(() => Math.abs((state.rotary.axisY ?? 0) - -104.3) < 1e-6);
+  });
+});
+
+describe("MachineStateService: known surfaces", () => {
+  const sources = (state: MachineStateService) => ({ surfaces: () => state.surfaces });
+
+  it("a Z-down touch records a top (machine coords, tool, TLO); the snapshot carries it and the checker uses it", async () => {
+    const { driver, fake, state } = await setup({ fake: { tool: 9999, probeSurfaces: { z: -25 } } });
+    await homed(driver);
+    fake.tlo = 4.5;
+    await until(() => state.tool.tlo === 4.5);
+    await driver.command("G38.2 Z-30 F300", "ui");
+    await until(() => state.surfaces.length === 1);
+    const s = state.surfaces[0]!;
+    expect(s).toMatchObject({ normal: "+z", tool: 9999, tlo: 4.5 });
+    expect(s.point.z).toBeCloseTo(-25, 2);
+    await until(() => driver.lastStatus?.state === "Idle");
+    const snap = await liveSnapshot(driver, state, sources(state));
+    expect(snap.surfaces).toHaveLength(1);
+    const v = classifyPlan(snap, [{ description: "Probe down again", gcode: ["G38.2 Z-2 F100"] }], DEFAULT_SAFETY_CONFIG);
+    expect(v.verdict, v.steps[0]!.reasons.join("; ")).toBe("auto");
+    expect(v.steps[0]!.reasons.join(" | ")).toMatch(/safe: ends \d+\.\d mm (past|short of) the top measured \d\d:\d\d \(machine Z -25\.0\)/);
+    // without the source, nothing is trusted
+    expect((await liveSnapshot(driver, state)).surfaces).toBeUndefined();
+  });
+
+  it("an alarm forgets every surface", async () => {
+    const { driver, fake, state } = await setup({ fake: { tool: 9999, probeSurfaces: { z: -25 } } });
+    await homed(driver);
+    await driver.command("G38.2 Z-30 F300", "ui");
+    await until(() => state.surfaces.length === 1);
+    fake.raiseAlarm(3);
+    await until(() => state.surfaces.length === 0);
+  });
+
+  it("an unlock, a tool change and an unexplained TLO change forget; a G10 Z re-base keeps them with the new TLO", async () => {
+    const { driver, fake, state } = await setup({ fake: { tool: 9999, probeSurfaces: { z: -25 } } });
+    await homed(driver);
+    fake.tlo = 3;
+    await until(() => state.tool.tlo === 3);
+    const touch = async () => {
+      fake.mpos = { ...fake.mpos, z: -10 };
+      await until(() => driver.lastStatus?.state === "Idle" && Math.abs(driver.lastStatus.mpos.z + 10) < 1e-6);
+      await driver.command("G38.2 Z-30 F300", "ui");
+      await until(() => state.surfaces.length === 1);
+      await until(() => driver.lastStatus?.state === "Idle");
+    };
+    await touch();
+    // zeroing Z on the Z1 clears TLO without touching the tool: same machine-frame contact
+    await driver.command("G10 L20 P0 Z0", "ui");
+    await until(() => state.tool.tlo === 0);
+    expect(state.surfaces).toHaveLength(1);
+    expect(state.surfaces[0]!.tlo).toBe(0);
+    // TLO moving with no G10 (Studio, a pendant measure): forgotten
+    await new Promise((r) => setTimeout(r, 50));
+    fake.tlo = 2;
+    await until(() => state.surfaces.length === 0);
+
+    await touch();
+    await driver.command("$X", "ui");
+    expect(state.surfaces).toHaveLength(0);
+
+    await touch();
+    fake.tool = 3;
+    await until(() => state.surfaces.length === 0);
+  });
+
+  it("only a G38's own reply counts: not a `$#` repeat, and not after an alarm or reset aborted the probe", async () => {
+    const { driver, fake, state } = await setup({ fake: { tool: 9999 } });
+    const sent = (l: string) => driver.emit("sent", l, "ui");
+    const text = (l: string) => driver.emit("text", l);
+    sent("G38.2 Z-30 F300");
+    text("[PRB:-10.0000,-10.0000,-25.0000:1]"); // `$#` repeat (4 dp): ignored
+    expect(state.surfaces).toHaveLength(0);
+    text("[PRB:-10.000,-10.000,-25.000:1]");
+    expect(state.surfaces).toHaveLength(1);
+    sent("$X");
+    expect(state.surfaces).toHaveLength(0);
+    // an alarm while the probe is out: a reply-shaped line afterwards is not trusted
+    sent("G38.2 Z-30 F300");
+    fake.raiseAlarm(3);
+    await until(() => driver.lastStatus?.state === "Alarm");
+    text("[PRB:-10.000,-10.000,-25.000:1]");
+    expect(state.surfaces).toHaveLength(0);
+    await driver.unlock("ui");
+    await until(() => driver.lastStatus?.state === "Idle");
+    sent("G38.2 Z-30 F300");
+    sent("<reset>");
+    text("[PRB:-10.000,-10.000,-25.000:1]");
+    expect(state.surfaces).toHaveLength(0);
+  });
+
+  it("probeFace: the face a single-axis G38.2/.3 touches", () => {
+    expect(probeFace("G38.2 Z-10 F100")).toBe("+z");
+    expect(probeFace("G91 G38.3 X5 F50")).toBe("-x");
+    expect(probeFace("G38.2 Y-8")).toBe("+y");
+    expect(probeFace("G38.4 Z-5")).toBeUndefined();
+    expect(probeFace("G38.2 X1 Y1")).toBeUndefined();
+    expect(probeFace("G0 Z-5")).toBeUndefined();
+  });
+});
+
+describe("rotaryFor (what turns with A, for the snapshot)", () => {
+  const stock = (origin = { x: 0, y: 0, z: 0 }) => ({ kind: "cylinder" as const, axis: "a" as const, diameter: 20, length: 80, origin });
+  const setupA = (origin?: { x: number; y: number; z: number }) => ({ fixtureId: "rotary", stock: stock(origin), wcs: "G55" as const });
+  const offsets = { wcs: { G55: { x: -140, y: -100, z: -56, a: 0, b: 0 } }, g92: undefined };
+
+  it("axis from the rotary setup's work origin: WCS Z + TLO (the tip is at work Z0 there)", () => {
+    expect(rotaryFor(setupA(), offsets, 3)).toEqual({ axisZ: -53, stockRadius: 10, from: "G55 work origin" });
+  });
+  it("the highest candidate wins; a re-based WCS Z is not used", () => {
+    expect(rotaryFor(setupA({ x: -140, y: -100, z: -52 }), offsets, 3)).toMatchObject({ axisZ: -49, from: "setup stock origin + TLO" });
+    expect(rotaryFor(setupA(), offsets, 3, () => true)).toBeUndefined();
+    expect(rotaryFor(setupA({ x: -140, y: -100, z: -58 }), offsets, -1, () => true)).toMatchObject({ axisZ: -58 });
+  });
+  it("the WCS candidate counts TLO both ways; the higher axis wins", () => {
+    expect(rotaryFor(setupA(), offsets, -2)).toEqual({ axisZ: -54, stockRadius: 10, from: "G55 work origin − TLO" });
+  });
+  it("no rotary setup, no stock, or no WCS: unknown", () => {
+    expect(rotaryFor(undefined, offsets, 0)).toBeUndefined();
+    expect(rotaryFor({ fixtureId: "vise", stock: undefined, wcs: "G54" }, offsets, 0)).toBeUndefined();
+    expect(rotaryFor({ fixtureId: "rotary", stock: undefined, wcs: "G55" }, offsets, 0)).toBeUndefined();
+    expect(rotaryFor(setupA(), { wcs: {}, g92: undefined }, 0)).toBeUndefined();
+  });
+});
+
+describe("mountedSetup (which setup the A-axis check may assume is on the machine)", () => {
+  const setups = [
+    { id: "s1", name: "vise", fixtureId: "vise", wcs: "G54" as const, stock: undefined, clearanceZ: undefined, model: undefined },
+    { id: "s2", name: "rotary", fixtureId: "rotary", wcs: "G55" as const, stock: undefined, clearanceZ: undefined, model: undefined },
+  ];
+  const proc = { id: "p", partId: undefined, name: "P", version: 1, setups, ops: [{ id: "o1", setupId: "s1" }, { id: "o2", setupId: "s2" }, { id: "o3", setupId: "s2" }] } as unknown as Process;
+  const rec = (opId: string, status: string, finishedAt?: number) => ({ opId, status, finishedAt }) as unknown as Run["pieces"][number]["ops"][number];
+  const run = (opId: string, ops: ReturnType<typeof rec>[]) =>
+    ({ id: "r", status: "active", processId: "p", processVersion: 1, cursor: { piece: 1, opId }, pieces: [{ pieceNo: 1, ops }] }) as unknown as Run;
+  const pick = (r: Run) => mountedSetup([r], () => proc)?.id;
+
+  it("the cursor op's setup only while it runs or waits on Will, or when the last finished op was in that setup", () => {
+    expect(pick(run("o2", [rec("o1", "passed", 10), rec("o2", "running")]))).toBe("s2");
+    expect(pick(run("o2", [rec("o1", "passed", 10), rec("o2", "awaiting_human")]))).toBe("s2");
+    // the cursor moved on to the rotary setup, but the vise op was the last one done: not mounted yet
+    expect(pick(run("o2", [rec("o1", "passed", 10), rec("o2", "ready")]))).toBeUndefined();
+    expect(pick(run("o3", [rec("o1", "passed", 10), rec("o2", "passed", 20), rec("o3", "ready")]))).toBe("s2");
+    expect(pick(run("o3", [rec("o1", "passed", 30), rec("o2", "passed", 20), rec("o3", "ready")]))).toBeUndefined();
+    expect(pick(run("o3", [rec("o1", "passed", 10), rec("o2", "skipped", 20), rec("o3", "ready")]))).toBeUndefined();
+  });
+  it("an unreadable process or no active run: nothing", () => {
+    expect(mountedSetup([run("o2", [rec("o2", "running")])], () => undefined)).toBeUndefined();
+    expect(mountedSetup([{ ...run("o2", [rec("o2", "running")]), status: "paused" }], () => proc)).toBeUndefined();
   });
 });

@@ -13,6 +13,7 @@ import {
   type ConfirmCategory,
   type PublicSettings,
   type SafetyConfig,
+  type TrustKnob,
 } from "@mc/protocol";
 
 export interface AuthSettings {
@@ -121,8 +122,44 @@ export function validateSafety(v: unknown): SafetyConfig {
   if (clearanceZ < min.z || clearanceZ > max.z) throw new ValidationError("clearanceZ must be within the Z travel");
   const rpc = v["requireProbeCheck"];
   if (rpc !== undefined && typeof rpc !== "boolean") throw new ValidationError("requireProbeCheck must be a boolean");
-  return { clearanceZ, clearanceTolerance, travel: { min, max }, confirm, denylist, positionTolerance, ...(rpc === false ? { requireProbeCheck: false } : {}) };
+  const rep = v["repeats"];
+  if (rep !== undefined && rep !== "ask" && rep !== "fewer_stops" && rep !== "run_when_asked") throw new ValidationError("repeats must be ask, fewer_stops or run_when_asked");
+  const uks = v["useKnownSurfaces"];
+  if (uks !== undefined && typeof uks !== "boolean") throw new ValidationError("useKnownSurfaces must be a boolean");
+  const knobs: Partial<Record<TrustKnob, number>> = {};
+  for (const [k, max] of TRUST_LIMITS) {
+    const x = v[k];
+    if (x === undefined) continue;
+    const n = num(x, k);
+    if (n < 0 || n > max) throw new ValidationError(`${k} must be from 0 to ${max}`);
+    knobs[k] = n;
+  }
+  return {
+    clearanceZ,
+    clearanceTolerance,
+    travel: { min, max },
+    confirm,
+    denylist,
+    positionTolerance,
+    ...(rpc === false ? { requireProbeCheck: false } : {}),
+    ...(uks === false ? { useKnownSurfaces: false } : {}),
+    ...(rep === "ask" || rep === "run_when_asked" ? { repeats: rep } : {}),
+    ...knobs,
+  };
 }
+
+/** The known-surface / A-rotation knobs and their largest allowed values. */
+const TRUST_LIMITS: readonly [TrustKnob, number][] = [
+  ["surfaceRadius", 20],
+  ["surfaceClearance", 50],
+  ["probeOvertravel", 20],
+  ["surfaceTtlMs", 24 * 3_600_000],
+  ["rotaryClearance", 100],
+  ["rotaryMinRadius", 200],
+];
+
+/** Fields the Settings page may not send yet: a body without them keeps the stored values. */
+const KEPT_IF_MISSING = ["useKnownSurfaces", ...TRUST_LIMITS.map(([k]) => k)] as const;
 
 export function validateApprovalMode(v: unknown): ApprovalMode {
   if (typeof v !== "string" || !(APPROVAL_MODES as readonly string[]).includes(v)) {
@@ -236,9 +273,17 @@ export class Settings {
   /** Validate and store a browser-supplied value. Throws ValidationError. */
   put(key: WritableKey, body: unknown): void {
     switch (key) {
-      case "safety":
-        this.set("safety", validateSafety(body));
+      case "safety": {
+        const next = validateSafety(body);
+        const cur = this.get("safety");
+        const kept: Partial<SafetyConfig> = {};
+        // (only values Will changed: the defaults fill in on read, and may improve later)
+        for (const k of KEPT_IF_MISSING) {
+          if (isObj(body) && body[k] === undefined && cur[k] !== undefined && cur[k] !== DEFAULT_SAFETY_CONFIG[k]) Object.assign(kept, { [k]: cur[k] });
+        }
+        this.set("safety", { ...next, ...kept });
         return;
+      }
       case "approvalMode":
         this.set("approvalMode", validateApprovalMode(isObj(body) ? body["value"] : body));
         return;

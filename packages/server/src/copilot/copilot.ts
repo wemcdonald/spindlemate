@@ -353,10 +353,12 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     }
     this.display(conv, { role: "plan", text: plan.title, planId: plan.id });
     this.emitEvent({ kind: "plan", conversationId: conv.id, planId: plan.id, status: plan.status });
+    const rep = plan.repeat;
+    const repeatNote = !rep ? "" : rep.verified ? ` Verified repeat of ${rep.of} (${rep.cleanRuns} clean run${rep.cleanRuns === 1 ? "" : "s"} before; steps ${rep.trusted.map((i) => i + 1).join(", ") || "none"} skip their confirm${rep.autoStarted ? "; started without approval as Will asked" : ""}).` : ` Not accepted as a repeat of ${rep.of}: ${rep.reason}. Every confirm applies.`;
     const content =
       plan.status === "running"
-        ? `Plan ${plan.id} is running (approved as a follow-up in chain mode); you will receive its outcome.`
-        : `Plan ${plan.id} shown to Will for approval; you will receive its outcome.`;
+        ? `Plan ${plan.id} is running${rep?.verified && rep.autoStarted ? "" : " (approved as a follow-up in chain mode)"}; you will receive its outcome.${repeatNote}`
+        : `Plan ${plan.id} shown to Will for approval; you will receive its outcome.${repeatNote}`;
     return { result: { id: call.id, content, isError: false }, proposed: true };
   }
 

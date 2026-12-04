@@ -456,6 +456,18 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
       async (i, conv) => proposeAdjustment(p, v, i, "copilot", p.agents.holderFor(conv), partFor(conv)),
     ),
     tool(
+      "run_mark_op",
+      "Tell the run a step was done outside it (by your own plan without forOp, by hand, or found already done), or should be skipped. Will confirms it in the Now bar; then the run records it and moves on. Use it when the run's current step is behind what really happened.",
+      z.object({
+        opId: z.string().min(1),
+        status: z.enum(["passed", "skipped"]).describe("passed = it was done; skipped = leave it out"),
+        reason: z.string().min(3).max(300).describe("What was done and how (e.g. 'Centre found by hand at G55 X-151.02 Y-96.10'), or why skip"),
+        runId: z.string().optional(),
+        piece: z.number().int().min(1).optional(),
+      }),
+      async (i) => ({ asked: p.runs.requestMark(i.opId, i.status, i.reason, "copilot", { runId: i.runId, piece: i.piece }), note: "Waiting for Will to confirm in the Now bar." }),
+    ),
+    tool(
       "run_next_op",
       "Move the run forward: for a probe/align op whose requirements hold, start it (its plan goes to Will for approval). Never starts a cut: for cuts it asks Will to press Start. Reports what the op is waiting for otherwise.",
       z.object({ runId: z.string().optional() }),

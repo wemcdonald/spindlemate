@@ -157,6 +157,8 @@ export interface OpSegment {
   state: SegmentState;
   /** the first op of a new setup (draw a gap before it) */
   newSetup: boolean;
+  /** how it got done or skipped ("Done by copilot plan …", an override reason) */
+  note: string | undefined;
 }
 
 /** The current piece's steps, in process order, with how far each got (for the Now bar's progress). */
@@ -174,6 +176,6 @@ export function opSegments(run: Run, process: Process): OpSegment[] {
     else if (rec?.status === "running" || rec?.status === "awaiting_human" || run.cursor?.opId === o.id) state = "current";
     const newSetup = i > 0 && o.setupId !== prevSetup;
     prevSetup = o.setupId;
-    return { opId: o.id, label: o.label, title: o.title, state, newSetup };
+    return { opId: o.id, label: o.label, title: o.title, state, newSetup, note: rec?.note };
   });
 }

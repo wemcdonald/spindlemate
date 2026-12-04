@@ -138,6 +138,22 @@ export const planInputSchema = z.object({
   title: z.string().min(1).describe("Short title, e.g. 'Measure rod length'"),
   summary: z.string().describe("One or two sentences on what the plan does"),
   steps: z.array(stepSchema).min(1).max(40),
+  forOp: z
+    .object({
+      opId: z.string().min(1).describe("The Part step's op id, e.g. 'op40'"),
+      runId: z.string().optional().describe("Default: the open run that has this step"),
+      piece: z.number().int().min(1).optional().describe("Default: the run's current piece"),
+    })
+    .optional()
+    .describe("The Part step this plan does. When the plan ends cleanly, the run marks that step done with the plan's captures, so the run stays in step with what really happened. Set it whenever a plan does a step of the open Part's process."),
+  repeatOf: z
+    .string()
+    .optional()
+    .describe("Id of an earlier plan (from this conversation) that this one repeats with small changes. The server checks it: same steps and lines, X/Y within 2 mm, Z within 0.5 mm, feeds no faster, same tool, tool length and work origin, the earlier plan done within 2 h and no alarm since. A verified repeat skips the confirms the original had. Say what changed in the summary."),
+  autoStart: z
+    .boolean()
+    .optional()
+    .describe("Only when Will's latest message asks you to just run the repeat ('again, just do it'). The server starts it without an approval click if the repeat is verified, has 2+ clean runs, and Settings allow it; otherwise it waits for approval as usual."),
 });
 
 export type PlanInputParsed = z.output<typeof planInputSchema>;
@@ -156,6 +172,9 @@ export function toPlanInput(p: PlanInputParsed): import("@mc/protocol").PlanInpu
       ...(s.waitFor !== undefined ? { waitFor: s.waitFor } : {}),
       ...(s.capture !== undefined ? { capture: s.capture } : {}),
     })),
+    ...(p.forOp !== undefined ? { forOp: p.forOp } : {}),
+    ...(p.repeatOf !== undefined ? { repeatOf: p.repeatOf } : {}),
+    ...(p.autoStart !== undefined ? { autoStart: p.autoStart } : {}),
   };
 }
 

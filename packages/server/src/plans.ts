@@ -19,6 +19,7 @@ import type {
   Vec3,
 } from "@mc/protocol";
 import { confirmText, isReadOnlyCommand } from "@mc/protocol";
+import { matchRepeat, REPEATABLE } from "@mc/safety";
 import type { CommandSource } from "./driver.js";
 import type { Store } from "./store.js";
 
@@ -64,6 +65,8 @@ export interface PlanServiceDeps {
   readOnly?: () => boolean;
   /** Max wait for Idle before/after a step (homing and long moves can take a while). */
   idleTimeoutMs?: number;
+  /** How long a link drop during a played file may last before the plan pauses (default 2 min). */
+  linkGraceMs?: number;
   /** How long a step that starts a file waits for it to begin (default 30 s). */
   jobStartTimeoutMs?: number;
   /** Status must report Idle this many consecutive polls after motion to count as settled. */
@@ -84,6 +87,12 @@ export interface SubmitOptions {
 
 const ACTIVE = new Set<Plan["status"]>(["running", "paused"]);
 const FINAL = new Set<Plan["status"]>(["rejected", "done", "failed", "aborted", "declined"]);
+/** A repeat must follow its original within this long. */
+export const REPEAT_WINDOW_MS = 2 * 3_600_000;
+/** Categories that never ask by themselves. */
+const PLAIN = new Set<string>(["read", "z_up", "xy_at_clearance"]);
+/** A proposal nobody approved in this long is withdrawn. */
+export const PROPOSAL_TTL_MS = 2 * 3_600_000;
 
 class Interrupt extends Error {
   constructor(readonly pause: PauseReason | undefined, readonly fail: string | undefined) {
@@ -131,6 +140,8 @@ const HOLD_GRACE_MS = 3000;
 
 export class PlanService extends EventEmitter<PlanEvents> {
   private plans = new Map<string, Plan>();
+  /** When the machine last reported Alarm (a clean repeat needs none since its original). */
+  private lastAlarmAt: number | undefined;
   private confirmed = new Map<string, Set<number>>();
   private running: string | undefined;
   private wake: (() => void) | undefined;
@@ -155,6 +166,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
     deps.driver.on("connection", (c) => this.onConnection(c));
     deps.driver.on("status", (s) => this.onStatus(s));
     deps.driver.on("text", (l) => this.stepText?.push(l));
+    setInterval(() => this.expireProposals(), 5 * 60_000).unref?.();
   }
 
   /** The running or paused plan, if any. Manual actions are refused while this is set. */
@@ -182,6 +194,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
    * and are never shown for approval. Otherwise `proposed` (or running, if preApproved).
    */
   async submit(input: PlanInput, source: PlanSource, opts: SubmitOptions = {}): Promise<Plan> {
+    this.expireProposals();
     const config = this.deps.safety();
     const snap = await this.deps.snapshot();
     const steps = input.steps.map((s) => ({ ...s, gcode: s.gcode.map((l) => l.trim()).filter((l) => l.length > 0) }));
@@ -215,6 +228,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
       createdAt: now,
       updatedAt: now,
       message: undefined,
+      ...(input.forOp ? { forOp: input.forOp } : {}),
     };
     const first = plan.steps[0];
     if (first && first.verdict.verdict === "confirm") first.checkerPrompt = this.deps.classifier.prompt(first, first.verdict, snap.mpos);
@@ -227,13 +241,44 @@ export class PlanService extends EventEmitter<PlanEvents> {
       plan.status = "rejected";
       plan.message = blocked.map((s) => `Step ${s.index + 1} (${s.description}): ${s.verdict.reasons.join("; ")}`).join("\n");
     }
+    if (plan.status === "proposed" && input.repeatOf) plan.repeat = this.checkRepeat(plan, input.repeatOf, snap, config.repeats ?? "fewer_stops", input.autoStart === true);
     this.plans.set(plan.id, plan);
     this.deps.store.log(source, "plan.submitted", { id: plan.id, title: plan.title, status: plan.status, message: plan.message, steps: plan.steps.map((s) => ({ d: s.description, g: s.gcode, v: s.verdict.verdict })) });
     this.update(plan);
     // Reads only (status, offsets, diagnose, SD listings and file contents): nothing to approve.
     const readsOnly = plan.steps.length > 0 && plan.steps.every((s) => s.verdict.verdict === "auto" && s.gcode.length > 0 && s.gcode.every((l) => isReadOnlyCommand(l)));
-    if (plan.status === "proposed" && (opts.preApproved || readsOnly) && !this.running) await this.approve(plan.id, source);
+    const autoStart = plan.repeat?.verified === true && plan.repeat.autoStarted;
+    if (plan.status === "proposed" && (opts.preApproved || readsOnly || autoStart) && !this.running) await this.approve(plan.id, source);
     return plan;
+  }
+
+  /**
+   * Earned trust, layer 2 and 3: is this plan a clean repeat of `ofId`? The copilot only claims it;
+   * this checks the earlier plan finished cleanly and recently, nothing alarmed since, the machine
+   * (tool, tool length, work origin) is as it was, and the G-code matches within small limits.
+   */
+  private checkRepeat(plan: Plan, ofId: string, snap: SafetySnapshot, setting: "ask" | "fewer_stops" | "run_when_asked", askedToStart: boolean): Plan["repeat"] {
+    const no = (reason: string): Plan["repeat"] => ({ verified: false, of: ofId, reason });
+    if (setting === "ask") return no("Settings ask every time");
+    const prev = this.get(ofId);
+    if (!prev) return no("no such plan");
+    if (prev.status !== "done") return no(`the earlier plan ${prev.status === "failed" ? "failed" : `is ${prev.status}`}`);
+    if (Date.now() - prev.updatedAt > REPEAT_WINDOW_MS) return no(`the earlier plan ended more than ${REPEAT_WINDOW_MS / 3_600_000} h ago`);
+    if (this.lastAlarmAt !== undefined && this.lastAlarmAt > prev.updatedAt) return no("the machine alarmed since the earlier plan");
+    const w = prev.ranWith;
+    if (!w) return no("the earlier plan didn't record the machine it ran with");
+    if (w.tool !== snap.tool) return no(`the tool changed (T${w.tool ?? "?"} then, T${snap.tool ?? "?"} now)`);
+    if (Math.abs(w.toolOffsetZ - snap.toolOffsetZ) > 0.005) return no("the tool length changed");
+    if (w.activeWcs !== snap.activeWcs) return no(`the work origin changed (${w.activeWcs} then, ${snap.activeWcs} now)`);
+    const off = snap.wcsOffsets[snap.activeWcs];
+    if (!w.wcsOffset || !off || Math.abs(w.wcsOffset.x - off.x) > 0.005 || Math.abs(w.wcsOffset.y - off.y) > 0.005 || Math.abs(w.wcsOffset.z - off.z) > 0.005) return no(`${snap.activeWcs} moved since the earlier plan`);
+    const m = matchRepeat(prev.steps, plan.steps);
+    if (!m.ok) return no(m.reason);
+    const cleanRuns = (prev.repeat?.verified ? prev.repeat.cleanRuns : 0) + 1;
+    const trusted = m.trusted.flatMap((t, i) => (t ? [i] : []));
+    for (const i of trusted) plan.steps[i]!.trusted = true;
+    const autoStarted = askedToStart && setting === "run_when_asked" && cleanRuns >= 2 && plan.steps.every((s) => s.verdict.verdict === "auto" || s.trusted === true) && plan.steps.every((s) => s.waitFor === undefined);
+    return { verified: true, of: ofId, cleanRuns, changes: m.changes, trusted, autoStarted };
   }
 
   /** Will approves a proposed plan: it starts running. */
@@ -245,6 +290,8 @@ export class PlanService extends EventEmitter<PlanEvents> {
     plan.status = "running";
     this.running = plan.id;
     this.stopRequested = false;
+    const snap = await this.deps.snapshot().catch(() => undefined);
+    if (snap) plan.ranWith = { tool: snap.tool, toolOffsetZ: snap.toolOffsetZ, activeWcs: snap.activeWcs, wcsOffset: snap.wcsOffsets[snap.activeWcs] };
     // Run on the card shows step 1's question beside it, so pressing Run answers it: no second
     // click before anything has happened. Later questions still pause (the machine has moved by then).
     // Approving answers the first step's question, but not a step that waits for Will to do something.
@@ -253,6 +300,20 @@ export class PlanService extends EventEmitter<PlanEvents> {
     this.update(plan);
     void this.loop(plan);
     return plan;
+  }
+
+  /**
+   * Withdraw proposals nobody approved within `PROPOSAL_TTL_MS`: the machine has usually moved on, so
+   * an old plan's steps are no longer the right ones. Runs on each submit and when plans are listed.
+   */
+  expireProposals(now = Date.now()): void {
+    for (const plan of this.plans.values()) {
+      if (plan.status !== "proposed" || now - plan.createdAt < PROPOSAL_TTL_MS) continue;
+      plan.status = "declined";
+      plan.message = `Withdrawn: not approved within ${PROPOSAL_TTL_MS / 3_600_000} h. Ask for it again if it's still wanted.`;
+      this.deps.store.log("server", "plan.expired", { id: plan.id });
+      this.update(plan);
+    }
   }
 
   decline(id: string, by: PlanSource = "ui"): Plan {
@@ -397,7 +458,10 @@ export class PlanService extends EventEmitter<PlanEvents> {
         step.verdict = live;
         if (live.verdict === "blocked") throw new Error(`Step ${step.index + 1} blocked: ${live.reasons.join("; ")}`);
         this.checkStale(step, live);
-        const needsConfirm = step.waitFor !== undefined || live.verdict === "confirm" || plan.mode === "per_step";
+        // A verified repeat's step stops asking while the live verdict asks only for repeatable reasons
+        // and nothing alarmed since the plan was proposed.
+        const trustedNow = step.trusted === true && live.verdict === "confirm" && live.categories.every((c) => REPEATABLE.has(c) || PLAIN.has(c)) && (this.lastAlarmAt === undefined || this.lastAlarmAt < plan.createdAt);
+        const needsConfirm = step.waitFor !== undefined || (live.verdict === "confirm" && !trustedNow) || plan.mode === "per_step";
         if (needsConfirm && !this.confirmed.get(plan.id)?.has(step.index)) {
           step.status = "awaiting_confirm";
           // The checker's words always lead; the proposer's own question can't replace them (2026-12-03:
@@ -513,7 +577,9 @@ export class PlanService extends EventEmitter<PlanEvents> {
     const end = Date.now() + (this.deps.jobStartTimeoutMs ?? 30_000);
     for (;;) {
       this.checkStop(plan);
-      this.checkLink(step);
+      // The play was sent; a link drop now is waitIdleThroughHolds' to handle (it keeps watching).
+      const c = this.deps.driver.connection;
+      if (c !== "connected" && c !== "stale") return;
       const st = this.deps.driver.lastStatus;
       if (st && (st.progress !== undefined || st.state !== "Idle")) return;
       if (Date.now() > end) throw new Error(`Step ${step.index + 1}: the file didn't start within ${Math.round((this.deps.jobStartTimeoutMs ?? 30_000) / 1000)} s (the machine stayed Idle)`);
@@ -555,18 +621,44 @@ export class PlanService extends EventEmitter<PlanEvents> {
     }
   }
 
-  /** Mid-step: a feed hold pauses the plan; on continue the motion resumes and we keep waiting. */
+  /**
+   * Mid-step: a feed hold pauses the plan; on continue the motion resumes and we keep waiting.
+   * A file plays on the machine whether or not we can see it, so a link drop during a `play` step
+   * (2026-12-03 16:46: the dish cut ran on for 52 min while the plan said it failed) waits for the
+   * link to come back and keeps watching; only a long outage pauses, and Continue then re-attaches.
+   */
   private async waitIdleThroughHolds(plan: Plan, step: PlanStep): Promise<void> {
+    const playing = step.gcode.some((l) => /^play\b/i.test(l.trim()));
     for (;;) {
       try {
         await this.waitIdle(plan, step);
         return;
       } catch (e) {
-        if (!(e instanceof Interrupt) || e.pause?.kind !== "hold") throw e;
+        if (!(e instanceof Interrupt)) throw e;
+        if (playing && e.pause?.kind === "link_lost") {
+          if (await this.linkBack(plan, this.deps.linkGraceMs ?? 120_000)) continue;
+          await this.pauseFor(plan, { ...e.pause, message: `${e.pause.message}, while the file played. The machine keeps playing it. When the link is back the plan keeps watching; if the job ended meanwhile, check the part, then Continue goes on from the next step.` });
+          step.status = "running";
+          this.update(plan);
+          continue;
+        }
+        if (e.pause?.kind !== "hold") throw e;
         await this.pauseFor(plan, e.pause);
         step.status = "running";
         this.update(plan);
       }
+    }
+  }
+
+  /** Wait up to `ms` for the machine link to come back (connected or merely stale). */
+  private async linkBack(plan: Plan, ms: number): Promise<boolean> {
+    const end = Date.now() + ms;
+    for (;;) {
+      this.checkStop(plan);
+      const c = this.deps.driver.connection;
+      if (c === "connected" || c === "stale") return true;
+      if (Date.now() > end) return false;
+      await this.nextStatus();
     }
   }
 
@@ -701,6 +793,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
 
   private onStatus(s: MachineStatus): void {
     for (const w of this.statusWaiters.splice(0)) w();
+    if (s.state === "Alarm") this.lastAlarmAt = Date.now();
     // Paused by a feed hold, and the machine was resumed some other way (the job strip, Studio,
     // the button on the machine): the plan carries on too, instead of showing a stale pause.
     const plan = this.running ? this.plans.get(this.running) : undefined;

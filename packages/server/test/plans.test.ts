@@ -1,9 +1,9 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ConnectionState, MachineStatus, Plan, PlanInput, SafetySnapshot, StepInput, StepVerdict, Vec3 } from "@mc/protocol";
+import type { ConnectionState, MachineStatus, Plan, PlanInput, SafetyConfig, SafetySnapshot, StepInput, StepVerdict, Vec3 } from "@mc/protocol";
 import { DEFAULT_SAFETY_CONFIG } from "@mc/protocol";
 import type { CommandSource } from "../src/driver.js";
-import { PlanService, type Classifier, type PlanDriver } from "../src/plans.js";
+import { PlanService, PROPOSAL_TTL_MS, type Classifier, type PlanDriver } from "../src/plans.js";
 import { Store } from "../src/store.js";
 
 /** Scripted driver: motion lines move instantly-ish; tests can inject alarms, holds, link loss. */
@@ -109,7 +109,7 @@ afterEach(() => {
   for (const c of cleanups.splice(0)) c();
 });
 
-function setup(mode: Plan["mode"] = "plan_with_checkpoints", extra: { jobStartTimeoutMs?: number } = {}) {
+function setup(mode: Plan["mode"] = "plan_with_checkpoints", extra: { jobStartTimeoutMs?: number; linkGraceMs?: number; safety?: () => SafetyConfig; snap?: () => Partial<SafetySnapshot> } = {}) {
   const driver = new ScriptedDriver();
   const store = new Store(":memory:");
   cleanups.push(() => driver.stop(), () => store.close());
@@ -117,15 +117,16 @@ function setup(mode: Plan["mode"] = "plan_with_checkpoints", extra: { jobStartTi
     driver,
     store,
     classifier,
-    safety: () => DEFAULT_SAFETY_CONFIG,
+    safety: extra.safety ?? (() => DEFAULT_SAFETY_CONFIG),
     approvalMode: () => mode,
-    snapshot: async () => ({ mpos: { ...driver.pos }, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: driver.state, tool: 9999, probe: { registered: true, alive: true } }),
+    snapshot: async () => ({ mpos: { ...driver.pos }, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: driver.state, tool: 9999, probe: { registered: true, alive: true }, ...extra.snap?.() }),
     parseProbe: (l) => {
       const m = /^\[PRB:(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(?:,[^:]*)?:(\d)\]$/.exec(l);
       return m ? { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]), success: m[4] === "1" } : undefined;
     },
     idleTimeoutMs: 2000,
-    ...extra,
+    ...(extra.jobStartTimeoutMs !== undefined ? { jobStartTimeoutMs: extra.jobStartTimeoutMs } : {}),
+    ...(extra.linkGraceMs !== undefined ? { linkGraceMs: extra.linkGraceMs } : {}),
   });
   return { driver, store, svc };
 }
@@ -349,6 +350,31 @@ describe("PlanService", () => {
     expect(p.pause?.kind).toBe("deviation");
   });
 
+  it("a link drop while a file plays keeps watching the job; a long one pauses, and Continue re-attaches", async () => {
+    const { svc, driver } = setup("plan_with_checkpoints", { linkGraceMs: 600 });
+    driver.onLine = (l) => {
+      if (l.startsWith("play ")) driver.progress = { lines: 10, percent: 5, elapsedSec: 1, extra: [] };
+    };
+    const p = await svc.submit({ title: "dish", summary: "", steps: [{ description: "Cut", gcode: ["play /sd/gcodes/dish.nc"] }, { description: "after", gcode: ["G0 Z-1"] }] }, "copilot");
+    await svc.approve(p.id);
+    await until(() => driver.progress !== undefined && p.steps[0]!.status === "running");
+    // a short drop: the plan never pauses
+    driver.connection = "disconnected";
+    await new Promise((r) => setTimeout(r, 300));
+    driver.connection = "connected";
+    await new Promise((r) => setTimeout(r, 200));
+    expect(p.status).toBe("running");
+    // a long one: paused, saying the machine keeps playing
+    driver.connection = "disconnected";
+    await until(() => p.status === "paused");
+    expect(p.pause).toMatchObject({ kind: "link_lost", message: expect.stringMatching(/keeps playing it/) });
+    driver.connection = "connected";
+    driver.progress = undefined; // the job ended while we couldn't see it
+    svc.continue(p.id);
+    await until(() => p.status === "done");
+    expect(p.steps.map((s) => s.status)).toEqual(["done", "done"]);
+  });
+
   it("link loss before a step pauses; continuing after reconnect runs it", async () => {
     const { svc, driver } = setup();
     driver.connection = "disconnected";
@@ -516,4 +542,85 @@ describe("PlanService.cancel", () => {
     expect(driver.realtimes).toEqual([]);
     expect(svc.active).toBeUndefined();
   });
+
+describe("stale proposals", () => {
+  it("a proposal nobody approved within 2 h is withdrawn, saying why", async () => {
+    const { svc: plans } = setup();
+    const p = await plans.submit({ title: "Old", summary: "s", steps: [{ description: "Absolute", gcode: ["G90"] }] }, "copilot");
+    expect(p.status).toBe("proposed");
+    plans.expireProposals(p.createdAt + PROPOSAL_TTL_MS - 1);
+    expect(plans.get(p.id)!.status).toBe("proposed");
+    plans.expireProposals(p.createdAt + PROPOSAL_TTL_MS + 1);
+    expect(plans.get(p.id)).toMatchObject({ status: "declined", message: expect.stringMatching(/^Withdrawn: not approved within 2 h/) });
+  });
+});
+
+
+describe("earned trust: clean repeats", () => {
+  const reprobe = (x: number, extra: Partial<PlanInput> = {}): PlanInput => ({
+    title: "Re-probe the top",
+    summary: "s",
+    steps: [
+      { description: "Over the bar", gcode: [`G0 X${x} Y-96`] },
+      { description: "Probe down", gcode: ["G38.2 Z-10 F60"] },
+      { description: "Up", gcode: ["G0 Z-1"] },
+    ],
+    ...extra,
+  });
+  const at = { activeWcs: "G55", wcsOffsets: { G55: { x: -151, y: -96, z: -22 } } };
+
+  async function runClean(svc: PlanService, input: PlanInput): Promise<Plan> {
+    const p = await svc.submit(input, "copilot");
+    await svc.approve(p.id, "ui", { confirmFirst: true });
+    for (let i = 0; i < 10 && svc.get(p.id)!.status !== "done"; i++) {
+      await until(() => svc.get(p.id)!.status !== "running");
+      if (svc.get(p.id)!.status === "paused") svc.continue(p.id);
+    }
+    expect(svc.get(p.id)!.status).toBe("done");
+    return svc.get(p.id)!;
+  }
+
+  it("a verified repeat skips the confirms its original had; after two clean runs, 'just do it' starts it", async () => {
+    let repeats: SafetyConfig["repeats"] = "fewer_stops";
+    const { svc } = setup("plan_with_checkpoints", { safety: () => ({ ...DEFAULT_SAFETY_CONFIG, repeats }), snap: () => at });
+    const first = await runClean(svc, reprobe(-150));
+    expect(first.ranWith).toMatchObject({ tool: 9999, activeWcs: "G55", wcsOffset: { x: -151 } });
+
+    const second = await svc.submit(reprobe(-149.5, { repeatOf: first.id }), "copilot");
+    expect(second.repeat).toEqual({ verified: true, of: first.id, cleanRuns: 1, changes: ["X +0.50"], trusted: [1], autoStarted: false });
+    expect(second.status).toBe("proposed");
+    await svc.approve(second.id, "ui");
+    await until(() => svc.get(second.id)!.status === "done");
+    expect(svc.get(second.id)!.steps.every((s) => s.status === "done")).toBe(true);
+
+    // asked to just do it, but Settings don't allow it: waits for approval
+    const third = await svc.submit(reprobe(-149.5, { repeatOf: second.id, autoStart: true }), "copilot");
+    expect(third.repeat).toMatchObject({ verified: true, cleanRuns: 2, autoStarted: false });
+    expect(third.status).toBe("proposed");
+    svc.decline(third.id);
+    repeats = "run_when_asked";
+    const fourth = await svc.submit(reprobe(-149.5, { repeatOf: second.id, autoStart: true }), "copilot");
+    expect(fourth.repeat).toMatchObject({ verified: true, cleanRuns: 2, autoStarted: true });
+    await until(() => svc.get(fourth.id)!.status === "done");
+  });
+
+  it("refuses a repeat that isn't one, saying why; every confirm then applies", async () => {
+    let tool = 9999;
+    const { svc, driver } = setup("plan_with_checkpoints", { snap: () => ({ ...at, tool }) });
+    const first = await runClean(svc, reprobe(-150));
+    expect((await svc.submit(reprobe(-140, { repeatOf: first.id }), "copilot")).repeat).toEqual({ verified: false, of: first.id, reason: "step 1 moves X 10.00 mm further than before (more than 2)" });
+    expect((await svc.submit({ ...reprobe(-150), steps: [...reprobe(-150).steps, { description: "x", gcode: ["G0 Z-1"] }], repeatOf: first.id }, "copilot")).repeat).toMatchObject({ verified: false, reason: "it has 4 steps; the earlier plan had 3" });
+    tool = 1;
+    expect((await svc.submit(reprobe(-150, { repeatOf: first.id }), "copilot")).repeat).toMatchObject({ verified: false, reason: "the tool changed (T9999 then, T1 now)" });
+    tool = 9999;
+    driver.state = "Alarm";
+    driver.publish();
+    driver.state = "Idle";
+    driver.publish();
+    const p = await svc.submit(reprobe(-150, { repeatOf: first.id }), "copilot");
+    expect(p.repeat).toMatchObject({ verified: false, reason: "the machine alarmed since the earlier plan" });
+    expect(p.steps.some((s) => s.trusted)).toBe(false);
+  });
+});
+
 });

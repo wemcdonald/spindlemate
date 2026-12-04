@@ -27,6 +27,8 @@ export interface AttentionItem {
   actions: Action[];
   /** A line under the title that says the request may be out of date, and why. */
   stale?: string | undefined;
+  /** The text must be read before answering (a confirm's checker words, a checklist): the phone's one-line bar opens it first. */
+  read?: boolean | undefined;
 }
 
 function jobProgress(s: UiState): AttentionItem["progress"] {
@@ -46,6 +48,7 @@ function humanItem(r: HumanRequest, i: number): AttentionItem {
       return {
         ...base,
         level: "warn",
+        read: r.warnings.length > 0,
         title: `Piece ${r.piece}: start ${r.title}`,
         detail: r.blockedBy.length ? `Blocked: ${r.blockedBy.join("; ")}` : r.warnings.length ? `Check first: ${r.warnings.join("; ")}` : undefined,
         actions: [
@@ -59,13 +62,14 @@ function humanItem(r: HumanRequest, i: number): AttentionItem {
         ],
       };
     case "checklist":
-      return { ...base, level: "warn", title: `Piece ${r.piece}: checklist`, detail: r.items.join(" · "), actions: [{ label: "Done", kind: "primary", run: () => send({ type: "opChecklistDone", ...at }) }, openRun] };
+      return { ...base, read: true, level: "warn", title: `Piece ${r.piece}: checklist`, detail: r.items.join(" · "), actions: [{ label: "Done", kind: "primary", run: () => send({ type: "opChecklistDone", ...at }) }, openRun] };
     case "measure":
       return { ...base, level: "warn", title: `Piece ${r.piece}: enter measurements`, detail: r.features.map((f) => f.name).join(", "), actions: [{ label: "Measure…", kind: "primary", run: openPartView }] };
     case "approve_adjust":
       return {
         ...base,
         level: "warn",
+        read: true,
         title: `Piece ${r.piece}: approve offset adjustment`,
         detail: r.diff.map((d) => `${d.target} ${d.before?.toFixed(3) ?? "?"} → ${d.after?.toFixed(3) ?? "?"}`).join(" · "),
         actions: [{ label: "Apply", kind: "primary", run: () => send({ type: "opApproveAdjust", ...at }) }, openRun],
@@ -90,6 +94,18 @@ function humanItem(r: HumanRequest, i: number): AttentionItem {
         actions: [
           { label: "Yes", kind: "primary", run: () => send({ type: "opCheckAnswer", ...at, ok: true }) },
           { label: "No", kind: "plain", run: () => send({ type: "opCheckAnswer", ...at, ok: false }) },
+        ],
+      };
+    case "mark_op":
+      return {
+        ...base,
+        level: "warn",
+        read: true,
+        title: r.status === "passed" ? `Mark ${r.title} done on piece ${r.piece}?` : `Skip ${r.title} on piece ${r.piece}?`,
+        detail: `The copilot says: ${r.reason}`,
+        actions: [
+          { label: r.status === "passed" ? "Mark done" : "Skip it", kind: "primary", run: () => send({ type: "opMarkAnswer", ...at, ok: true }) },
+          { label: "No", kind: "plain", run: () => send({ type: "opMarkAnswer", ...at, ok: false }) },
         ],
       };
     case "gate_failed":
@@ -134,6 +150,7 @@ export function attentionItems(s: UiState): AttentionItem[] {
         level: "warn",
         fromRun: false,
         // the checker's words come first (what the machine will do), the plan's own question after
+        read: true,
         title: firstPara(pause.prompt),
         detail: [restParas(pause.prompt), `${p.title} · step ${pause.step + 1} of ${p.steps.length}`].filter(Boolean).join("\n"),
         progress: undefined,

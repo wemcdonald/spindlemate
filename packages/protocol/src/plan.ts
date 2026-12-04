@@ -32,7 +32,8 @@ export type RiskCategory =
   | "unsafe_offset" // G10 L2, or G10 L20 into a WCS that is not active: Z1 firmware quirks (blocked)
   | "probe_not_ready" // probing while the machine has not registered the probe, or its signal check failed (blocked)
   | "uncertain_position" // the start position is unknown, so the move cannot be checked
-  | "direction_mismatch"; // a probe goes the other way from what its step says, or up without saying so (blocked)
+  | "direction_mismatch" // a probe goes the other way from what its step says, or up without saying so (blocked)
+  | "a_rotation"; // an A-axis move with the tool tip clear of everything that turns
 
 /** Categories whose confirm can be turned off in settings. Blocked categories are never toggleable. */
 export type ConfirmCategory =
@@ -55,6 +56,12 @@ export interface Vec3 {
 }
 
 export interface SafetyConfig {
+  /**
+   * Clean repeats ("earned trust"): `ask` = every confirm every time; `fewer_stops` (default) = a
+   * verified repeat skips the confirms its original had; `run_when_asked` = also start it without an
+   * approval click when Will asked for that, after 2 clean runs. Missing = fewer_stops.
+   */
+  repeats?: "ask" | "fewer_stops" | "run_when_asked" | undefined;
   /** Machine-coordinate Z at/above which XY moves are considered safe. Default: top of travel (-1). */
   clearanceZ: number;
   /** Tolerance (mm) when comparing Z to clearanceZ. Default 0.05. */
@@ -76,6 +83,26 @@ export interface SafetyConfig {
    * own: the firmware's check only passes within 10 s of a probe trigger.
    */
   requireProbeCheck?: boolean;
+  /**
+   * Trust surfaces measured by recent probe touches (see KnownSurface): a descent that stays
+   * `surfaceClearance` above a measured top, or a probe toward it, runs without asking. Missing = true.
+   */
+  useKnownSurfaces?: boolean;
+  /** How close (XY, mm) a move must stay to a touch point to use that surface. Default 3. */
+  surfaceRadius?: number;
+  /** How far (mm) above a measured top a descent must stop to run without asking. Default 2. */
+  surfaceClearance?: number;
+  /** How far (mm) past a measured top a probe may be set to travel and still run without asking. Default 3. */
+  probeOvertravel?: number;
+  /** A surface is forgotten this long (ms) after its touch. Default 30 min. */
+  surfaceTtlMs?: number;
+  /** Margin (mm) the tool tip must keep above what turns with A for a rotation to run without asking. Default 5. */
+  rotaryClearance?: number;
+  /**
+   * Smallest radius (mm) assumed to turn with A, whatever the stock: covers the chuck and its jaws
+   * (the Z1 module's chuck is about Ø56). Default 30.
+   */
+  rotaryMinRadius?: number;
 }
 
 /** What a step should capture into the plan's results once it finishes. */
@@ -108,6 +135,32 @@ export interface PlanInput {
   title: string;
   summary: string;
   steps: StepInput[];
+  /** The Part step this plan does. When it ends cleanly, that step is marked done in the run, with the plan's captures. */
+  forOp?: PlanForOp | undefined;
+  /** The id of an earlier plan this one repeats. The server checks it; a verified repeat skips the confirms its original had. */
+  repeatOf?: string | undefined;
+  /** Will asked for the repeat to just run ("again, just do it"). Honoured only for a verified repeat with 2+ clean runs, when Settings allow it. */
+  autoStart?: boolean | undefined;
+}
+
+/** What the server decided about a plan's `repeatOf`. */
+export type PlanRepeat =
+  | { verified: true; of: string; /** clean runs before this one, counting the original */ cleanRuns: number; changes: string[]; /** steps that skip their confirm */ trusted: number[]; autoStarted: boolean }
+  | { verified: false; of: string; reason: string };
+
+/** The machine when a plan started: a repeat must find it the same. */
+export interface PlanRanWith {
+  tool: number | undefined;
+  toolOffsetZ: number;
+  activeWcs: string;
+  wcsOffset: Vec3 | undefined;
+}
+
+/** A Part run step a plan does: opId, and optionally which run and piece (default: the open run that has the step, its current piece). */
+export interface PlanForOp {
+  opId: string;
+  runId?: string | undefined;
+  piece?: number | undefined;
 }
 
 export interface StepVerdict {
@@ -142,6 +195,8 @@ export interface PlanStep extends StepInput {
    * first, always: the proposer's `confirmPrompt` follows it and never replaces it.
    */
   checkerPrompt?: string;
+  /** A verified repeat: this step's confirm is skipped while its live verdict stays repeatable. */
+  trusted?: boolean | undefined;
 }
 
 /** The confirm text: the safety checker's words first, then the proposer's own question, quoted. */
@@ -189,6 +244,10 @@ export interface Plan {
   updatedAt: number;
   /** Rejection or failure explanation. */
   message: string | undefined;
+  /** The Part step this plan does (see PlanInput.forOp). */
+  repeat?: PlanRepeat | undefined;
+  ranWith?: PlanRanWith | undefined;
+  forOp?: PlanForOp | undefined;
 }
 
 /** Minimal machine snapshot the classifier needs. Built from MachineStatus + offsets. */
@@ -211,6 +270,39 @@ export interface SafetySnapshot {
    * check (undefined = not checked). Undefined = unknown, and probing is blocked (fail closed).
    */
   probe: { registered: boolean; alive: boolean | undefined } | undefined;
+  /** When the snapshot was taken (ms since epoch), to age known surfaces. Missing = now. */
+  time?: number;
+  /** Surfaces measured by probe touches that the server still trusts (newest first). Missing = none. */
+  surfaces?: KnownSurface[];
+  /** What turns with A, if a rotary setup says so. Missing = unknown (A moves ask). */
+  rotary?: RotarySnapshot;
+}
+
+/**
+ * A surface a probe touched. `point` is the `[PRB:]` contact in machine coordinates (the spindle
+ * position, not compensated for tool length), so it only describes the surface for the same
+ * physical tool: the touch's tool number and TLO must still be active.
+ */
+export interface KnownSurface {
+  point: Vec3;
+  /** Outward normal of the touched face: "+z" = a top (touched moving down); "-x" = touched moving +X... */
+  normal: "+z" | "+x" | "-x" | "+y" | "-y";
+  tool: number;
+  tlo: number;
+  /** When the touch happened (ms since epoch). */
+  at: number;
+}
+
+export interface RotarySnapshot {
+  /**
+   * Machine Z the spindle reads with the active tool's tip on the A axis (so it compares directly
+   * with machine positions). Conservative: the highest of what the setup and its work origin say.
+   */
+  axisZ: number;
+  /** Radius of the stock in the chuck (mm). */
+  stockRadius: number;
+  /** Where axisZ came from, for the reasons text ("G55 work origin", "setup stock"). */
+  from: string;
 }
 
 export interface ClassifiedPlan {
@@ -218,6 +310,17 @@ export interface ClassifiedPlan {
   /** Strictest verdict across steps. */
   verdict: Verdict;
 }
+
+/** Defaults for the known-surface and A-rotation knobs (used when a stored config lacks them or has a bad value). */
+export const TRUST_DEFAULTS = {
+  surfaceRadius: 3,
+  surfaceClearance: 2,
+  probeOvertravel: 3,
+  surfaceTtlMs: 30 * 60_000,
+  rotaryClearance: 5,
+  rotaryMinRadius: 30,
+} as const satisfies Partial<SafetyConfig>;
+export type TrustKnob = keyof typeof TRUST_DEFAULTS;
 
 export const DEFAULT_SAFETY_CONFIG: SafetyConfig = {
   clearanceZ: -1,
@@ -228,4 +331,6 @@ export const DEFAULT_SAFETY_CONFIG: SafetyConfig = {
   denylist: ["config-set", "config-default", "config-restore", "dfu", "upgrade", "reset", "M500", "M502", "M498.2", "rm", "mv", "format"],
   positionTolerance: 0.1,
   requireProbeCheck: true,
+  useKnownSurfaces: true,
+  ...TRUST_DEFAULTS,
 };

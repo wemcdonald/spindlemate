@@ -15,9 +15,12 @@ import {
 } from "@mc/gcode";
 import {
   isReadOnlyCommand,
+  TRUST_DEFAULTS,
   type ClassifiedPlan,
   type ConfirmCategory,
+  type KnownSurface,
   type RiskCategory,
+  type RotarySnapshot,
   type SafetyConfig,
   type SafetySnapshot,
   type StepInput,
@@ -55,6 +58,18 @@ import {
  * uncertain like today and the bound collapses (everything that differs becomes uncertain in the
  * primary). Only one bound at a time: a second probe while one is active is unknown as before.
  * Predicted end positions stay undefined while `q` disagrees (the executor's deviation check).
+ *
+ * Known surfaces and the A axis
+ * -----------------------------
+ * The snapshot can carry tops that recent probe touches measured, and what turns with A. A move
+ * that would ask only because it goes down (or moves XY below clearance) runs without asking when
+ * its whole straight path stays within `surfaceRadius` of a touch point (XY) and at least
+ * `surfaceClearance` above the highest such top. A Z-down probe from above a known top runs without
+ * asking when its travel ends at most `probeOvertravel` past it. An A move runs without asking when
+ * the tip stays above everything that turns. All of this needs a fully known position, the same
+ * tool and TLO as the touch, and the spindle off; nothing that blocks is ever relaxed. Once a plan
+ * changes or measures the tool, homes, unlocks, runs a job or a raw command, the rest of the plan
+ * uses neither (the executor re-checks each step against the live snapshot anyway).
  */
 
 const RANK: Record<Verdict, number> = { auto: 0, confirm: 1, blocked: 2 };
@@ -94,6 +109,16 @@ interface World {
    * its target (see "Probe bounds" above). Undefined when no bound is active.
    */
   q: Interpreter | undefined;
+  /** Surfaces from the snapshot (checked for age, tool and TLO where they are used). */
+  surfaces: KnownSurface[];
+  rotary: RotarySnapshot | undefined;
+  /** Snapshot time (ms since epoch), for surface age. */
+  time: number;
+  /**
+   * The plan did something after which surfaces and the rotary geometry no longer apply (tool
+   * change or measure, homing, unlock, job, raw command, lost track).
+   */
+  knownOff: boolean;
 }
 
 // Arbitrary perturbations for the shadow world.
@@ -181,6 +206,16 @@ function makeWorld(snapshot: SafetySnapshot): World {
     const pr = probeIn as { registered: boolean; alive?: unknown };
     probe = { registered: pr.registered, alive: typeof pr.alive === "boolean" ? pr.alive : undefined };
   }
+  // An alarm since a touch also clears the server's list; this covers a snapshot taken during one.
+  const surfaces = snap.state === "Alarm" ? [] : readSurfaces(snap.surfaces);
+  const rot: unknown = snap.rotary;
+  let rotary: RotarySnapshot | undefined;
+  if (typeof rot === "object" && rot !== null) {
+    const r = rot as Partial<Record<keyof RotarySnapshot, unknown>>;
+    if (finite(r.axisZ) && finite(r.stockRadius) && r.stockRadius > 0) {
+      rotary = { axisZ: r.axisZ, stockRadius: r.stockRadius, from: typeof r.from === "string" ? r.from : "setup" };
+    }
+  }
   return {
     p,
     s,
@@ -191,7 +226,25 @@ function makeWorld(snapshot: SafetySnapshot): World {
     probe,
     tlo: tloOk ? snap.toolOffsetZ : undefined,
     q: undefined,
+    surfaces,
+    rotary,
+    time: finite(snap.time) ? snap.time : Date.now(),
+    knownOff: false,
   };
+}
+
+const NORMALS = new Set<unknown>(["+z", "+x", "-x", "+y", "-y"]);
+
+function readSurfaces(v: unknown): KnownSurface[] {
+  if (!Array.isArray(v)) return [];
+  const out: KnownSurface[] = [];
+  for (const e of v) {
+    if (typeof e !== "object" || e === null) continue;
+    const o = e as Partial<Record<keyof KnownSurface, unknown>>;
+    if (!isVec3(o.point) || !NORMALS.has(o.normal) || !finite(o.tool) || !finite(o.tlo) || !finite(o.at)) continue;
+    out.push({ point: { x: o.point.x, y: o.point.y, z: o.point.z }, normal: o.normal as KnownSurface["normal"], tool: o.tool, tlo: o.tlo, at: o.at });
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ probe bounds
@@ -292,6 +345,7 @@ function loseTrack(w: World): void {
   });
   // Everything is uncertain now; a probe bound has nothing left to add.
   w.q = undefined;
+  w.knownOff = true;
 }
 
 // ------------------------------------------------------------------ line analysis
@@ -345,6 +399,7 @@ interface LineCtx {
 
 function runLine(ctx: LineCtx, line: string): void {
   const { w, cfg, out } = ctx;
+  const n0 = out.length;
   const t = line.trim();
   if (t === "") return;
   if (t === "?") {
@@ -476,7 +531,8 @@ function runLine(ctx: LineCtx, line: string): void {
     });
   }
 
-  // ----- moves
+  // ----- moves (a tool change, measure, homing or unlock on this line already voids surfaces for them)
+  if (out.slice(n0).some((f) => f.category !== undefined && FORGETS.has(f.category))) w.knownOff = true;
   const mr = analyzeMoves(ctx, t, before, r, rs, rq);
 
   // ----- anything that may have changed state we cannot model
@@ -841,18 +897,16 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
       continue;
     }
 
-    if (Math.abs(m.to.a - m.from.a) > EPS) {
-      out.push({
-        verdict: "confirm",
-        category: "unknown",
-        reason: `${code(t)} rotates the A axis (${fmtPos(m.from.a)}° → ${fmtPos(m.to.a)}°), which the safety checker does not model`,
-      });
-    }
+    if (Math.abs(m.to.a - m.from.a) > EPS) out.push(rotation(ctx, m, t, before, r, fromMask | toMask | bnd));
 
     if (m.kind === "probe") {
       probeGate(ctx);
       const known = (fromMask | bFrom) === 0;
-      out.push({ verdict: "confirm", category: "probe", reason: probeText(m, known) });
+      const toSurface =
+        known && bnd === 0 && !w.noPosException && sm !== undefined && diffMask4(m.to, sm.to) === 0 && spindleOff(before, r)
+          ? probeToSurface(ctx, m)
+          : undefined;
+      out.push(toSurface ?? { verdict: "confirm", category: "probe", reason: probeText(m, known) });
       probeDirection(ctx, m, t);
       if (!known) {
         out.push({
@@ -919,7 +973,11 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
       });
     } else {
       if (bnd !== 0 && qm !== undefined) boundedGeometry(ctx, m, qm, clr);
-      else geometry(ctx, m, clr);
+      else {
+        const g: Finding[] = [];
+        geometry({ ...ctx, out: g }, m, clr);
+        out.push(...(!w.noPosException && !m.uncertain && spindleOff(before, r) ? aboveSurface(ctx, m, g) : g));
+      }
       if (m.uncertain) {
         out.push({
           verdict: "confirm",
@@ -1012,6 +1070,117 @@ function probeDirection(ctx: LineCtx, m: Move, t: string): void {
   }
 }
 
+// ------------------------------------------------------------------ known surfaces, A axis
+
+/** TLO values from different reads differ in the last digit (status 3 dp, `$#` 4 dp). */
+const TLO_TOL = 0.005;
+
+/** A knob from the config, or its default when missing or not a non-negative number. */
+function knob(cfg: SafetyConfig, k: keyof typeof TRUST_DEFAULTS): number {
+  const v: unknown = cfg[k];
+  return finite(v) && v >= 0 ? v : TRUST_DEFAULTS[k];
+}
+
+const spindleOff = (before: MachineState, r: StepResult): boolean => before.spindle === "off" && r.state.spindle === "off";
+
+/** Tops the world may use right now: same tool and TLO as the touch, young enough, and not turned off. */
+function liveTops(ctx: LineCtx): KnownSurface[] {
+  const { w, cfg } = ctx;
+  if (cfg.useKnownSurfaces === false || w.knownOff || w.tool === undefined || w.tlo === undefined) return [];
+  const ttl = knob(cfg, "surfaceTtlMs");
+  // A touch "from the future" (clock skew) counts as just now, up to a minute.
+  return w.surfaces.filter(
+    (s) => s.normal === "+z" && s.tool === w.tool && Math.abs(s.tlo - w.tlo!) <= TLO_TOL && w.time - s.at <= ttl && s.at - w.time <= 60_000,
+  );
+}
+
+/** XY distance from point p to the segment a-b. */
+function segDist(p: Vec3, a: Vec4, b: Vec4): number {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const k = len2 < EPS * EPS ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + k * dx), p.y - (a.y + k * dy));
+}
+
+/**
+ * The top that governs a straight XY path from a to b: there must be a touch whose radius holds the
+ * whole path (both ends: the disc is convex), and the result is the highest top whose radius the
+ * path comes near, so a taller neighbour is never ignored.
+ */
+function governingTop(ctx: LineCtx, a: Vec4, b: Vec4): KnownSurface | undefined {
+  const rad = knob(ctx.cfg, "surfaceRadius");
+  const tops = liveTops(ctx);
+  const holds = tops.some((s) => Math.hypot(a.x - s.point.x, a.y - s.point.y) <= rad + EPS && Math.hypot(b.x - s.point.x, b.y - s.point.y) <= rad + EPS);
+  if (!holds) return undefined;
+  let best: KnownSurface | undefined;
+  for (const s of tops) if (segDist(s.point, a, b) <= rad + EPS && (best === undefined || s.point.z > best.point.z)) best = s;
+  return best;
+}
+
+function hhmm(at: number): string {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+const topText = (s: KnownSurface): string => `the top measured ${hhmm(s.at)} (machine Z ${fmtPos(s.point.z)})`;
+
+/**
+ * geometry()'s findings for a fully known straight move, with its "moves down" / "below clearance"
+ * confirms turned into autos when the whole move stays `surfaceClearance` above a known top.
+ */
+function aboveSurface(ctx: LineCtx, m: Move, g: Finding[]): Finding[] {
+  const asks = (f: Finding) => f.verdict === "confirm" && (f.category === "z_down" || f.category === "xy_below_clearance");
+  if (!g.some(asks) || (m.kind !== "rapid" && m.kind !== "feed") || m.path) return g;
+  const top = governingTop(ctx, m.from, m.to);
+  if (top === undefined) return g;
+  const above = Math.min(m.from.z, m.to.z) - top.point.z;
+  if (above < knob(ctx.cfg, "surfaceClearance") - EPS) return g;
+  const why = `safe: ${above.toFixed(1)} mm above ${topText(top)}`;
+  return g.map((f) => (asks(f) ? { verdict: "auto", category: f.category, reason: `${f.reason}; ${why}`, prompt: "" } : f));
+}
+
+/** A Z-down probe from above a known top whose travel ends at most `probeOvertravel` past it. */
+function probeToSurface(ctx: LineCtx, m: Move): Finding | undefined {
+  const pr = ctx.w.probe;
+  if (pr === undefined || !pr.registered || pr.alive === false) return undefined;
+  const flat = Math.abs(m.to.x - m.from.x) <= EPS && Math.abs(m.to.y - m.from.y) <= EPS && Math.abs(m.to.a - m.from.a) <= EPS;
+  if (!flat || !(m.to.z < m.from.z - EPS)) return undefined;
+  const top = governingTop(ctx, m.from, m.to);
+  if (top === undefined || m.from.z < top.point.z - EPS) return undefined;
+  const past = top.point.z - m.to.z;
+  const over = knob(ctx.cfg, "probeOvertravel");
+  if (past > over + EPS) return undefined;
+  const ends = past >= 0 ? `ends ${past.toFixed(1)} mm past` : `ends ${(-past).toFixed(1)} mm short of`;
+  return { verdict: "auto", category: "probe", reason: `${probeText(m, true)}; safe: ${ends} ${topText(top)}, within the ${fmtDist(over)} mm overtravel` };
+}
+
+/**
+ * An A move: runs without asking when the tip stays more than (turning radius + rotaryClearance)
+ * above the A axis for the whole move. The turning radius is the stock's, but never less than
+ * `rotaryMinRadius` (the chuck and jaws turn too). `unc`: axes whose position is not known.
+ */
+function rotation(ctx: LineCtx, m: Move, t: string, before: MachineState, r: StepResult, unc: AxisMask): Finding {
+  const { w, cfg } = ctx;
+  const turn = `${code(t)} rotates the A axis (${fmtPos(m.from.a)}° → ${fmtPos(m.to.a)}°)`;
+  const rot = w.rotary;
+  if (rot === undefined || w.knownOff || w.noPosException || (unc & Z) !== 0 || m.uncertain || (m.kind !== "rapid" && m.kind !== "feed" && m.kind !== "jog")) {
+    return { verdict: "confirm", category: "unknown", reason: `${turn}, which the safety checker does not model` };
+  }
+  const radius = Math.max(rot.stockRadius, knob(cfg, "rotaryMinRadius"));
+  const need = radius + knob(cfg, "rotaryClearance");
+  const minZ = Math.min(m.from.z, m.to.z, ...pathPoints(m).map((p) => p.z));
+  const above = minZ - rot.axisZ;
+  const what = `${fmtDist(radius)} mm turning radius (${rot.stockRadius >= radius ? "the stock" : "chuck allowance"}) + ${fmtDist(need - radius)} mm`;
+  if (above > need + EPS && spindleOff(before, r)) {
+    return { verdict: "auto", category: "a_rotation", reason: `${turn}; safe: the tool tip stays ${above.toFixed(1)} mm above the A axis (${rot.from}), more than ${what}` };
+  }
+  const spin = spindleOff(before, r) ? "" : " with the spindle on";
+  return {
+    verdict: "confirm",
+    category: "unknown",
+    reason: `${turn}${spin} with the tool tip ${above.toFixed(1)} mm above the A axis (${rot.from}); running without asking needs more than ${what}`,
+  };
+}
+
 function geometry(ctx: LineCtx, m: Move, clr: number): void {
   const { out } = ctx;
   const pts = [m.from, ...pathPoints(m), m.to];
@@ -1099,6 +1268,9 @@ function finalize(findings: Finding[], cfg: SafetyConfig, predictedEnd: Vec3 | u
   return v;
 }
 
+/** After these, the plan no longer trusts surfaces or the rotary geometry from the snapshot. */
+const FORGETS = new Set<RiskCategory>(["tool_change", "homing", "job_start", "raw"]);
+
 function predicted(w: World): Vec3 | undefined {
   const a = w.p.state, b = w.s.state;
   if ((a.uncertain.position & XYZ) !== 0 || diffMask(a.mpos, b.mpos) !== 0) return undefined;
@@ -1113,7 +1285,12 @@ function classifyInWorld(w: World, step: StepInput, cfg: SafetyConfig): StepVerd
   }
   try {
     const ctx: LineCtx = { w, cfg, out: [], text: stepText(step) };
-    for (const line of toLines(step)) runLine(ctx, line);
+    for (const line of toLines(step)) {
+      const n0 = ctx.out.length;
+      runLine(ctx, line);
+      // also catches findings pushed after the moves (and the shell-line early returns)
+      if (ctx.out.slice(n0).some((f) => f.category !== undefined && FORGETS.has(f.category))) w.knownOff = true;
+    }
     return finalize(ctx.out, cfg, predicted(w));
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

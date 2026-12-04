@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SAFETY_CONFIG, type RiskCategory, type SafetyConfig, type SafetySnapshot, type StepInput, type Vec3, type Verdict } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, type KnownSurface, type RiskCategory, type SafetyConfig, type SafetySnapshot, type StepInput, type Vec3, type Verdict } from "@mc/protocol";
 import { classifyPlan, classifyStep, defaultConfirmPrompt, resolveConfig } from "../src/index.js";
 
 const G54 = { x: -200, y: -150, z: -80 };
@@ -771,5 +771,137 @@ describe("probe direction (G38 words are a distance from where the probe is)", (
     expect(classifyStep(at, step(["G38.2 X8 F60"], "Probe −X up to 8 mm"), cfg()).categories).toContain("direction_mismatch");
     expect(classifyStep(at, step(["G38.2 Y-8 F60"], "Probe +Y to the front face"), cfg()).categories).toContain("direction_mismatch");
     expect(classifyStep(at, step(["G38.2 Y-8 F60"], "Probe toward the front face"), cfg()).verdict).toBe("confirm");
+  });
+});
+
+// ---------------------------------------------------------------- known surfaces ("drop fast, then probe slow")
+
+describe("known surfaces", () => {
+  const T0 = Date.UTC(2026, 11, 3, 18, 31);
+  const top = (over: Partial<KnownSurface> = {}): KnownSurface => ({ point: { x: -100.5, y: -80, z: -40 }, normal: "+z", tool: 9999, tlo: 0, at: T0 - 60_000, ...over });
+  const at = (over: Partial<SafetySnapshot> = {}) => snap({ mpos: { x: -100, y: -80, z: -1 }, time: T0, surfaces: [top()], ...over });
+  const down = (gcode: string[], s = at(), c = cfg()) => classifyStep(s, step(gcode, "Rapid down toward the stock"), c);
+
+  it("fast down to 3 mm above a fresh top: runs without asking, and says why", () => {
+    const v = down(["G53 G0 Z-37"]);
+    expect(v.verdict).toBe("auto");
+    expect(v.categories).toContain("z_down");
+    expect(v.reasons.join(" ")).toMatch(/Now moving down 36 mm .*; safe: 3\.0 mm above the top measured \d\d:\d\d \(machine Z -40\.0\)/);
+    expect(v.predictedEnd).toEqual({ x: -100, y: -80, z: -37 });
+  });
+  it("relative, work-coordinate and G1 descents use the same position modelling", () => {
+    expect(down(["G91 G0 Z-36", "G90"]).verdict).toBe("auto");
+    expect(down(["G54 G0 Z43"]).verdict).toBe("auto"); // G54 Z offset -80: work 43 = machine -37
+    expect(down(["G53 G1 Z-37 F500"]).verdict).toBe("auto");
+  });
+  it("closer than surfaceClearance asks", () => {
+    expect(down(["G53 G0 Z-38.5"]).verdict).toBe("confirm");
+    expect(down(["G53 G0 Z-38.5"], at(), cfg({ surfaceClearance: 1 })).verdict).toBe("auto");
+  });
+  it("a top 31 minutes old is forgotten", () => {
+    expect(down(["G53 G0 Z-37"], at({ surfaces: [top({ at: T0 - 31 * 60_000 })] })).verdict).toBe("confirm");
+  });
+  it("during an alarm, or after an unlock or a homing in the same step, asks", () => {
+    expect(down(["G53 G0 Z-37"], at({ state: "Alarm" })).verdict).toBe("confirm");
+    expect(down(["$X", "G53 G0 Z-37"]).categories).toContain("z_down");
+    const v = classifyStep(at(), step(["$X", "G53 G0 Z-37"]), cfg());
+    expect(v.reasons.some((r) => /safe:/.test(r))).toBe(false);
+    expect(classifyPlan(at(), [step(["$H"]), step(["G53 G0 X-100 Y-80"]), step(["G53 G0 Z-37"])], cfg()).steps[2]!.verdict).toBe("confirm");
+  });
+  it("an end 5 mm away in XY asks", () => {
+    expect(down(["G53 G0 Z-37"], at({ surfaces: [top({ point: { x: -105, y: -80, z: -40 } })] })).verdict).toBe("confirm");
+  });
+  it("a diagonal descent from outside the radius asks; a small XY move inside it doesn't", () => {
+    expect(down(["G53 G0 X-100 Y-80 Z-37"], at({ mpos: { x: -120, y: -80, z: -1 } })).verdict).toBe("confirm");
+    expect(down(["G53 G0 X-102 Y-81 Z-37"]).verdict).toBe("auto");
+  });
+  it("a taller touch near the path governs", () => {
+    const s = at({ surfaces: [top(), top({ point: { x: -98, y: -79, z: -36 }, at: T0 - 120_000 })] });
+    expect(down(["G53 G0 Z-37"], s).verdict).toBe("confirm");
+    expect(down(["G53 G0 Z-33"], s).reasons.join(" ")).toMatch(/3\.0 mm above the top measured .*\(machine Z -36\.0\)/);
+  });
+  it("another tool, another TLO, the knob off, or the spindle on: asks", () => {
+    expect(down(["G53 G0 Z-37"], at({ tool: 3, probe: { registered: false, alive: undefined } })).verdict).toBe("confirm");
+    expect(down(["G53 G0 Z-37"], at({ toolOffsetZ: 1.2 })).verdict).toBe("confirm");
+    expect(down(["G53 G0 Z-37"], at(), cfg({ useKnownSurfaces: false })).verdict).toBe("confirm");
+    expect(down(["M3 S8000", "G53 G1 Z-37 F300"]).categories).toEqual(expect.arrayContaining(["spindle", "z_down"]));
+    expect(down(["M3 S8000", "G53 G1 Z-37 F300"]).reasons.some((r) => /safe:/.test(r))).toBe(false);
+  });
+  it("a tool change, measure or unlock on the same line, or an earlier line of the step, forgets it for the moves after", () => {
+    const safe = (g: string[], s = at()) => classifyStep(s, step(g), cfg()).reasons.some((r) => /safe:/.test(r));
+    expect(safe(["G53 G0 Z-37"])).toBe(true);
+    expect(safe(["T9999 M6 G53 G0 Z-37"])).toBe(false);
+    expect(safe(["M491 G53 G1 Z-37 F300"])).toBe(false);
+    expect(safe(["M491", "G53 G0 Z-37"])).toBe(false);
+    expect(safe(["M6 T9999", "G53 G0 Z-37"])).toBe(false);
+    const rs = snap({ mpos: { x: -100, y: -100, z: -1 }, rotary: { axisZ: -60, stockRadius: 10, from: "G55 work origin" } });
+    expect(classifyStep(rs, step(["G0 A90"]), cfg()).verdict).toBe("auto");
+    expect(classifyStep(rs, step(["M6 T2 G0 A90"]), cfg()).categories).not.toContain("a_rotation");
+    expect(classifyStep(rs, step(["M491", "G0 A90"]), cfg()).categories).not.toContain("a_rotation");
+  });
+  it("a tool change earlier in the plan forgets the surface for the rest of it", () => {
+    const p = classifyPlan(at(), [step(["M6 T9999"]), step(["G53 G0 Z-37"])], cfg());
+    expect(p.steps[1]!.verdict).toBe("confirm");
+  });
+  it("out of travel stays blocked", () => {
+    const s = at({ surfaces: [top({ point: { x: -100, y: -80, z: -145 } })] });
+    expect(down(["G53 G0 Z-160"], s).verdict).toBe("blocked");
+  });
+
+  describe("probing toward a known top", () => {
+    const low = (over: Partial<SafetySnapshot> = {}) => at({ mpos: { x: -100, y: -80, z: -37 }, ...over });
+    const probe = (g: string, s = low(), c = cfg()) => classifyStep(s, step([g], "Probe down slowly onto the stock"), c);
+    it("ending 2 mm past the top: no probe confirm, still a probe step", () => {
+      const v = probe("G38.2 Z-5 F100");
+      expect(v.verdict).toBe("auto");
+      expect(v.categories).toContain("probe");
+      expect(v.reasons.join(" ")).toMatch(/Probe DOWN up to 5 mm at 100 mm\/min \(machine Z -37\.0 → -42\.0\); safe: ends 2\.0 mm past the top measured \d\d:\d\d \(machine Z -40\.0\), within the 3 mm overtravel/);
+      expect(v.predictedEnd).toBeUndefined();
+    });
+    it("ending 6 mm past asks", () => expect(probe("G38.2 Z-9 F100").verdict).toBe("confirm"));
+    it("the probe gates still apply", () => {
+      expect(probe("G38.2 Z-5 F100", low({ probe: { registered: true, alive: false } })).verdict).toBe("blocked");
+      expect(classifyStep(low(), step(["G38.2 Z5 F100"], "Probe down onto the stock"), cfg()).verdict).toBe("blocked");
+    });
+    it("a side probe, a probe from below the top, or a stale top asks", () => {
+      expect(probe("G38.2 X-5 F100").verdict).toBe("confirm");
+      expect(probe("G38.2 Z-2 F100", low({ mpos: { x: -100, y: -80, z: -41 } })).verdict).toBe("confirm");
+      expect(probe("G38.2 Z-5 F100", low({ surfaces: [top({ at: T0 - 31 * 60_000 })] })).verdict).toBe("confirm");
+    });
+  });
+});
+
+// ---------------------------------------------------------------- A axis
+
+describe("A-axis rotation", () => {
+  const ROT = { axisZ: -60, stockRadius: 10, from: "G55 work origin" };
+  const rot = (z: number, over: Partial<SafetySnapshot> = {}) => snap({ mpos: { x: -100, y: -100, z }, rotary: ROT, ...over });
+  const turn = (s: SafetySnapshot, c = cfg({ rotaryMinRadius: 0 }), g = "G0 A90") => classifyStep(s, step([g]), c);
+
+  it("tip 30 mm above the axis with a 10 mm stock radius: runs without asking", () => {
+    const v = turn(rot(-30));
+    expect(v.verdict).toBe("auto");
+    expect(v.categories).toEqual(["a_rotation"]);
+    expect(v.reasons[0]).toMatch(/rotates the A axis \(0\.0° → 90\.0°\); safe: the tool tip stays 30\.0 mm above the A axis \(G55 work origin\), more than 10 mm turning radius \(the stock\) \+ 5 mm/);
+  });
+  it("tip 5 mm above asks", () => {
+    const v = turn(rot(-55));
+    expect(v.verdict).toBe("confirm");
+    expect(v.reasons[0]).toMatch(/tool tip 5\.0 mm above the A axis/);
+  });
+  it("unknown stock or axis asks", () => expect(turn(snap({ mpos: { x: -100, y: -100, z: -30 } })).verdict).toBe("confirm"));
+  it("by default the chuck allowance (30 mm) counts even for a thin bar", () => {
+    expect(turn(rot(-30), cfg()).verdict).toBe("confirm");
+    expect(turn(rot(-20), cfg()).verdict).toBe("auto");
+  });
+  it("A past 360° is fine (absolute degrees accumulate)", () => expect(turn(rot(-30), undefined, "G0 A720").verdict).toBe("auto"));
+  it("with XYZ: the A part is judged on the lowest tip Z, the XYZ part on its own", () => {
+    expect(turn(rot(-30), undefined, "G53 G0 Z-1 A90").verdict).toBe("auto");
+    expect(turn(rot(-30), undefined, "G53 G0 Z-50 A90").verdict).toBe("confirm");
+  });
+  it("unknown position, spindle on, or after a tool change in the plan: asks", () => {
+    expect(turn(rot(-30, { mpos: undefined })).verdict).toBe("confirm");
+    expect(classifyStep(rot(-30), step(["M3 S5000", "G0 A90"]), cfg({ rotaryMinRadius: 0 })).reasons.join(" ")).toMatch(/with the spindle on/);
+    expect(classifyPlan(rot(-30), [step(["M6 T2"]), step(["G0 A90"])], cfg({ rotaryMinRadius: 0 })).steps[1]!.verdict).toBe("confirm");
   });
 });
