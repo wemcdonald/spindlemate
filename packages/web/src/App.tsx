@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { LoginScreen } from "./components/Login.tsx";
 import { PasswordBanner } from "./components/PasswordBanner.tsx";
-import { AttentionArea } from "./components/shell/Attention.tsx";
+import { NowBar } from "./components/shell/NowBar.tsx";
 import { ConceptHost } from "./components/shell/Overlays.tsx";
 import { Palette } from "./components/shell/Palette.tsx";
 import { PhoneMain } from "./components/shell/Phone.tsx";
@@ -57,7 +57,7 @@ export function App() {
     <div className={`app ${phone ? "is-phone" : ""}`}>
       <TopBar phone={phone} />
       <PasswordBanner />
-      <AttentionArea phone={phone} />
+      <NowBar phone={phone} />
       {settingsOpen && <SettingsPage phone={phone} />}
       {/* kept mounted under Settings so unsaved edits and the copilot's draft survive */}
       <div className="app-body" hidden={settingsOpen}>

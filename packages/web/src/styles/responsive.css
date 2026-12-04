@@ -66,30 +66,6 @@
   display: none;
 }
 
-.app.is-phone .attn.card {
-  margin: 8px 10px 0;
-  border: 1px solid var(--warn-line);
-  border-radius: 12px;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  padding: 10px 12px;
-}
-.app.is-phone .attn.card.lvl-bad {
-  border-color: var(--bad-line);
-}
-.app.is-phone .attn.card .attn-text {
-  white-space: normal;
-  flex: 1 1 200px;
-}
-.app.is-phone .attn.card .sp,
-.app.is-phone .attn.card .attn-bar,
-.app.is-phone .attn.card .meta {
-  display: none;
-}
-.app.is-phone .attn.card .attn-acts {
-  flex-wrap: wrap;
-}
-
 .phone-main {
   flex: 1;
   min-height: 0;

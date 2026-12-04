@@ -6,7 +6,7 @@ import { BedCanvas } from "../bed/BedCanvas.tsx";
 import { BedControls } from "../bed/BedControls.tsx";
 import { CopilotBody, CopilotHeader } from "../copilot/CopilotPanel.tsx";
 import { InstrumentBody } from "../instrument/Instrument.tsx";
-import { JobStrip, PartDrawer } from "../job/JobStrip.tsx";
+import { PartDrawer } from "../job/JobStrip.tsx";
 import { OtherBody, OtherTabsHeader, OtherTools, SPLIT_MIN, useShownTabs } from "../other/OtherPane.tsx";
 import { SheetHost } from "./Overlays.tsx";
 import { Pane } from "./Pane.tsx";
@@ -248,7 +248,6 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
         </Pane>
       ) : (
         <div className="centre">
-          <JobStrip />
           <Pane id="bed" title="Bed" extra={<BedControls />} bodyClass="bed-body">
             <BedCanvas />
           </Pane>

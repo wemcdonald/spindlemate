@@ -19,22 +19,30 @@ export function requestForRun(requests: HumanRequest[], runId: string): HumanReq
 export function RequestCard({ request }: { request: HumanRequest }) {
   // key resets local input state whenever the request moves to another op / round.
   const key = `${request.kind}:${request.piece}:${request.opId}:${request.kind === "align" ? request.round : ""}`;
-  switch (request.kind) {
-    case "start_op":
-      return <StartOp key={key} r={request} />;
-    case "checklist":
-      return <Checklist key={key} r={request} />;
-    case "measure":
-      return <Measure key={key} r={request} />;
-    case "approve_adjust":
-      return <Approve key={key} r={request} />;
-    case "align":
-      return <Align key={key} r={request} />;
-    case "check":
-      return <Check key={key} r={request} />;
-    case "gate_failed":
-      return <GateFailed key={key} r={request} />;
-  }
+  // Buttons live in the Now bar (one place to act); only a form that needs typing stays here.
+  if (request.kind === "measure") return <Measure key={key} r={request} />;
+  if (request.kind === "gate_failed") return <GateFailed key={key} r={request} />;
+  if (request.kind === "align") return <Align key={key} r={request} />;
+  if (request.kind === "approve_adjust") return <Approve key={key} r={request} />;
+  return <NowPointer key={key} r={request} />;
+}
+
+function NowPointer({ r }: { r: Extract<HumanRequest, { kind: "start_op" | "checklist" | "check" }> }) {
+  const detail =
+    r.kind === "start_op"
+      ? [...r.blockedBy.map((b) => `Blocked: ${b}`), ...r.warnings].join(" · ")
+      : r.kind === "checklist"
+        ? r.items.join(" · ")
+        : r.question;
+  return (
+    <div className="rn-ask rn-ask-col rn-ptr" role="status">
+      <b>{requestLabel(r)}</b>
+      {detail && <span className="dim small">{detail}</span>}
+      <span className="nowptr">
+        <b>Waiting for you</b> · answer in the Now bar at the top
+      </span>
+    </div>
+  );
 }
 
 /** Short one-line label for the kind of request (used in headers and the phone card). */
@@ -55,69 +63,6 @@ export function requestLabel(r: HumanRequest): string {
     case "gate_failed":
       return "Gate failed";
   }
-}
-
-function StartOp({ r }: { r: Extract<HumanRequest, { kind: "start_op" }> }) {
-  const blocked = r.blockedBy.length > 0;
-  const warned = r.warnings.length > 0;
-  return (
-    <div className="rn-ask rn-ask-start">
-      <div className="rn-ask-main">
-        <b>Ready: {r.title}</b>
-        {blocked && (
-          <ul className="rn-blockers">
-            {r.blockedBy.map((b) => (
-              <li key={b}>{b}</li>
-            ))}
-          </ul>
-        )}
-        {warned && (
-          <ul className="rn-warnings" aria-label="Check before starting">
-            {r.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <button
-        className="rn-primary"
-        disabled={blocked}
-        title={warned ? "Start it: you've checked the points above" : undefined}
-        onClick={() => send({ type: "opStart", ...ref(r), acknowledge: warned ? true : undefined })}
-      >
-        {warned ? "Start anyway" : "Start"}
-      </button>
-    </div>
-  );
-}
-
-function Checklist({ r }: { r: Extract<HumanRequest, { kind: "checklist" }> }) {
-  const [ticked, setTicked] = useState<Set<number>>(new Set());
-  const all = ticked.size === r.items.length;
-  return (
-    <div className="rn-ask rn-ask-col">
-      <div className="rn-checks">
-        {r.items.map((it, i) => (
-          <label key={it} className="rn-check">
-            <input
-              type="checkbox"
-              checked={ticked.has(i)}
-              onChange={(e) => {
-                const n = new Set(ticked);
-                if (e.target.checked) n.add(i);
-                else n.delete(i);
-                setTicked(n);
-              }}
-            />
-            <span>{it}</span>
-          </label>
-        ))}
-      </div>
-      <button className="rn-primary" disabled={!all} onClick={() => send({ type: "opChecklistDone", ...ref(r) })}>
-        Done
-      </button>
-    </div>
-  );
 }
 
 function FeatureInput({ f, value, onChange }: { f: ExpectedFeature; value: string; onChange: (v: string) => void }) {
@@ -195,9 +140,9 @@ function Approve({ r }: { r: Extract<HumanRequest, { kind: "approve_adjust" }> }
           <DiffRow key={d.target} d={d} />
         ))}
       </div>
-      <button className="rn-primary" onClick={() => send({ type: "opApproveAdjust", ...ref(r) })}>
-        Approve
-      </button>
+      <span className="nowptr">
+        <b>Waiting for you</b> · answer in the Now bar at the top
+      </span>
     </div>
   );
 }
@@ -230,28 +175,9 @@ function Align({ r }: { r: Extract<HumanRequest, { kind: "align" }> }) {
         <Spark values={r.trend} />
       </div>
       <div className="rn-align-instr">{r.instruction}</div>
-      <div className="rn-actions">
-        <button onClick={() => send({ type: "opAlignContinue", ...ref(r) })}>Measure again</button>
-        <button className="rn-primary" onClick={() => send({ type: "opAlignDone", ...ref(r) })}>
-          Done
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function Check({ r }: { r: Extract<HumanRequest, { kind: "check" }> }) {
-  return (
-    <div className="rn-ask rn-ask-start">
-      <div className="rn-ask-main">
-        <b>{r.question}</b>
-      </div>
-      <div className="rn-actions">
-        <button onClick={() => send({ type: "opCheckAnswer", ...ref(r), ok: false })}>No</button>
-        <button className="rn-primary" onClick={() => send({ type: "opCheckAnswer", ...ref(r), ok: true })}>
-          Yes
-        </button>
-      </div>
+      <span className="nowptr">
+        <b>Waiting for you</b> · answer in the Now bar at the top
+      </span>
     </div>
   );
 }

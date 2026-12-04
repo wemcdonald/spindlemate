@@ -123,7 +123,7 @@ async function open(page: Page, opts: { theme: "dark" | "light" }): Promise<void
   await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
 }
 
-const strip = (page: Page) => page.getByRole("region", { name: "Job" });
+const strip = (page: Page) => page.getByRole("region", { name: "Now bar" });
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Draft steps" });
 
 /** Press the suggestion button `label`, putting newer suggestions aside ("Not now") until it shows. */
@@ -204,7 +204,7 @@ test.describe.serial("draft sheets", () => {
     await page.getByRole("textbox", { name: "Repository URL or path" }).fill(`file://${join(repoDir, "repo-bracket")}`);
     await page.getByRole("button", { name: "Open", exact: true }).click();
     // the import opens the Part, and offers to draft its steps
-    await expect(page.getByRole("region", { name: "Part", exact: true })).toContainText("repo-bracket", { timeout: 30000 });
+    await expect(strip(page)).toContainText("repo-bracket", { timeout: 30000 });
     await actOnSuggestion(page, "Draft steps");
     await expect.poll(() => tap.sent.find((m) => m.type === "draftFromPart")).toMatchObject({ partId: "repo-bracket" });
 
@@ -333,7 +333,7 @@ test.describe.serial("draft sheets", () => {
     await expect.poll(() => tap.recv.filter((x) => x.type === "draftSaved" || x.type === "draftError").map((x) => JSON.stringify(x)).join("\n"), { timeout: 20000 }).toContain("draftSaved");
     await expect(s).toBeHidden({ timeout: 20000 });
     await expect(page.getByText(/Saved Part Pocket plate · \d+ steps/)).toBeVisible();
-    await expect(page.getByRole("region", { name: "Part", exact: true })).toContainText("Pocket plate");
+    await expect(strip(page)).toContainText("Pocket plate");
     const pv = page.getByRole("region", { name: "Part view" });
     await expect(pv.getByRole("tab", { name: /^Steps/ })).toHaveAttribute("aria-selected", "true");
     await expect(pv).toContainText(/again/);

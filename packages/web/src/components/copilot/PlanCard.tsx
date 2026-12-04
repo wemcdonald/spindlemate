@@ -283,47 +283,12 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
           ))}
         </div>
       )}
-      {pause?.kind === "confirm" && (
-        <div className="confirmq" role="alert">
-          <div className="prewrap">{pause.prompt}</div>
-          <div className="btnrow">
-            <button className="primary" title="Continue running the plan" onClick={() => actions.continue(plan.id)}>Yes, continue</button>
-            <button className="danger" title="Cancel the rest of the plan" onClick={() => actions.cancel(plan.id)}>No, cancel plan</button>
-          </div>
-        </div>
-      )}
-      {pause?.kind === "restarted" && (
-        <div className="confirmq warnq" role="alert">
-          <div>{pause.message}</div>
-          <div className="btnrow">
-            {pause.partial ? (
-              <>
-                <button className="primary" title="Run this step again from its start, checked against the machine first" onClick={() => actions.continue(plan.id)}>
-                  Run step {pause.step + 1} again
-                </button>
-                <button title="Leave this step as it is and go on from the next one" onClick={() => actions.skip(plan.id)}>
-                  Skip step {pause.step + 1}
-                </button>
-              </>
-            ) : (
-              <button className="primary" title="Carry on from this step" onClick={() => actions.continue(plan.id)}>
-                Continue
-              </button>
-            )}
-            <button className="danger" title="End the plan here without touching the machine" onClick={() => actions.cancel(plan.id)}>
-              Cancel plan
-            </button>
-          </div>
-        </div>
-      )}
-      {pause && pause.kind !== "confirm" && pause.kind !== "restarted" && (
-        <div className="confirmq warnq" role="alert">
-          <div>
-            Paused ({pause.kind.replace("_", " ")}): {pause.message}
-          </div>
-          <div className="btnrow">
-            <button title="Continue running the plan" onClick={() => actions.continue(plan.id)}>Continue</button>
-            <button className="danger" title="Stop the plan and halt the machine" onClick={actions.stop}>Stop plan</button>
+      {pause && (
+        // The answer lives in the Now bar (one place to act); the card says what it's waiting on.
+        <div className={`confirmq ${pause.kind === "confirm" ? "" : "warnq"}`} role="status">
+          <div className="prewrap">{pause.kind === "confirm" ? pause.prompt : pause.kind === "restarted" ? pause.message : `Paused (${pause.kind.replace("_", " ")}): ${pause.message}`}</div>
+          <div className="nowptr">
+            <b>Waiting for you</b> · answer in the Now bar at the top
           </div>
         </div>
       )}

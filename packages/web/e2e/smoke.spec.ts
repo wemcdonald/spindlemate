@@ -99,8 +99,9 @@ async function showOnBed(page: Page, name: string): Promise<void> {
 }
 const showFileOnBed = (page: Page): Promise<void> => showOnBed(page, "pocket");
 
-const strip = (page: Page) => page.getByRole("region", { name: "Job" });
-const partStrip = (page: Page) => page.getByRole("region", { name: "Part", exact: true });
+// the Now bar: the loaded file or the open Part on the left, the one thing waiting, its buttons
+const strip = (page: Page) => page.getByRole("region", { name: "Now bar" });
+const partStrip = strip;
 
 type WsMsg = { type: string; [k: string]: unknown };
 
@@ -612,14 +613,14 @@ test.describe.serial("4th axis and part model", () => {
       await open(page, { theme });
       const ps = partStrip(page);
       await expect(ps).toContainText("Menorah insert", { timeout: 10000 });
-      await expect(ps).toContainText("Run · 1 piece");
-      await expect(ps.locator(".job-piece")).toContainText("1");
-      await expect(ps.locator(".setpill.done")).toContainText("Setup 1");
-      await expect(ps.locator(".setpill.done")).toBeVisible();
-      await expect(ps.locator(".setpill.current")).toContainText("Setup 2");
-      // Op 20 is a manual step, so the person is needed now
-      await expect(ps.locator(".job-next")).toContainText(/You now/);
-      await expect(ps.locator(".job-next")).toContainText("Move the bar to the rotary chuck");
+      await expect(ps).toContainText("piece 1 of 1 · setup 2 of 2");
+      // Op 10 skipped (done), Op 20 current
+      await expect(ps.locator(".nb-segs i.done")).toHaveCount(1);
+      await expect(ps.locator(".nb-segs i.current")).toHaveCount(1);
+      await expect(ps.locator(".nb-step")).toContainText("Move the bar to the rotary chuck");
+      // Op 20 is a manual step, so the person is needed now: its checklist is the thing waiting
+      await expect(ps).toContainText("Piece 1: checklist");
+      await expect(ps.getByRole("button", { name: "Done" })).toBeVisible();
       await ps.screenshot({ path: `${OUT}strip-part-run-${theme}.png` });
       await ps.getByRole("button", { name: "Expand the Part view" }).click();
       await expect(page.getByRole("region", { name: "Part view" })).toBeVisible();

@@ -147,3 +147,33 @@ export function nextHumanStep(run: Run, process: Process | undefined, requests: 
   }
   return undefined;
 }
+
+export type SegmentState = "done" | "current" | "failed" | "skipped" | "pending";
+
+export interface OpSegment {
+  opId: string;
+  label: string;
+  title: string;
+  state: SegmentState;
+  /** the first op of a new setup (draw a gap before it) */
+  newSetup: boolean;
+}
+
+/** The current piece's steps, in process order, with how far each got (for the Now bar's progress). */
+export function opSegments(run: Run, process: Process): OpSegment[] {
+  const pieceNo = currentPiece(run);
+  const piece = run.pieces.find((p) => p.pieceNo === pieceNo);
+  const ops = run.scope ? process.ops.filter((o) => run.scope?.includes(o.id)) : process.ops;
+  let prevSetup: string | undefined;
+  return ops.map((o, i) => {
+    const rec = piece?.ops.find((r) => r.opId === o.id);
+    let state: SegmentState = "pending";
+    if (rec?.status === "passed" || rec?.status === "overridden") state = "done";
+    else if (rec?.status === "skipped") state = "skipped";
+    else if (rec?.status === "failed") state = "failed";
+    else if (rec?.status === "running" || rec?.status === "awaiting_human" || run.cursor?.opId === o.id) state = "current";
+    const newSetup = i > 0 && o.setupId !== prevSetup;
+    prevSetup = o.setupId;
+    return { opId: o.id, label: o.label, title: o.title, state, newSetup };
+  });
+}

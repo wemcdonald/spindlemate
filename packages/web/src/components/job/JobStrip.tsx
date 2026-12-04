@@ -13,7 +13,7 @@ import { PartMenu } from "./PartMenu.tsx";
 import { RunFileButton, useTravelCheck } from "./RunFile.tsx";
 import { travelChip } from "./travel.ts";
 
-function FileIcon() {
+export function FileIcon() {
   return (
     <svg className="ico job-file-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path d="M14 3H6a1 1 0 00-1 1v16a1 1 0 001 1h12a1 1 0 001-1V8z" />
@@ -22,7 +22,7 @@ function FileIcon() {
   );
 }
 
-function useLoaded(): Loaded | undefined {
+export function useLoaded(): Loaded | undefined {
   const job = useStore((s) => s.job);
   const previewId = useStore((s) => s.previewId);
   const library = useStore((s) => s.library);
@@ -32,7 +32,7 @@ function useLoaded(): Loaded | undefined {
 const isWorkOrigin = (w: string): w is WcsName => /^G5[4-9](\.[1-3])?$/.test(w);
 
 /** Tools, work origins, time and the travel check for a file. */
-function FileChips({ file }: { file: LibraryFile }) {
+export function FileChips({ file }: { file: LibraryFile }) {
   const activeWcs = useStore((s) => s.activeWcs) ?? "G54";
   const check = useTravelCheck(file);
   const s = file.stats;
@@ -136,7 +136,7 @@ function PlainStrip() {
   );
 }
 
-function YouNext({ next }: { next: NextHuman }) {
+export function YouNext({ next }: { next: NextHuman }) {
   const when = next.now ? "You now" : `You next${next.inMs !== undefined ? ` · ${fmtMinutes(next.inMs / 1000)}` : ""}`;
   return (
     <div className={`job-next ${next.now ? "now" : ""}`} title={`${when}: ${next.title}`}>

@@ -70,7 +70,7 @@ test.describe.serial("Tool menu", () => {
     // the machine waits: state band, banner and the menu all say so
     await expect(page.locator(".stateband")).toContainText("TOOL CHANGE", { timeout: 10000 });
     await expect(page.locator(".stateband")).toContainText("waiting for T3");
-    const banner = page.locator(".attn");
+    const banner = page.getByRole("region", { name: "Now bar" });
     await expect(banner).toContainText("Put T3 in the spindle, then press Continue.");
     await expect(banner).toContainText("Manual tool change (M6)");
     await expect(menu).toContainText("The machine is waiting for T3.");
@@ -81,7 +81,7 @@ test.describe.serial("Tool menu", () => {
 
     await expect(toolButton(page)).toContainText("T3", { timeout: 10000 });
     await expect(page.locator(".stateband")).not.toContainText("TOOL CHANGE");
-    await expect(page.locator(".attn", { hasText: "Put T3" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Now bar" }).getByText("Put T3")).toHaveCount(0);
 
     // T3 is in now: its pick is refused, measuring it is offered
     await toolButton(page).click();

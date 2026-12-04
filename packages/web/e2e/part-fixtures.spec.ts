@@ -185,7 +185,8 @@ for (const theme of THEMES) {
     const now = fx.getByRole("region", { name: "Now" });
     await expect(now).toContainText("piece 4");
     await expect(now).toContainText("Chuck bar straight");
-    await expect(now.getByRole("button", { name: "Measure again" })).toBeVisible();
+    // the buttons are in the Now bar; the card keeps the error, the trend and a pointer
+    await expect(now).toContainText("answer in the Now bar");
     await expect(fx.getByRole("region", { name: "Steps of this setup" }).locator(".pv-actor").first()).toHaveText(/Asks first/);
     await expect(fx.getByRole("button", { name: /^Piece 1, done/ })).toBeVisible();
     await page.screenshot({ path: `${OUT}part-runs-fixture-${theme}.png`, fullPage: true });

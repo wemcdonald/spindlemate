@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { RECOVERY_TEXT, alarmInfo, type HumanRequest } from "@mc/protocol";
 import { isPlanActive, planActions } from "../../plans.ts";
 import { useStore, type UiState } from "../../store.ts";
@@ -7,7 +7,7 @@ import { hms } from "../../util.ts";
 import { toolName, waitingFor } from "../../tools.ts";
 import { send } from "../../ws.ts";
 
-interface Action {
+export interface Action {
   label: string;
   kind: "primary" | "danger" | "plain";
   run: () => void;
@@ -25,6 +25,8 @@ export interface AttentionItem {
   detail: string | undefined;
   progress: { pct: number; meta: string } | undefined;
   actions: Action[];
+  /** A line under the title that says the request may be out of date, and why. */
+  stale?: string | undefined;
 }
 
 function jobProgress(s: UiState): AttentionItem["progress"] {
@@ -45,8 +47,16 @@ function humanItem(r: HumanRequest, i: number): AttentionItem {
         ...base,
         level: "warn",
         title: `Piece ${r.piece}: start ${r.title}`,
-        detail: r.blockedBy.length ? `Blocked: ${r.blockedBy.join("; ")}` : undefined,
-        actions: [{ label: "Start", kind: "primary", run: () => send({ type: "opStart", ...at }), disabled: r.blockedBy.length ? r.blockedBy.join("; ") : undefined }, openRun],
+        detail: r.blockedBy.length ? `Blocked: ${r.blockedBy.join("; ")}` : r.warnings.length ? `Check first: ${r.warnings.join("; ")}` : undefined,
+        actions: [
+          {
+            label: r.warnings.length ? "Start anyway" : "Start",
+            kind: "primary",
+            run: () => send({ type: "opStart", ...at, acknowledge: r.warnings.length ? true : undefined }),
+            disabled: r.blockedBy.length ? r.blockedBy.join("; ") : undefined,
+          },
+          openRun,
+        ],
       };
     case "checklist":
       return { ...base, level: "warn", title: `Piece ${r.piece}: checklist`, detail: r.items.join(" · "), actions: [{ label: "Done", kind: "primary", run: () => send({ type: "opChecklistDone", ...at }) }, openRun] };
@@ -87,7 +97,15 @@ function humanItem(r: HumanRequest, i: number): AttentionItem {
   }
 }
 
-/** Every open request, most urgent first. */
+const STALE_MS = 30 * 60_000;
+const firstPara = (t: string) => t.split(/\n\s*\n/)[0]?.trim() ?? t;
+const restParas = (t: string) => t.split(/\n\s*\n/).slice(1).join("\n").trim() || undefined;
+const hhmm = (ts: number) => new Date(ts).toTimeString().slice(0, 5);
+
+/**
+ * Everything open, most urgent first: alarms, a paused plan, a tool change, what is moving the
+ * machine now (plan or job), a paused job, a Part run's requests, then plans waiting for approval.
+ */
 export function attentionItems(s: UiState): AttentionItem[] {
   const out: AttentionItem[] = [];
   const st = s.status;
@@ -115,8 +133,9 @@ export function attentionItems(s: UiState): AttentionItem[] {
         key: `plan-${p.id}-${pause.step}`,
         level: "warn",
         fromRun: false,
-        title: pause.prompt,
-        detail: `${p.title} · step ${pause.step + 1} of ${p.steps.length}`,
+        // the checker's words come first (what the machine will do), the plan's own question after
+        title: firstPara(pause.prompt),
+        detail: [restParas(pause.prompt), `${p.title} · step ${pause.step + 1} of ${p.steps.length}`].filter(Boolean).join("\n"),
         progress: undefined,
         actions: [
           { label: "Continue", kind: "primary", run: () => planActions.continue(p.id) },
@@ -156,6 +175,35 @@ export function attentionItems(s: UiState): AttentionItem[] {
   }
   const job = s.job;
   const jobName = job.path?.split("/").pop();
+  const jobActive = job.phase === "running" || job.phase === "starting" || job.phase === "uploading";
+  // What is moving the machine now ranks above older requests (a Part run's "start Op 30").
+  const runningPlan = plans.find((p) => p.status === "running" && !p.pause);
+  if (runningPlan && st?.state !== "Tool") {
+    const cur = runningPlan.current ?? 0;
+    const step = runningPlan.steps[cur];
+    out.push({
+      key: `plan-running-${runningPlan.id}`,
+      level: "info",
+      fromRun: false,
+      title: step ? step.description : runningPlan.title,
+      detail: `${runningPlan.title} · step ${cur + 1} of ${runningPlan.steps.length}`,
+      progress: jobActive ? jobProgress(s) : undefined,
+      actions: [
+        { label: "Stop plan", kind: "danger", run: planActions.stop },
+        { label: "Show", kind: "plain", run: () => { revealPane("copilot"); selectStep({ planId: runningPlan.id, step: cur }); } },
+      ],
+    });
+  } else if (jobActive && st?.state !== "Tool") {
+    out.push({
+      key: "jobrunning",
+      level: "info",
+      fromRun: false,
+      title: `${jobName ?? "Job"} is running`,
+      detail: undefined,
+      progress: jobProgress(s),
+      actions: [{ label: "Pause", kind: "plain", run: () => send({ type: "jobPause" }), disabled: s.readOnly ? "Read-only" : undefined }],
+    });
+  }
   if (st?.state === "Tool" || job.phase === "toolchange") {
     const t = waitingFor(st);
     const inJob = job.phase === "toolchange";
@@ -191,20 +239,25 @@ export function attentionItems(s: UiState): AttentionItem[] {
   }
   s.humanRequests.forEach((r, i) => out.push(humanItem(r, i)));
   for (const p of plans.filter((x) => x.status === "proposed")) {
+    const age = Date.now() - p.createdAt;
     out.push({
       key: `proposed-${p.id}`,
       level: "info",
       fromRun: false,
       title: `Plan waiting for approval: ${p.title}`,
-      detail: `${p.steps.length} steps · from ${p.source}`,
+      detail: `${p.steps.length} steps · from ${p.source} · ${hhmm(p.createdAt)}`,
       progress: undefined,
-      actions: [{ label: "Review", kind: "primary", run: () => { revealPane("copilot"); selectStep({ planId: p.id, step: 0 }); } }],
+      stale: age > STALE_MS ? `Proposed ${Math.round(age / 60000)} min ago; the machine may have moved on since.` : undefined,
+      actions: [
+        { label: "Review", kind: "primary", run: () => { revealPane("copilot"); selectStep({ planId: p.id, step: 0 }); } },
+        { label: "Discard", kind: "plain", run: () => planActions.decline(p.id) },
+      ],
     });
   }
   return out;
 }
 
-function ActionButton({ a }: { a: Action }) {
+export function ActionButton({ a }: { a: Action }) {
   const [asking, setAsking] = useState(false);
   const cls = a.kind === "primary" ? "primary" : a.kind === "danger" ? "danger" : "";
   if (asking) {
@@ -222,78 +275,4 @@ function ActionButton({ a }: { a: Action }) {
       {a.confirm ? "…" : ""}
     </button>
   );
-}
-
-/** Publish the strip's height as --attn-h, so toasts stack below it instead of over its buttons. */
-function useAttnHeight(shown: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const root = document.documentElement;
-    const set = () => root.style.setProperty("--attn-h", `${el ? el.offsetHeight : 0}px`);
-    set();
-    if (!el || typeof ResizeObserver === "undefined") return () => root.style.setProperty("--attn-h", "0px");
-    const ro = new ResizeObserver(set);
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-      root.style.setProperty("--attn-h", "0px");
-    };
-  }, [shown]);
-  return ref;
-}
-
-function Strip({ items, phone }: { items: AttentionItem[]; phone: boolean }) {
-  const ref = useAttnHeight(items.length > 0);
-  const [open, setOpen] = useState(false);
-  const top = items[0];
-  if (!top) return null;
-  const more = items.length - 1;
-  return (
-    <div ref={ref} className={`attn lvl-${top.level} ${phone ? "card" : ""}`} role={top.level === "bad" ? "alert" : "status"} aria-live="polite">
-      <span className="ic" aria-hidden="true">{top.level === "info" ? "i" : "!"}</span>
-      <div className="attn-text">
-        <b>{top.title}</b> {top.detail && <span className="dim">{top.detail}</span>}
-      </div>
-      <div className="sp" />
-      {top.progress && (
-        <>
-          <div className="bar attn-bar"><i style={{ width: `${top.progress.pct}%` }} /></div>
-          <span className="meta">{top.progress.meta}</span>
-        </>
-      )}
-      <div className="attn-acts">
-        {top.actions.map((a) => <ActionButton key={a.label} a={a} />)}
-      </div>
-      {more > 0 && (
-        <button className="chip more" aria-expanded={open} title={open ? "Hide the other waiting items" : items.slice(1).map((i) => i.title).join("\n")} onClick={() => setOpen(!open)}>
-          {open ? "Hide" : `${more} more waiting`} {open ? "▴" : "▾"}
-        </button>
-      )}
-      {open && more > 0 && (
-        <div className="attn-more" role="list" aria-label="Also waiting">
-          {items.slice(1).map((i) => (
-            <div key={i.key} role="listitem" className={`attn-row lvl-${i.level}`}>
-              <span className="ic" aria-hidden="true">{i.level === "info" ? "i" : "!"}</span>
-              <div className="attn-text">
-                <b>{i.title}</b> {i.detail && <span className="dim">{i.detail}</span>}
-              </div>
-              <div className="attn-acts">
-                {i.actions.map((a) => <ActionButton key={a.label} a={a} />)}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * Under the top bar: the single most urgent open request (non-modal). A Part run's progress lives
- * in the job strip above the bed; its requests (start, checklist, measure…) still show here.
- */
-export function AttentionArea({ phone }: { phone: boolean }) {
-  const s = useStore();
-  return <Strip items={attentionItems(s)} phone={phone} />;
 }
