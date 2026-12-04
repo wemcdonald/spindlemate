@@ -177,10 +177,29 @@ describe("PlanService", () => {
     expect(p.steps.every((s) => s.status === "done")).toBe(true);
   });
 
+  it("the proposer's question never replaces the checker's words: both show, checker first", async () => {
+    const { svc } = setup();
+    const p = await svc.submit(
+      {
+        title: "down",
+        summary: "",
+        steps: [
+          { description: "Up to the top", gcode: ["G53 G0 Z-1"] },
+          { description: "Lower 20", gcode: ["G53 G0 Z-21"], confirmPrompt: "Probe down up to 10 mm onto the bar top?" },
+        ],
+      },
+      "copilot",
+    );
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    expect(p.pause).toMatchObject({ kind: "confirm", step: 1, prompt: "Confirm: Lower 20?\n\nThe plan asks: “Probe down up to 10 mm onto the bar top?”" });
+    await svc.cancel(p.id);
+  });
+
   it("Run on the card answers step 1's question (its prompt is pinned at submit); later questions still pause", async () => {
     const { svc, driver } = setup();
     const p = await svc.submit({ title: "down", summary: "", steps: [{ description: "Lower 20", gcode: ["G53 G0 Z-21"] }, { description: "Lower 25", gcode: ["G53 G0 Z-26"] }] }, "copilot");
-    expect(p.steps[0]?.confirmPrompt).toBe("Confirm: Lower 20?");
+    expect(p.steps[0]?.checkerPrompt).toBe("Confirm: Lower 20?");
     await svc.approve(p.id, "ui", { confirmFirst: true });
     await until(() => p.status === "paused");
     expect(p.pause).toMatchObject({ kind: "confirm", step: 1 });

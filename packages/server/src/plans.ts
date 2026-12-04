@@ -18,7 +18,7 @@ import type {
   StepVerdict,
   Vec3,
 } from "@mc/protocol";
-import { isReadOnlyCommand } from "@mc/protocol";
+import { confirmText, isReadOnlyCommand } from "@mc/protocol";
 import type { CommandSource } from "./driver.js";
 import type { Store } from "./store.js";
 
@@ -217,9 +217,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
       message: undefined,
     };
     const first = plan.steps[0];
-    if (first && first.verdict.verdict === "confirm" && first.confirmPrompt === undefined) {
-      first.confirmPrompt = this.deps.classifier.prompt(first, first.verdict, snap.mpos);
-    }
+    if (first && first.verdict.verdict === "confirm") first.checkerPrompt = this.deps.classifier.prompt(first, first.verdict, snap.mpos);
     if (steps.length === 0) {
       plan.status = "rejected";
       plan.message = "Plan has no steps";
@@ -402,7 +400,11 @@ export class PlanService extends EventEmitter<PlanEvents> {
         const needsConfirm = step.waitFor !== undefined || live.verdict === "confirm" || plan.mode === "per_step";
         if (needsConfirm && !this.confirmed.get(plan.id)?.has(step.index)) {
           step.status = "awaiting_confirm";
-          const prompt = step.waitFor ?? step.confirmPrompt ?? (live.verdict === "confirm" ? this.deps.classifier.prompt(step, live, snap.mpos) : `${step.description}. Continue?`);
+          // The checker's words always lead; the proposer's own question can't replace them (2026-12-03:
+          // "Probe down up to 10 mm?" was shown for a step that probed 11.5 mm up).
+          if (live.verdict === "confirm") step.checkerPrompt = this.deps.classifier.prompt(step, live, snap.mpos);
+          const asked = confirmText(live.verdict === "confirm" ? step.checkerPrompt : undefined, step.confirmPrompt, `${step.description}. Continue?`);
+          const prompt = step.waitFor !== undefined ? (live.verdict === "confirm" ? `${step.waitFor}\n\n${step.checkerPrompt ?? ""}`.trim() : step.waitFor) : asked;
           await this.pauseFor(plan, { kind: "confirm", step: step.index, prompt });
           continue; // re-check from the top (state may have changed while waiting)
         }

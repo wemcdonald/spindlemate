@@ -59,7 +59,7 @@ const cases: Case[] = [
   { name: "XY within clearance tolerance", lines: ["G53 G0 X-100 Y-80"], snap: { mpos: { x: -1, y: -1, z: -1.04 } }, verdict: "auto", cats: ["xy_at_clearance"] },
   { name: "XY just outside tolerance", lines: ["G53 G0 X-100 Y-80"], snap: { mpos: { x: -1, y: -1, z: -1.06 } }, verdict: "confirm", cats: ["xy_below_clearance"] },
   { name: "G91 Z-20 descends", lines: ["G91 G0 Z-20"], verdict: "confirm", cats: ["z_down"], reason: /down 20 mm.*Z -1\.0 → -21\.0 machine/, end: { z: -21 } },
-  { name: "G38.2 probe", lines: ["G91 G38.2 Z-30 F100"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe"], reason: /Probe down up to 30 mm at 100 mm\/min/, end: null },
+  { name: "G38.2 probe", lines: ["G91 G38.2 Z-30 F100"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe"], reason: /Probe DOWN up to 30 mm at 100 mm\/min \(machine Z -21\.0 → -51\.0\)/, end: null },
   { name: "G38.3 probe X", lines: ["G91 G38.3 X-10 F50"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe"], reason: /Probe toward -X up to 10 mm at 50 mm\/min/ },
   { name: "probe target out of travel", lines: ["G53 G38.2 Z-200 F100"], verdict: "blocked", cats: ["probe", "out_of_travel"] },
   { name: "G91 Z2 after known probe contact", lines: ["G91 G0 Z2"], snap: { mpos: { x: -100, y: -80, z: -45.3 } }, verdict: "auto", cats: ["z_up"], end: { z: -43.3 } },
@@ -379,7 +379,7 @@ describe("Z probe flow plan", () => {
   });
   it("probe prompt", () => {
     // G91 is still modal from the previous step, so Z-30 is relative.
-    expect(defaultConfirmPrompt(steps[3]!, plan.steps[3]!, undefined)).toBe("Probe down up to 30 mm at 100 mm/min. Correct?");
+    expect(defaultConfirmPrompt(steps[3]!, plan.steps[3]!, undefined)).toBe("Probe DOWN up to 30 mm at 100 mm/min (machine Z -21.0 → -51.0). Correct?");
   });
   it("live re-classify of the back-off after the probe is auto", () => {
     const v = classifyStep(snap({ mpos: { x: -100, y: -80, z: -44.2 } }), steps[4]!, CFG);
@@ -739,5 +739,37 @@ describe("probe bounds", () => {
         if (i !== 7) expect(RANK[s.verdict], `step ${i}`).toBeGreaterThanOrEqual(RANK[BEFORE[i]!]);
       });
     }
+  });
+});
+
+describe("probe direction (G38 words are a distance from where the probe is)", () => {
+  const at = snap({ mpos: { x: -100, y: -80, z: -23.5 } });
+  it("the 2026-12-03 step: a target written as a distance probes up while the step says down: refused", () => {
+    const s: StepInput = {
+      description: "Probe straight down slowly (1 mm/s), at most 10 mm (to machine Z -34), onto the bar top.",
+      gcode: ["G90 G54 G38.2 Z11.514 F60"],
+      confirmPrompt: "Probe down up to 10 mm onto the bar top?",
+    };
+    const v = classifyStep(at, s, cfg());
+    expect(v.verdict).toBe("blocked");
+    expect(v.categories).toContain("direction_mismatch");
+    expect(v.reasons.join(" ")).toMatch(/probes UP 11\.514 mm \(\+Z\), but the step doesn't say it goes up \(it says down\)\. On the Z1, G38 axis words are a distance/);
+  });
+  it("down with the right sign is a normal confirm, and the prompt shows the machine Z it runs between", () => {
+    const v = classifyStep(at, { description: "Probe down up to 10 mm onto the bar top", gcode: ["G38.2 Z-10 F60"] }, cfg());
+    expect(v.verdict).toBe("confirm");
+    expect(v.reasons).toContain("Probe DOWN up to 10 mm at 60 mm/min (machine Z -23.5 → -33.5)");
+  });
+  it("up only when the step says so; 'up to', 'set up' and 'back up' don't count", () => {
+    expect(classifyStep(at, step(["G38.2 Z5 F60"], "Probe up to the underside of the clamp"), cfg()).verdict).toBe("confirm");
+    expect(classifyStep(at, step(["G38.2 Z5 F60"], "Probe upward to the fixture"), cfg()).verdict).toBe("confirm");
+    for (const d of ["Probe up to 5 mm", "Probe the set up block", "Back up and probe"]) expect(classifyStep(at, step(["G38.2 Z5 F60"], d), cfg()).verdict).toBe("blocked");
+    expect(classifyStep(at, step(["G38.2 Z-5 F60"], "Probe upward to the fixture"), cfg()).categories).toContain("direction_mismatch");
+  });
+  it("an explicit ±X / ±Y in the words must match the sign", () => {
+    expect(classifyStep(at, step(["G38.2 X8 F60"], "Probe +X up to 8 mm"), cfg()).verdict).toBe("confirm");
+    expect(classifyStep(at, step(["G38.2 X8 F60"], "Probe −X up to 8 mm"), cfg()).categories).toContain("direction_mismatch");
+    expect(classifyStep(at, step(["G38.2 Y-8 F60"], "Probe +Y to the front face"), cfg()).categories).toContain("direction_mismatch");
+    expect(classifyStep(at, step(["G38.2 Y-8 F60"], "Probe toward the front face"), cfg()).verdict).toBe("confirm");
   });
 });

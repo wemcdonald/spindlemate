@@ -1929,3 +1929,6 @@ button.wo-item.unset .wo-vals {
   margin: 6px 8px 2px;
   font-size: 12px;
 }
+.prewrap {
+  white-space: pre-line;
+}

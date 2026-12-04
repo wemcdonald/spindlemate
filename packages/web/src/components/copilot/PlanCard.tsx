@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { workOriginName, type CapturedValue, type Plan, type PlanStep, type Verdict, type WcsName } from "@mc/protocol";
+import { confirmText, workOriginName, type CapturedValue, type Plan, type PlanStep, type Verdict, type WcsName } from "@mc/protocol";
 import { useLive } from "../../live.ts";
 import { useStore } from "../../store.ts";
 import { sameStep, setHover, useUi } from "../../ui.ts";
@@ -232,7 +232,7 @@ const LONG = 6;
 export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanActions; busy: boolean }) {
   const s0 = plan.steps[0];
   // A first step that waits for Will pauses after Run anyway, so the card doesn't ask it beside Run.
-  const firstAsks = s0 && s0.waitFor === undefined && (s0.verdict.verdict === "confirm" || plan.mode === "per_step") ? (s0.confirmPrompt ?? `${s0.description}.`) : undefined;
+  const firstAsks = s0 && s0.waitFor === undefined && (s0.verdict.verdict === "confirm" || plan.mode === "per_step") ? confirmText(s0.checkerPrompt, s0.confirmPrompt, `${s0.description}.`) : undefined;
   const [expanded, setExpanded] = useState(false);
   const pause = plan.pause;
   const live = plan.status === "running" || plan.status === "paused";
@@ -285,7 +285,7 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
       )}
       {pause?.kind === "confirm" && (
         <div className="confirmq" role="alert">
-          <div>{pause.prompt}</div>
+          <div className="prewrap">{pause.prompt}</div>
           <div className="btnrow">
             <button className="primary" title="Continue running the plan" onClick={() => actions.continue(plan.id)}>Yes, continue</button>
             <button className="danger" title="Cancel the rest of the plan" onClick={() => actions.cancel(plan.id)}>No, cancel plan</button>
@@ -353,7 +353,7 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
       {plan.message && <div className={`plan-msg ${plan.status === "done" ? "" : "bad"}`}>{plan.message}</div>}
       {plan.status === "proposed" && firstAsks && (
         <div className="plan-first" role="note">
-          <span className="lbl">Run also answers step 1</span> {firstAsks}
+          <span className="lbl">Run also answers step 1</span> <span className="prewrap">{firstAsks}</span>
         </div>
       )}
       {plan.status === "proposed" && (

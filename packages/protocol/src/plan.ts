@@ -31,7 +31,8 @@ export type RiskCategory =
   | "denylisted" // command on the denylist: config-set, dfu, config-default... (blocked)
   | "unsafe_offset" // G10 L2, or G10 L20 into a WCS that is not active: Z1 firmware quirks (blocked)
   | "probe_not_ready" // probing while the machine has not registered the probe, or its signal check failed (blocked)
-  | "uncertain_position"; // the start position is unknown, so the move cannot be checked
+  | "uncertain_position" // the start position is unknown, so the move cannot be checked
+  | "direction_mismatch"; // a probe goes the other way from what its step says, or up without saying so (blocked)
 
 /** Categories whose confirm can be turned off in settings. Blocked categories are never toggleable. */
 export type ConfirmCategory =
@@ -136,6 +137,17 @@ export interface PlanStep extends StepInput {
   error: string | undefined;
   startedAt: number | undefined;
   finishedAt: number | undefined;
+  /**
+   * The safety checker's own words for this step's confirm (what moves, where, how far). Shown
+   * first, always: the proposer's `confirmPrompt` follows it and never replaces it.
+   */
+  checkerPrompt?: string;
+}
+
+/** The confirm text: the safety checker's words first, then the proposer's own question, quoted. */
+export function confirmText(checker: string | undefined, own: string | undefined, fallback: string): string {
+  if (checker === undefined || checker === "") return own ?? fallback;
+  return own === undefined || own.trim() === "" ? checker : `${checker}\n\nThe plan asks: “${own.trim()}”`;
 }
 
 export type PlanStatus =

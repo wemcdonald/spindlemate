@@ -339,6 +339,8 @@ interface LineCtx {
   w: World;
   cfg: SafetyConfig;
   out: Finding[];
+  /** The step's own words (description, prompt, expect), lowercased, to check a probe's direction against. */
+  text: string;
 }
 
 function runLine(ctx: LineCtx, line: string): void {
@@ -849,8 +851,10 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
 
     if (m.kind === "probe") {
       probeGate(ctx);
-      out.push({ verdict: "confirm", category: "probe", reason: probeText(m) });
-      if ((fromMask | bFrom) !== 0) {
+      const known = (fromMask | bFrom) === 0;
+      out.push({ verdict: "confirm", category: "probe", reason: probeText(m, known) });
+      probeDirection(ctx, m, t);
+      if (!known) {
         out.push({
           verdict: "confirm",
           category: "uncertain_position",
@@ -959,16 +963,53 @@ function wasHomedAt(before: MachineState, moves: Move[], i: number): boolean {
   return false;
 }
 
-function probeText(m: Move): string {
+/** `known`: the start is known, so the machine coordinates it runs between can be shown. */
+function probeText(m: Move, known = false): string {
   const d = { x: m.to.x - m.from.x, y: m.to.y - m.from.y, z: m.to.z - m.from.z };
   const dist = Math.hypot(d.x, d.y, d.z);
   const moved = (["x", "y", "z"] as const).filter((a) => Math.abs(d[a]) > EPS);
   let dir: string;
-  if (moved.length === 1 && moved[0] === "z") dir = d.z < 0 ? "down" : "up";
+  if (moved.length === 1 && moved[0] === "z") dir = d.z < 0 ? "DOWN" : "UP";
   else if (moved.length === 0) dir = "in place";
   else dir = "toward " + moved.map((a) => (d[a] < 0 ? "-" : "+") + a.toUpperCase()).join(" ");
   const feed = m.feed !== null && m.feed > 0 ? ` at ${fmtDist(m.feed)} mm/min` : "";
-  return `Probe ${dir} up to ${fmtDist(dist)} mm${feed}`;
+  const span = known && moved.length > 0 ? ` (machine ${moved.map((a) => `${a.toUpperCase()} ${fmtPos(m.from[a])} → ${fmtPos(m.to[a])}`).join(", ")})` : "";
+  return `Probe ${dir} up to ${fmtDist(dist)} mm${feed}${span}`;
+}
+
+/** The words a step uses about itself, to check a probe's direction against. */
+function stepText(step: StepInput): string {
+  const parts = [step?.description, step?.confirmPrompt, step?.expect].filter((x): x is string => typeof x === "string");
+  return parts.join(" \n ").toLowerCase().replace(/[−–]/g, "-");
+}
+
+// "up" as a direction, not "up to 10 mm", "set up" or "back up".
+const SAYS_UP = /(?<!\bset |\bpick |\bback )\bup\b(?!\s+to\b)|\bupwards?\b|\bunderside\b|\+z\b/;
+const SAYS_DOWN = /\bdown(?:ward|wards)?\b|\blower(?:s|ing)?\b|\bdescend|\bonto\b|-z\b/;
+
+/**
+ * On the Z1, G38 axis words are a signed distance from where the probe is, so a sign slip (a target
+ * written as a distance) sends the probe the wrong way. Refuse a probe that goes up when the step
+ * doesn't say up, and one whose words name the other direction (Z, or an explicit ±X / ±Y).
+ */
+function probeDirection(ctx: LineCtx, m: Move, t: string): void {
+  const d = { x: m.to.x - m.from.x, y: m.to.y - m.from.y, z: m.to.z - m.from.z };
+  const text = ctx.text;
+  const hint = "On the Z1, G38 axis words are a distance from where the probe is, not a target: G38.2 Z-10 probes 10 mm down. Write the sign the step's words say";
+  const refuse = (reason: string) => ctx.out.push({ verdict: "blocked", category: "direction_mismatch", reason: `${reason}. ${hint}` });
+  if (d.z > EPS) {
+    if (!SAYS_UP.test(text)) refuse(`${code(t)} probes UP ${fmtDist(d.z)} mm (+Z), but the step doesn't say it goes up${SAYS_DOWN.test(text) ? " (it says down)" : ""}`);
+  } else if (d.z < -EPS && SAYS_UP.test(text) && !SAYS_DOWN.test(text)) {
+    refuse(`${code(t)} probes DOWN ${fmtDist(-d.z)} mm, but the step says up`);
+  }
+  for (const a of ["x", "y"] as const) {
+    if (Math.abs(d[a]) <= EPS) continue;
+    const plus = new RegExp(`\\+${a}\\b`).test(text);
+    const minus = new RegExp(`-${a}\\b`).test(text);
+    const A = a.toUpperCase();
+    if (d[a] > 0 && minus && !plus) refuse(`${code(t)} probes toward +${A}, but the step says -${A}`);
+    if (d[a] < 0 && plus && !minus) refuse(`${code(t)} probes toward -${A}, but the step says +${A}`);
+  }
 }
 
 function geometry(ctx: LineCtx, m: Move, clr: number): void {
@@ -1071,7 +1112,7 @@ function classifyInWorld(w: World, step: StepInput, cfg: SafetyConfig): StepVerd
     return finalize([{ verdict: "blocked", category: "unknown", reason: `Cannot classify after an earlier internal error (${w.broken})` }], cfg, undefined);
   }
   try {
-    const ctx: LineCtx = { w, cfg, out: [] };
+    const ctx: LineCtx = { w, cfg, out: [], text: stepText(step) };
     for (const line of toLines(step)) runLine(ctx, line);
     return finalize(ctx.out, cfg, predicted(w));
   } catch (e) {
