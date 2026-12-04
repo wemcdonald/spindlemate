@@ -4,6 +4,27 @@ import { ProviderError } from "./provider.js";
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+const COMPACT_BETA = "compact-2026-01-12";
+/** Input tokens at which the API summarizes the earlier conversation (its own default is 150k). */
+export const DEFAULT_COMPACT_AT = 150_000;
+
+/**
+ * What the server-side summary must keep. The summarizer sees the visible conversation only (not
+ * earlier thinking), so name everything a machinist would need to carry on mid-job.
+ */
+/** Models the compaction beta accepts (others reject `context_management` compaction with a 400). */
+export function supportsCompaction(model: string): boolean {
+  return /claude-(opus-5|opus-4-[678]|fable|mythos|sonnet-4-6)/.test(model);
+}
+
+export const COMPACT_INSTRUCTIONS = `This is a CNC machining session on a Makera Z1 between Will and the controller copilot. Write the summary so the copilot can carry on mid-job without asking Will anything already settled. Keep, with exact numbers and units:
+- The Part, its process version, which setup and step Will is on, and what is done, failed or skipped.
+- Every work origin (G54-G59) value set or measured and how it was found; the stock's measured faces, centres and diameters; probe captures that later steps rely on.
+- Tools: which tool is in the spindle, which lengths were measured and when, and any tool number or length that is known to be wrong.
+- Will's instructions, limits and preferences (tolerances, feeds, "don't do X"), and decisions with their reasons.
+- Controller and firmware behaviour learned the hard way (alarms, what caused them, workarounds), and mistakes not to repeat.
+- Plans still open or paused, and what Will is waiting on.
+Drop chit-chat, superseded plans and stale machine snapshots.`;
 
 export interface AnthropicProviderOptions {
   model?: string | undefined;
@@ -14,6 +35,8 @@ export interface AnthropicProviderOptions {
   /** Server-side refusal fallbacks (`fallbacks: "default"`). Default on. */
   fallbacks?: boolean | undefined;
   maxTokens?: number | undefined;
+  /** Server-side compaction trigger in input tokens; 0 turns compaction off. */
+  compactAt?: number | undefined;
   /** Injected client (tests). */
   client?: Anthropic | undefined;
 }
@@ -60,6 +83,8 @@ export class AnthropicProvider implements Provider {
   /** The request body for a turn (exposed for tests). */
   buildParams(req: Pick<TurnRequest, "system" | "tools" | "history">): Params {
     const fallbacks = this.opts.fallbacks ?? true;
+    const compactAt = supportsCompaction(this.model) ? (this.opts.compactAt ?? DEFAULT_COMPACT_AT) : 0;
+    const betas = [...(fallbacks ? [FALLBACK_BETA] : []), ...(compactAt > 0 ? [COMPACT_BETA] : [])];
     return {
       model: this.model,
       max_tokens: this.opts.maxTokens ?? 64_000,
@@ -78,7 +103,11 @@ export class AnthropicProvider implements Provider {
       // Automatic breakpoint on the conversation so earlier turns are read from cache.
       cache_control: { type: "ephemeral" },
       messages: req.history as Anthropic.Beta.Messages.BetaMessageParam[],
-      ...(fallbacks ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
+      // Long sessions: the API summarizes earlier turns into a compaction block we keep in history.
+      // Server-side, so the history we send stays append-only (cache and preserved thinking intact).
+      ...(compactAt > 0 ? { context_management: { edits: [{ type: "compact_20260112" as const, trigger: { type: "input_tokens" as const, value: compactAt }, instructions: COMPACT_INSTRUCTIONS }] } } : {}),
+      ...(betas.length ? { betas } : {}),
+      ...(fallbacks ? { fallbacks: "default" as const } : {}),
     };
   }
 
@@ -113,9 +142,11 @@ export class AnthropicProvider implements Provider {
   private toResponse(message: Anthropic.Beta.Messages.BetaMessage, streamed: string): TurnResponse {
     const toolCalls: ToolCall[] = [];
     let text = "";
+    let compacted = false;
     for (const b of message.content) {
       if (b.type === "tool_use") toolCalls.push({ id: b.id, name: b.name, input: b.input });
       else if (b.type === "text") text += b.text;
+      else if (b.type === "compaction") compacted = true;
     }
     let stop: TurnStop;
     let stopDetail: string | undefined;
@@ -142,6 +173,6 @@ export class AnthropicProvider implements Provider {
     }
     // Append the assistant content back unchanged (thinking and fallback blocks included).
     const assistant: Anthropic.Beta.Messages.BetaMessageParam = { role: "assistant", content: message.content };
-    return { assistant: [assistant], text: text || streamed, toolCalls, stop, stopDetail };
+    return { assistant: [assistant], text: text || streamed, toolCalls, stop, stopDetail, compacted };
   }
 }

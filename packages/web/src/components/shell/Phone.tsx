@@ -114,7 +114,7 @@ export function PhoneMain() {
               <CopilotHeader />
             </div>
             <div className="body copilot-body">
-              <CopilotBody />
+              <CopilotBody inlineStop />
             </div>
           </section>
         )}
@@ -130,7 +130,7 @@ export function PhoneMain() {
         )}
       </main>
       <SheetHost right={undefined} phone />
-      <StopButton className="mstop" />
+      {m !== "copilot" && <StopButton className="mstop" />}
       <nav className="mnav" aria-label="Sections">
         {NAV.map(([id, label, Ico]) => (
           <button key={id} className={m === id ? "on" : ""} title={`Go to ${label}`} aria-current={m === id ? "page" : undefined} onClick={() => useUi.setState({ mobile: id })}>

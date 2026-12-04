@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>E · Earned trust</title><link rel="stylesheet" href="../next/shell.css" /><link rel="stylesheet" href="now.css" />
+<script>const t = new URLSearchParams(location.search).get("theme"); if (t) document.documentElement.dataset.theme = t;</script>
+</head><body>
+<div class="trust-page">
+  <div class="tp-col">
+    <div class="cap">1st time: every step explained and asked (today)</div>
+    <div class="plan big">
+      <div class="pc-h"><span class="kind probe">Plan</span><b>Re-probe the bar top</b></div>
+      <ol class="pc-steps ask">
+        <li>Raise to clearance <span class="v ok">safe</span></li>
+        <li>Move over the bar centre <span class="v ok">safe</span></li>
+        <li>Down to Z −15 <span class="v ask">asks: moves down, stock height unknown</span></li>
+        <li>Probe down up to 10 mm at 60 <span class="v ask">asks: probe</span></li>
+        <li>Raise to clearance <span class="v ok">safe</span></li>
+      </ol>
+      <div class="pc-acts"><button class="primary sm">Approve plan</button><span class="faint" style="font-size:12px">then 2 more stops while it runs</span></div>
+    </div>
+  </div>
+  <div class="tp-col">
+    <div class="cap">2nd time: the controller knows the top (probed 3 min ago), so the move down is checked, not asked</div>
+    <div class="plan big">
+      <div class="pc-h"><span class="kind probe">Plan</span><b>Re-probe the bar top</b><span class="sp"></span><span class="chip ok">repeat · 1 clean run</span></div>
+      <div class="pc-diff">Same as 18:31, except X +0.50</div>
+      <ol class="pc-steps ask">
+        <li>Raise to clearance <span class="v ok">safe</span></li>
+        <li>Move over the bar centre <span class="v ok">safe</span></li>
+        <li>Fast down to 3 mm above the top <span class="v ok">safe: top measured 18:31 at −22.180</span></li>
+        <li>Probe down up to 5 mm at 60 <span class="v ok">safe: ends 2 mm into known stock</span></li>
+        <li>Raise to clearance <span class="v ok">safe</span></li>
+      </ol>
+      <div class="pc-acts"><button class="primary sm">Approve plan</button><span class="faint" style="font-size:12px">no stops while it runs</span></div>
+    </div>
+  </div>
+  <div class="tp-col">
+    <div class="cap">3rd time, after you said “just do it”: it starts straight away; STOP stays one tap away</div>
+    <div class="msg me" style="align-self:flex-end;margin-bottom:8px">again, just do it</div>
+    <div class="plan big running">
+      <div class="pc-h"><span class="kind probe">Plan</span><b>Re-probe the bar top</b><span class="sp"></span><span class="chip ok">repeat · 2 clean runs</span></div>
+      <div class="pc-diff">Started without asking: you said “just do it”, and it matches the 18:31 and 18:36 plans (same tool, origin and stock; X +0.50).</div>
+      <ol class="pc-steps"><li class="d">Raise to clearance</li><li class="d">Move over the bar centre</li><li class="c">Fast down to 3 mm above the top</li><li>Probe down up to 5 mm at 60</li><li>Raise to clearance</li></ol>
+      <div class="pc-acts"><button class="sm">Stop plan</button><span class="faint" style="font-size:12px">Never automatic: cuts, spindle, tool changes, offset writes, anything blocked</span></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <div class="lbl" style="margin-bottom:8px">Settings → Safety → Repeats</div>
+      <div class="modes"><div><span class="radio"></span>Ask every time</div><div class="on"><span class="radio"></span>Fewer stops on a clean repeat <span class="dim">· default</span></div><div><span class="radio"></span>…and run a repeat when I say so</div></div>
+    </div>
+  </div>
+</div></body></html>

@@ -52,8 +52,10 @@ describe("AnthropicProvider", () => {
     expect(params["output_config"]).toEqual({ effort: "medium" });
     expect(params["thinking"]).toEqual({ type: "adaptive" });
     expect(params["tool_choice"]).toEqual({ type: "auto" });
-    expect(params["betas"]).toEqual(["server-side-fallback-2026-07-01"]);
+    expect(params["betas"]).toEqual(["server-side-fallback-2026-07-01", "compact-2026-01-12"]);
     expect(params["fallbacks"]).toBe("default");
+    // Long sessions are summarized server-side, so the history we send stays append-only.
+    expect(params["context_management"]).toEqual({ edits: [{ type: "compact_20260112", trigger: { type: "input_tokens", value: 150_000 }, instructions: expect.stringMatching(/work origin/) }] });
     expect(params["cache_control"]).toEqual({ type: "ephemeral" });
     // Frozen system prompt carries the breakpoint; nothing volatile in it.
     expect(params["system"]).toEqual([{ type: "text", text: "SYSTEM PROMPT", cache_control: { type: "ephemeral" } }]);
@@ -73,6 +75,11 @@ describe("AnthropicProvider", () => {
     expect(params["output_config"]).toEqual({ effort: "high" });
     expect(params["betas"]).toBeUndefined();
     expect(params["fallbacks"]).toBeUndefined();
+    // Sonnet 5.5 isn't in the compaction beta: no context_management, or the API would 400.
+    expect(params["context_management"]).toBeUndefined();
+    const off = new AnthropicProvider({ client, compactAt: 0 }).buildParams({ system: "s", tools: [], history: [] }) as unknown as Params;
+    expect(off["context_management"]).toBeUndefined();
+    expect(off["betas"]).toEqual(["server-side-fallback-2026-07-01"]);
   });
 
   it("returns assistant content unchanged (thinking blocks round-trip) and extracts tool calls", async () => {
@@ -97,6 +104,18 @@ describe("AnthropicProvider", () => {
         ],
       },
     ]);
+  });
+
+  it("keeps a compaction block in the assistant content and reports it", async () => {
+    const content = [
+      { type: "compaction", content: "Summary: G55 at bar centre…", encrypted_content: "enc", signature: "sig" },
+      { type: "text", text: "Carrying on.", citations: null },
+    ];
+    const { client } = fakeClient([{ content, stop_reason: "end_turn" } as never]);
+    const p = new AnthropicProvider({ client });
+    const res = await p.turn({ system: "s", tools, history: p.userMessage("hi", undefined), signal: undefined, onText: () => {} });
+    expect(res.compacted).toBe(true);
+    expect((res.assistant[0] as { content: unknown }).content).toBe(content);
   });
 
   it("maps refusal and max_tokens stops", async () => {

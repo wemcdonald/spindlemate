@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { RECOVERY_TEXT, alarmInfo, type HumanRequest } from "@mc/protocol";
 import { isPlanActive, planActions } from "../../plans.ts";
 import { useStore, type UiState } from "../../store.ts";
@@ -224,12 +224,33 @@ function ActionButton({ a }: { a: Action }) {
   );
 }
 
+/** Publish the strip's height as --attn-h, so toasts stack below it instead of over its buttons. */
+function useAttnHeight(shown: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty("--attn-h", `${el ? el.offsetHeight : 0}px`);
+    set();
+    if (!el || typeof ResizeObserver === "undefined") return () => root.style.setProperty("--attn-h", "0px");
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.setProperty("--attn-h", "0px");
+    };
+  }, [shown]);
+  return ref;
+}
+
 function Strip({ items, phone }: { items: AttentionItem[]; phone: boolean }) {
+  const ref = useAttnHeight(items.length > 0);
+  const [open, setOpen] = useState(false);
   const top = items[0];
   if (!top) return null;
   const more = items.length - 1;
   return (
-    <div className={`attn lvl-${top.level} ${phone ? "card" : ""}`} role={top.level === "bad" ? "alert" : "status"} aria-live="polite">
+    <div ref={ref} className={`attn lvl-${top.level} ${phone ? "card" : ""}`} role={top.level === "bad" ? "alert" : "status"} aria-live="polite">
       <span className="ic" aria-hidden="true">{top.level === "info" ? "i" : "!"}</span>
       <div className="attn-text">
         <b>{top.title}</b> {top.detail && <span className="dim">{top.detail}</span>}
@@ -244,7 +265,26 @@ function Strip({ items, phone }: { items: AttentionItem[]; phone: boolean }) {
       <div className="attn-acts">
         {top.actions.map((a) => <ActionButton key={a.label} a={a} />)}
       </div>
-      {more > 0 && <span className="chip more" title={items.slice(1).map((i) => i.title).join("\n")}>+{more} more</span>}
+      {more > 0 && (
+        <button className="chip more" aria-expanded={open} title={open ? "Hide the other waiting items" : items.slice(1).map((i) => i.title).join("\n")} onClick={() => setOpen(!open)}>
+          {open ? "Hide" : `${more} more waiting`} {open ? "▴" : "▾"}
+        </button>
+      )}
+      {open && more > 0 && (
+        <div className="attn-more" role="list" aria-label="Also waiting">
+          {items.slice(1).map((i) => (
+            <div key={i.key} role="listitem" className={`attn-row lvl-${i.level}`}>
+              <span className="ic" aria-hidden="true">{i.level === "info" ? "i" : "!"}</span>
+              <div className="attn-text">
+                <b>{i.title}</b> {i.detail && <span className="dim">{i.detail}</span>}
+              </div>
+              <div className="attn-acts">
+                {i.actions.map((a) => <ActionButton key={a.label} a={a} />)}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

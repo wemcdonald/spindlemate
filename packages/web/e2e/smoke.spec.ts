@@ -481,7 +481,12 @@ for (const theme of THEMES) {
       await page.waitForTimeout(400);
       if (id === "machine" || id === "bed") await expect(page.locator(".job-card")).toContainText("pocket-e2e.nc");
       if (id === "more") await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Probe", "Camera"]);
-      await stopReachable(page, ".mstop");
+      // Copilot tab: STOP sits beside the message box instead of floating
+      await stopReachable(page, id === "copilot" ? ".cstop" : ".mstop");
+      if (id === "copilot") {
+        const [stop, box] = await Promise.all([page.locator(".cstop").boundingBox(), page.locator(".composer .box").boundingBox()]);
+        expect(stop!.height).toBeLessThanOrEqual(box!.height + 1);
+      }
       await noHorizontalScroll(page);
       await page.screenshot({ path: `${OUT}phone-${id}-${theme}.png` });
     }

@@ -114,8 +114,24 @@
 .phone-main .dro .w {
   font-size: 36px;
 }
-.phone-main .composer {
+.phone-main .composer:not(:has(.cstop)) {
   padding-right: 86px; /* keep Send clear of the floating STOP */
+}
+/* Copilot tab: STOP sits beside the message box, no taller than it, instead of floating over the chat */
+.composer:has(.cstop) {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.composer:has(.cstop) .box {
+  flex: 1;
+  min-width: 0;
+}
+.stop.cstop {
+  height: 46px;
+  padding: 0 14px;
+  letter-spacing: 0.12em;
+  font-size: 12px;
 }
 .phone-main .mdi {
   padding-right: 86px;
@@ -282,6 +298,6 @@
 }
 
 /* Let scrolled content clear the floating STOP so it never permanently covers a control. */
-.app.is-phone .phone-main .body:not(.bed-body) {
+.app.is-phone .phone-main .body:not(.bed-body):not(.copilot-body) {
   padding-bottom: 96px;
 }

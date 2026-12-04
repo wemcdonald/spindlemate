@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>D · Phone</title><link rel="stylesheet" href="../next/shell.css" /><link rel="stylesheet" href="now.css" />
+<script>const t = new URLSearchParams(location.search).get("theme"); if (t) document.documentElement.dataset.theme = t;</script>
+</head><body>
+<div class="phones">
+  <div><div class="cap">Copilot tab: the Now bar shrinks to one line; STOP sits beside the box</div><div class="phone">
+    <div class="ph-top"><div class="stateband warn"><b>TOOL</b><small>plan paused</small></div><span class="sp"></span><button class="iconbtn" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button></div>
+    <div class="ph-now"><span class="ic">!</span><b>Start the finishing pass?</b><span class="sp"></span><button class="primary sm">Continue</button><span class="chev">▾</span></div>
+    <div class="ph-body">
+      <div class="cp-msgs">
+        <div class="msg me">20.64</div>
+        <div class="msg ai">Good, 20.64 is inside 20.6 ± 0.1. Next is the finish pass with the 3 mm ball nose.</div>
+        <div class="plan">
+      <div class="pc-h"><span class="kind probe">Plan</span><b>Swap to the ball nose, measure it, then finish</b></div>
+      <ol class="pc-steps">
+        <li class="d">Park over the tool setter</li>
+        <li class="d">Tool change to T2 (ball nose) and measure</li>
+        <li class="d">Check T2 length against the roughing pass</li>
+        <li class="d">Spindle on, 14k</li>
+        <li class="c">Play <span class="mono">menorah-setup2-v3-finish.nc</span></li>
+      </ol>
+      <div class="pc-wait"><b>Waiting for you</b> · answer in the <span class="lnk">bar above ↑</span></div>
+    </div>
+      </div>
+    </div>
+    <div class="ph-compose"><div class="box">Ask, or describe what to do… <span class="sp"></span><button class="primary sm">Send</button></div><button class="stop cstop">STOP</button></div>
+    <div class="ph-nav"><span>Machine</span><span>Bed</span><span class="on">Copilot</span><span>More</span></div>
+    
+  </div></div>
+  <div><div class="cap">Tap the line: details, progress, the rest of the queue</div><div class="phone">
+    <div class="ph-top"><div class="stateband warn"><b>TOOL</b><small>plan paused</small></div><span class="sp"></span><button class="iconbtn" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button></div>
+    <div class="ph-now"><span class="ic">!</span><b>Start the finishing pass?</b><span class="sp"></span><button class="primary sm">Continue</button><span class="chev">▾</span></div>
+    <div class="ph-body">
+      <div class="cp-msgs">
+        <div class="msg me">20.64</div>
+        <div class="msg ai">Good, 20.64 is inside 20.6 ± 0.1. Next is the finish pass with the 3 mm ball nose.</div>
+        <div class="plan">
+      <div class="pc-h"><span class="kind probe">Plan</span><b>Swap to the ball nose, measure it, then finish</b></div>
+      <ol class="pc-steps">
+        <li class="d">Park over the tool setter</li>
+        <li class="d">Tool change to T2 (ball nose) and measure</li>
+        <li class="d">Check T2 length against the roughing pass</li>
+        <li class="d">Spindle on, 14k</li>
+        <li class="c">Play <span class="mono">menorah-setup2-v3-finish.nc</span></li>
+      </ol>
+      <div class="pc-wait"><b>Waiting for you</b> · answer in the <span class="lnk">bar above ↑</span></div>
+    </div>
+      </div>
+    </div>
+    <div class="ph-compose"><div class="box">Ask, or describe what to do… <span class="sp"></span><button class="primary sm">Send</button></div><button class="stop cstop">STOP</button></div>
+    <div class="ph-nav"><span>Machine</span><span>Bed</span><span class="on">Copilot</span><span>More</span></div>
+    <div class="ph-sheet">
+      <div class="grab"></div>
+      <span class="nb-src"><span class="kind probe">Copilot plan</span> step 5 of 5</span>
+      <b style="font-size:16px">Start the finishing pass?</b>
+      <div class="dim" style="font-size:13px">T2 measured 21:52 (length 9.187). Plays menorah-setup2-v3-finish.nc, about 48 min.</div>
+      <div class="row" style="margin:10px 0 4px"><button class="primary">Continue</button><button>Cancel plan</button><button class="ghost">Show</button></div>
+      <div class="ph-prog"><span class="lbl">Menorah cup · piece 1</span><div class="nb-segs wide"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="gap"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i class="n"></i></div><span class="dim" style="font-size:12px">Step 8 of 9 · Op 60 Finish · then Op 70 Part off</span></div>
+      <div class="lbl" style="margin-top:12px">Also waiting</div>
+      <div class="nb-row warn"><span class="ic">!</span><div><b>Part run: start Op 30?</b><div class="nb-why">Out of date: the copilot did Op 30 at 18:23.</div></div><span class="sp"></span><button class="sm primary">Mark done</button></div>
+    </div>
+  </div></div>
+</div></body></html>

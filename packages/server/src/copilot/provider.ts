@@ -40,6 +40,8 @@ export interface TurnResponse {
   stop: TurnStop;
   /** Human-readable detail for refusals and odd stops. */
   stopDetail: string | undefined;
+  /** The provider summarized earlier turns this time (server-side compaction). */
+  compacted?: boolean | undefined;
 }
 
 export interface Provider {

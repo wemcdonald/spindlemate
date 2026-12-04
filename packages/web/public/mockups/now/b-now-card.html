@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>B · Now card by the chat</title><link rel="stylesheet" href="../next/shell.css" /><link rel="stylesheet" href="now.css" />
+<script>const t = new URLSearchParams(location.search).get("theme"); if (t) document.documentElement.dataset.theme = t;</script>
+</head><body>
+<div class="app">
+  <div class="top">
+    <div class="stateband warn"><b>TOOL</b><small>plan paused · step 5</small></div>
+    <div class="ident"><b>Makera_Z1_012189</b><span>fw 1.0.12 · 10.0.10.83</span></div>
+    <span class="pill"><i class="dot"></i>Live</span>
+    <div class="sp"></div>
+    <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Command or ask… <span class="sp"></span><kbd>⌘K</kbd></div><button class="iconbtn" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+    <button class="stop">STOP</button>
+  </div>
+  <div class="body">
+    <div class="pane">
+      <div class="pane-h">Instrument</div>
+      <div class="pane-b">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="lbl">Work · machine</span><span class="wcs"><span class="on">G54</span><span>G55</span><span>G56</span></span></div>
+        <div class="dro">
+          <span class="ax">X</span><span class="w">12.418</span><span class="m">-141.25</span>
+          <span class="ax">Y</span><span class="w">0.002</span><span class="m">-96.10</span>
+          <span class="ax">Z</span><span class="w">3.950</span><span class="m">-22.71</span>
+          <span class="ax">A</span><span class="w">212.0°</span><span class="m">212.0</span>
+        </div>
+        <div class="meters">
+          <div><span class="lbl">Feed</span><b>900</b></div>
+          <div><span class="lbl">Spindle</span><b>14.0<span class="faint" style="font-size:11px">k</span></b></div>
+          <div><span class="lbl">Tool</span><b>T2 <span class="faint" style="font-size:11px">ball</span></b></div>
+        </div>
+        <div class="quick"><button>Ⅱ<span>Pause</span></button><button>■<span>Abort</span></button><button>☀<span>Light</span></button><button>%<span>Feed</span></button><button>%<span>Spindle</span></button></div>
+        <span class="lbl">Jog</span>
+        <div class="faint" style="font-size:12.5px;margin-top:8px">Jog is locked while a job runs. Pause first.</div>
+      </div>
+    </div>
+    <div class="centre">
+      <div class="strip"><div class="nb-part">
+        <div class="nb-pn"><b>Menorah cup</b><span>piece 1 · setup 2 of 2</span></div>
+        <div class="nb-segs" title="Steps: done, now, next"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="gap"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i class="n"></i></div>
+        <div class="nb-step"><span>step 8 of 9</span><b>Op 60 Finish</b></div>
+        <span class="nb-chev">▾</span>
+      </div><span class="sp"></span><span class="faint" style="font-size:12px">progress only: no buttons here</span></div>
+      <div class="bed"><svg viewBox="0 0 760 560" preserveAspectRatio="xMidYMid meet">
+  <defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="var(--grid)"/></pattern></defs>
+  <rect x="60" y="30" width="640" height="500" fill="url(#g)" stroke="var(--line2)"/>
+  <rect x="150" y="230" width="420" height="90" rx="6" fill="none" stroke="var(--rotary-2)"/>
+  <rect x="200" y="245" width="300" height="60" rx="30" fill="#9aa3ae22" stroke="var(--stock)"/>
+  <path d="M220 275 C 300 250, 400 300, 480 270" fill="none" stroke="var(--path)" stroke-width="2"/>
+  <circle cx="330" cy="268" r="6" fill="var(--tool)"/>
+</svg></div>
+    </div>
+    <div class="pane">
+      <div class="nowcard">
+        <div class="row"><span class="lbl" style="color:var(--warn)">Now · needs you</span><span class="sp"></span><button class="chip morebtn">2 more ▾</button></div>
+        <span class="nb-src"><span class="kind probe">Copilot plan</span> step 5 of 5</span>
+        <b>Start the finishing pass?</b>
+        <div class="dim" style="font-size:12.5px">T2 measured 21:52 (length 9.187). Plays menorah-setup2-v3-finish.nc, about 48 min.</div>
+        <div class="row" style="margin-top:8px"><button class="primary">Continue</button><button>Cancel plan</button><span class="sp"></span><button class="ghost sm">Show</button></div>
+      </div>
+      <div class="pane-h">Copilot</div>
+      <div class="cp">
+        <div class="cp-msgs">
+          <div class="msg me">20.64</div>
+          <div class="msg ai">Good, 20.64 is inside 20.6 ± 0.1. Next is the finish pass with the 3 mm ball nose. I'll swap and measure it, check the length, then play the finish file.</div>
+          <div class="plan">
+      <div class="pc-h"><span class="kind probe">Plan</span><b>Swap to the ball nose, measure it, then finish</b></div>
+      <ol class="pc-steps">
+        <li class="d">Park over the tool setter</li>
+        <li class="d">Tool change to T2 (ball nose) and measure</li>
+        <li class="d">Check T2 length against the roughing pass</li>
+        <li class="d">Spindle on, 14k</li>
+        <li class="c">Play <span class="mono">menorah-setup2-v3-finish.nc</span></li>
+      </ol>
+      <div class="pc-wait"><b>Waiting for you</b> · answer in the <span class="lnk">Now card ↑</span></div>
+    </div>
+          
+        </div>
+        <div class="composer">Ask, or describe what to do… <span class="sp"></span><button class="primary sm">Send</button></div>
+      </div>
+      <div class="tabs"><span class="on">Steps</span><span>Setups</span><span>Runs</span><span>Journal</span><span>Files</span></div>
+      <div class="side-b steps-mini">
+        <div class="row"><span class="lbl">Menorah cup · piece 1 · v6</span><span class="sp"></span><span class="faint" style="font-size:11.5px">7 of 9 done</span></div>
+        <div class="sm-st d"><i></i>Op 10 Probe top <span class="who">run</span></div>
+        <div class="sm-st d"><i></i>Op 14 Centre-find <span class="who cop">copilot</span></div>
+        <div class="sm-st d"><i></i>Op 20 Dish <span class="who cop">copilot</span></div>
+        <div class="sm-st d"><i></i>Op 30 Face base <span class="who cop">copilot</span></div>
+        <div class="sm-st d"><i></i>Op 40 Align in chuck <span class="who cop">copilot</span></div>
+        <div class="sm-st d"><i></i>Op 50 Rough <span class="who cop">copilot</span></div>
+        <div class="sm-st d"><i></i>Op 55 Measure diameter: 20.64 <span class="who">you</span></div>
+        <div class="sm-st c"><i></i>Op 60 Finish · starting <span class="who cop">copilot</span></div>
+        <div class="sm-st"><i></i>Op 70 Part off</div>
+      </div>
+    </div>
+  </div>
+</div></body></html>

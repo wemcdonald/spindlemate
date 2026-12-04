@@ -9,6 +9,7 @@ import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
 import { Markdown } from "./Markdown.tsx";
 import { PlanCard } from "./PlanCard.tsx";
+import { StopButton } from "../shell/TopBar.tsx";
 
 function ToolLine({ m }: { m: CopilotDisplayMessage }) {
   const [open, setOpen] = useState(false);
@@ -155,7 +156,8 @@ export function sendToCopilot(text: string): boolean {
   return true;
 }
 
-export function CopilotBody() {
+/** `inlineStop`: the phone puts STOP beside the message box instead of floating it over the chat. */
+export function CopilotBody({ inlineStop }: { inlineStop?: boolean } = {}) {
   const messages = useStore((s) => s.messages);
   const streaming = useStore((s) => s.streaming);
   const turnRunning = useStore((s) => s.turnRunning);
@@ -244,6 +246,7 @@ export function CopilotBody() {
             </button>
           )}
         </div>
+        {inlineStop && <StopButton className="cstop" />}
       </div>
     </div>
   );

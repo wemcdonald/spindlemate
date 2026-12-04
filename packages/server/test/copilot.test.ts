@@ -67,6 +67,24 @@ describe("Copilot", () => {
     expect(ctx).toMatch(/file: .*rod\.nc.*"estimatedSec":42/);
   });
 
+  it("later turns carry only what changed since the last snapshot, in local time", async () => {
+    const { copilot, provider, store } = setup([say("One"), say("Two")], { readOffsets: async () => ({ G54: { x: -200, y: -150, z: -60 } }) });
+    store.log("ui", "command", { line: "$H" });
+    const id = await copilot.send(undefined, "first");
+    await copilot.idle(id);
+    store.log("ui", "command", { line: "G0 X1" });
+    await copilot.send(id, "second");
+    await copilot.idle(id);
+    const ctx = (n: number) => users(provider.requests[n]!.history).at(-1)!.context!;
+    expect(ctx(0)).toMatch(/offsets: \{"G54"/);
+    expect(ctx(0)).toMatch(/recent_events:\n.*\$H/);
+    expect(ctx(0)).toMatch(/^time: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d .*UTC[+-]\d\d:\d\d$/m);
+    expect(ctx(1)).not.toMatch(/offsets: \{/);
+    expect(ctx(1)).toMatch(/unchanged since your last snapshot: .*offsets/);
+    expect(ctx(1)).toMatch(/events since your last snapshot:\n.*G0 X1/);
+    expect(ctx(1)).not.toMatch(/\$H/);
+  });
+
   it("read tools run and their results go back to the model", async () => {
     const { copilot, provider } = setup([call("get_status", {}), call("get_file", { name: "nope.nc" }), say("Idle at the top.")]);
     await copilot.send(undefined, "status?");

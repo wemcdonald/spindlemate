@@ -103,6 +103,8 @@ export class Copilot extends EventEmitter<CopilotEvents> {
   private chains = new Map<string, Promise<void>>();
   private controllers = new Map<string, AbortController>();
   private fed = new Set<string>();
+  /** Per conversation: the last machine snapshot sent, so the next turn sends only what changed. */
+  private sent = new Map<string, { parts: Map<string, string>; eventId: number; extra: string | undefined }>();
 
   constructor(private deps: CopilotDeps) {
     super();
@@ -166,33 +168,54 @@ export class Copilot extends EventEmitter<CopilotEvents> {
 
   // ---------- context ----------
 
-  /** Compact, volatile machine snapshot placed in the user turn (after the cached prefix). */
+  /**
+   * Compact, volatile machine snapshot placed in the user turn (after the cached prefix).
+   * History is append-only (prompt cache, preserved thinking), so every snapshot stays in the
+   * conversation for good: after the first, a turn carries only what changed since the last one it
+   * sent, and events only since then. A server restart starts again with a full snapshot.
+   */
   async buildContext(conversationId: string | undefined): Promise<string> {
     const d = this.deps.tools;
+    const prev = conversationId ? this.sent.get(conversationId) : undefined;
     const parts: string[] = [];
-    parts.push(`time: ${new Date().toISOString()}`);
-    parts.push(`status: ${compact(statusView(d))}`);
+    const now = new Date();
+    parts.push(`time: ${localTime(now)}`);
+    const keyed: [string, string][] = [];
+    keyed.push(["status", compact(statusView(d))]);
     const diag = diagnoseView(d.machine.lastDiagnose);
-    if (diag) parts.push(`diagnose: ${compact(diag)}`);
+    if (diag) keyed.push(["diagnose", compact(diag)]);
     if (d.readOffsets) {
       const offsets = await withTimeout(d.readOffsets(), 1500).catch(() => undefined);
-      parts.push(`offsets: ${offsets ? compact(offsets) : "unavailable"}`);
-    }
-    const events = queryEvents(d.store, { limit: this.deps.contextEvents ?? 12 }).reverse();
-    if (events.length) {
-      parts.push("recent_events:");
-      for (const e of events) parts.push(`- ${new Date(e.ts).toISOString().slice(11, 19)} ${e.source} ${e.type} ${truncate(compact(e.payload), 160)}`);
+      keyed.push(["offsets", offsets ? compact(offsets) : "unavailable"]);
     }
     const probes = queryEvents(d.store, { limit: 5, type: "capture" });
-    if (probes.length) parts.push(`recent_captures: ${compact(probes.map((p) => ({ ts: new Date(p.ts).toISOString().slice(11, 19), ...(p.payload as object) })))}`);
+    if (probes.length) keyed.push(["recent_captures", compact(probes.map((p) => ({ ts: clock(p.ts), ...(p.payload as object) })))]);
     const file = this.currentFile();
-    if (file) parts.push(`file: ${compact({ id: file.id, name: file.name, size: file.size, stats: file.stats })}`);
+    if (file) keyed.push(["file", compact({ id: file.id, name: file.name, size: file.size, stats: file.stats })]);
     const active = d.plans.active;
-    if (active) parts.push(`active_plan: ${compact(brief(active))}`);
+    keyed.push(["active_plan", active ? compact(brief(active)) : "none"]);
     const mine = conversationId ? d.plans.list(30).find((p) => p.conversationId === conversationId) : undefined;
-    if (mine && mine.id !== active?.id) parts.push(`last_plan_in_conversation: ${compact(brief(mine))}`);
+    if (mine && mine.id !== active?.id) keyed.push(["last_plan_in_conversation", compact(brief(mine))]);
+    const same: string[] = [];
+    for (const [k, v] of keyed) {
+      if (prev?.parts.get(k) === v) same.push(k);
+      else parts.push(`${k}: ${v}`);
+    }
+    if (same.length) parts.push(`unchanged since your last snapshot: ${same.join(", ")}`);
+    const all = queryEvents(d.store, { limit: this.deps.contextEvents ?? 12 }).reverse();
+    const events = prev ? all.filter((e) => e.id > prev.eventId) : all;
+    if (events.length) {
+      parts.push(prev ? "events since your last snapshot:" : "recent_events:");
+      for (const e of events) parts.push(`- ${clock(e.ts)} ${e.source} ${e.type} ${truncate(compact(e.payload), 160)}`);
+    } else if (prev) parts.push("events since your last snapshot: none");
     const extra = conversationId ? await this.deps.agent?.context(conversationId).catch((e: unknown) => `part_context_error: ${String(e)}`) : undefined;
-    return `<machine_context>\n${parts.join("\n")}\n</machine_context>${extra ? `\n${extra}` : ""}`;
+    const extraSame = extra !== undefined && prev?.extra === extra;
+    if (conversationId) {
+      const lastId = all.at(-1)?.id ?? 0;
+      this.sent.set(conversationId, { parts: new Map(keyed), eventId: Math.max(lastId, prev?.eventId ?? 0), extra });
+    }
+    const tail = extra === undefined ? "" : extraSame ? "\n<part_context>unchanged since your last snapshot</part_context>" : `\n${extra}`;
+    return `<machine_context>\n${parts.join("\n")}\n</machine_context>${tail}`;
   }
 
   private currentFile(): LibraryFile | undefined {
@@ -260,6 +283,11 @@ export class Copilot extends EventEmitter<CopilotEvents> {
         signal,
         onText: (t) => this.emitEvent({ kind: "delta", conversationId: conv.id, text: t }),
       });
+      if (res.compacted) {
+        // The summary replaced the snapshots the next "unchanged since" would point at.
+        this.sent.delete(conv.id);
+        this.display(conv, { role: "tool", text: "Earlier conversation summarized to make room (server-side compaction).", toolName: "compaction" });
+      }
       if (res.text.trim()) this.display(conv, { role: "assistant", text: res.text });
 
       if (res.stop === "max_tokens" || res.stop === "refusal") {
@@ -455,3 +483,20 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 export type { NativeMessage };
+
+/** Server-local wall time with its UTC offset ("2026-12-03 14:05:09 PST, UTC-08:00"): the copilot dates facts in Will's day, not UTC's. */
+export function localTime(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const off = -d.getTimezoneOffset();
+  const zone = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(d).find((p) => p.type === "timeZoneName")?.value;
+  const sign = off >= 0 ? "+" : "-";
+  const utc = `UTC${sign}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock(d.getTime())}${zone ? ` ${zone}` : ""}, ${utc}`;
+}
+
+/** Local HH:MM:SS. */
+function clock(ts: number): string {
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}

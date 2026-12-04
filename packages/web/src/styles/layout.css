@@ -265,6 +265,41 @@ body.resizing-y * {
 }
 .attn .more {
   flex: none;
+  cursor: pointer;
+}
+.attn-more {
+  position: absolute;
+  top: 100%;
+  right: 8px;
+  width: min(640px, calc(100vw - 16px));
+  max-height: 60vh;
+  overflow: auto;
+  background: var(--s1);
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  box-shadow: 0 14px 30px -12px #0008;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.attn-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--warn-soft);
+}
+.attn-row.lvl-bad {
+  background: var(--bad-soft);
+}
+.attn-row.lvl-info {
+  background: var(--run-soft);
+}
+.attn-row .attn-text {
+  flex: 1;
+  white-space: normal;
 }
 
 /* ---------- workspace ---------- */

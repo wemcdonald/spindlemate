@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { DEFAULT_SAFETY_CONFIG, GO_TARGETS, clampJog, goToBlock, goToLines, goToWorkTarget, outsideTravel, parseAmount, workToMachineXY, type GoTarget, type JogAxis } from "@mc/protocol";
-import { useRotaryOn } from "../../bed/useBedScene.ts";
+import { useJogA, useRotaryOn } from "../../bed/useBedScene.ts";
 import { isJobActive } from "../../gate.ts";
 import { useMotionBlock } from "../../live.ts";
 import { useStore } from "../../store.ts";
@@ -116,7 +116,7 @@ let lastAxis: JogAxis = "x";
 /** "Move by": one move of a typed amount on one axis (X +55). It doesn't change the jog step. */
 export function MoveBy() {
   const block = useMotionBlock();
-  const rotary = useRotaryOn();
+  const jogA = useJogA();
   const st = useStore((s) => s.status);
   const travel = useStore((s) => s.settings?.safety?.travel) ?? DEFAULT_SAFETY_CONFIG.travel;
   const [axis, setAxisState] = useState<JogAxis>(lastAxis);
@@ -125,7 +125,7 @@ export function MoveBy() {
     lastAxis = a;
     setAxisState(a);
   };
-  const shown = MOVE_AXES.filter((a) => a !== "a" || rotary.on);
+  const shown = MOVE_AXES.filter((a) => a !== "a" || jogA.show);
   const ax = shown.includes(axis) ? axis : "x";
   const amount = parseAmount(text);
   const unit = ax === "a" ? "°" : "mm";

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { JogAxis } from "@mc/protocol";
-import { useRotaryOn } from "../../bed/useBedScene.ts";
+import { useJogA } from "../../bed/useBedScene.ts";
 import { useMotionBlock } from "../../live.ts";
 import { send } from "../../ws.ts";
 
@@ -50,7 +50,7 @@ export function Jog({ compact }: { compact?: boolean }) {
     lastAStep = v;
     setAStepState(v);
   };
-  const rotary = useRotaryOn();
+  const jogA = useJogA();
   const setMode = (m: Mode) => {
     lastMode = m;
     setModeState(m);
@@ -149,10 +149,10 @@ export function Jog({ compact }: { compact?: boolean }) {
           {btn("Z−", "z", -1, "")}
         </div>
       </div>
-      {rotary.on && (
+      {jogA.show && (
         <div className="arow" role="group" aria-label="A axis (rotary)">
           {btn("A−", "a", -1, "am")}
-          <span className="al" title={`4th axis: ${rotary.reason}`}>A</span>
+          <span className="al" title={`4th axis: ${jogA.reason}`}>A</span>
           {btn("A+", "a", 1, "ap")}
           <div className="seg aseg" role="group" aria-label="A step (degrees)">
             {A_STEPS.map((v) => (

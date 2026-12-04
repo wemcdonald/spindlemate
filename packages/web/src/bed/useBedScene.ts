@@ -117,6 +117,22 @@ export function useRotaryOn(): ResolvedRotary {
 }
 
 /**
+ * Should the jog pad and Moves offer A? Yes in 4th-axis mode, and also when nothing has turned the
+ * rotary off and the machine can drive A (firmware says capable, or A reads non-zero): jogging A
+ * mustn't depend on a Part run being active.
+ */
+export function useJogA(): { show: boolean; reason: string } {
+  const rotary = useRotaryOn();
+  const firmware = useProjectStore((s) => s.rotary);
+  const a = useStore((s) => s.status?.wpos.a);
+  if (rotary.on) return { show: true, reason: rotary.reason };
+  if (rotary.source === "manual" || rotary.source === "firmware") return { show: false, reason: rotary.reason };
+  if (firmware?.capable === true) return { show: true, reason: "the machine supports a 4th axis" };
+  if (a !== undefined && Number.isFinite(a) && a !== 0) return { show: true, reason: "A reads " + a.toFixed(1) + "°" };
+  return { show: false, reason: rotary.reason };
+}
+
+/**
  * The live bed scene. Each piece is memoized on primitive inputs so a status report with an
  * unchanged position doesn't rebuild plan moves or re-place the toolpath.
  */
