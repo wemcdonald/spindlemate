@@ -96,6 +96,21 @@ describe("machine config (Settings → Camera stream size)", () => {
     expect(again.body.backup).toBeUndefined();
   });
 
+  it("waits out a pause mid-file when backing up, and says what it got when the read is short", async () => {
+    const { fake, json, store } = await setup();
+    fake.configCatGapMs = 800; // longer than the usual 250 ms reply gap
+    const w = await json<MachineConfigChange>("PUT", "/api/machine-config", { key: CAMERA_STREAM_KEY, value: "12" });
+    expect(w.status).toBe(200);
+    expect(readFileSync(w.body.backup!, "utf8").trim().split("\n").length).toBeGreaterThanOrEqual(15);
+
+    fake.failCat = true;
+    const bad = await json<{ error: string }>("PUT", "/api/machine-config", { key: CAMERA_STREAM_KEY, value: "13" });
+    expect(bad.status).toBe(502);
+    expect(bad.body.error).toMatch(/couldn't back up config.txt first, so nothing was changed \(the read gave 1 line, starting "File not found/);
+    expect(fake.config[CAMERA_STREAM_KEY]).toBe("12");
+    expect(store.recent().find((e) => e.type === "config_backup_failed")?.payload).toMatchObject({ lines: 1 });
+  });
+
   it("refuses other keys, other sizes and key-shaped injections", async () => {
     const { fake, json, backupDir } = await setup();
     expect((await json("PUT", "/api/machine-config", { key: CAMERA_STREAM_KEY, value: "16" })).status).toBe(400);

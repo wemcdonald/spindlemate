@@ -117,6 +117,9 @@ interface PendingCommand {
   silent: boolean;
   /** Don't echo the reply to the console (a whole config.txt read for a backup). */
   hideReply: boolean;
+  /** Override replyQuietMs / commandTimeoutMs for a long, bursty reply (a whole file). */
+  quietMs: number | undefined;
+  timeoutMs: number | undefined;
   resolve: (lines: string[]) => void;
   reject: (e: Error) => void;
 }
@@ -233,13 +236,13 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
   // ---------- commands ----------
 
   /** Queue a command line; resolves with reply lines. */
-  command(line: string, source: CommandSource, opts: { expectReply?: boolean; silent?: boolean; hideReply?: boolean } = {}): Promise<string[]> {
+  command(line: string, source: CommandSource, opts: { expectReply?: boolean; silent?: boolean; hideReply?: boolean; quietMs?: number; timeoutMs?: number } = {}): Promise<string[]> {
     const t = line.trim();
     if (!t) return Promise.resolve([]);
     if (this.opts.readOnly && !isReadOnlyCommand(t)) return Promise.reject(new ReadOnlyError(t));
     if (this.state !== "connected" && this.state !== "stale") return Promise.reject(new Error(`Machine not connected (${this.state})`));
     return new Promise((resolve, reject) => {
-      this.queue.push({ line: t, source, expectReply: opts.expectReply ?? true, silent: opts.silent ?? false, hideReply: opts.hideReply ?? false, resolve, reject });
+      this.queue.push({ line: t, source, expectReply: opts.expectReply ?? true, silent: opts.silent ?? false, hideReply: opts.hideReply ?? false, quietMs: opts.quietMs, timeoutMs: opts.timeoutMs, resolve, reject });
       this.pump();
     });
   }
@@ -458,7 +461,7 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
     if (this.active || !this.transport || this.uploadCtl || this.uploadStarting) return;
     const cmd = this.queue.shift();
     if (!cmd) return;
-    const timeout = setTimeout(() => this.finishActive(), this.opts.commandTimeoutMs);
+    const timeout = setTimeout(() => this.finishActive(), cmd.timeoutMs ?? this.opts.commandTimeoutMs);
     this.active = { cmd, lines: [], quietTimer: undefined, timeout };
     if (!cmd.silent) this.emit("sent", cmd.line, cmd.source);
     if (/^(\$H|G28(\.2)?)$/i.test(cmd.line)) {
@@ -494,7 +497,7 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
       this.finishActive();
       return;
     }
-    a.quietTimer = setTimeout(() => this.finishActive(), this.opts.replyQuietMs);
+    a.quietTimer = setTimeout(() => this.finishActive(), a.cmd.quietMs ?? this.opts.replyQuietMs);
   }
 
   private failAll(reason: string): void {

@@ -896,13 +896,22 @@ export class FakeZ1 {
 
   /** Tests: `cat` answers "File not found" for every file, as the Z1 on fw 1.0.12 does. */
   failCat = false;
+  /** Send config.txt in two bursts this far apart (the real Z1 pauses mid-file). */
+  configCatGapMs = 0;
 
   /** `cat file [limit] [-e]` (SimpleShell.cpp cat_command): the file's text, up to `limit` lines. */
   private cmdCat(args: string[]): void {
     const pos = args.filter((a) => !a.startsWith("-"));
     const path = unescapePath(pos[0] ?? "");
     const limit = pos[1] !== undefined ? Number(pos[1]) : -1;
-    if (path === "/sd/config.txt" && !this.failCat) return this.text(`${this.configText()}\n`);
+    if (path === "/sd/config.txt" && !this.failCat) {
+      const lines = this.configText().split("\n");
+      if (this.configCatGapMs <= 0) return this.text(`${lines.join("\n")}\n`);
+      const half = Math.ceil(lines.length / 2);
+      this.text(`${lines.slice(0, half).join("\n")}\n`);
+      setTimeout(() => this.text(`${lines.slice(half).join("\n")}\n`), this.configCatGapMs);
+      return;
+    }
     const f = this.sd.get(path);
     if (!f || f.dir || this.failCat) return this.text(`File not found: ${path}\r\n`);
     if (!f.data) return this.text(`; fake-z1 has no content for ${path}\n`);

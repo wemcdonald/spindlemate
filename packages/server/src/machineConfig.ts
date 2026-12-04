@@ -21,7 +21,7 @@ export interface ConfigDriver {
   readonly lastStatus: MachineStatus | undefined;
   readonly uploading: boolean;
   readonly opts: { readOnly: boolean };
-  command(line: string, source: CommandSource, opts?: { expectReply?: boolean; hideReply?: boolean }): Promise<string[]>;
+  command(line: string, source: CommandSource, opts?: { expectReply?: boolean; hideReply?: boolean; quietMs?: number; timeoutMs?: number }): Promise<string[]>;
 }
 
 export interface MachineConfigDeps {
@@ -97,9 +97,16 @@ export class MachineConfigService {
 
   /** Copy config.txt to the server before changing it. Refuses to write if the copy looks wrong. */
   private async backup(): Promise<string> {
-    const lines = await this.deps.driver.command("cat /sd/config.txt -e", "ui", { hideReply: true });
-    const body = lines.filter((l) => !/^ok\b/i.test(l)).join("\n");
-    if (lines.length < 10 || /file not found/i.test(body)) throw new Error("couldn't back up config.txt first, so nothing was changed");
+    // The Z1 sends a file in bursts: wait up to 2 s of silence (not the usual 250 ms) and 60 s in all.
+    const raw = await this.deps.driver.command("cat /sd/config.txt -e", "ui", { hideReply: true, quietMs: 2000, timeoutMs: 60_000 });
+    const lines = raw.map((l) => l.replace(/\x04/g, "")).filter((l) => l.trim() !== "" && !/^ok\b/i.test(l));
+    const body = lines.join("\n");
+    const looksRight = lines.length >= 10 && !/file not found/i.test(body) && lines.some((l) => /^\s*[a-z_]+(\.[a-z0-9_]+)*\s+\S/i.test(l));
+    if (!looksRight) {
+      const first = (lines[0] ?? "").slice(0, 80);
+      this.deps.store.log("server", "config_backup_failed", { lines: lines.length, rawLines: raw.length, first }); // never the file itself
+      throw new Error(`couldn't back up config.txt first, so nothing was changed (the read gave ${lines.length} line${lines.length === 1 ? "" : "s"}${first ? `, starting "${first}"` : ""})`);
+    }
     mkdirSync(this.deps.backupDir, { recursive: true });
     const at = new Date(this.deps.now?.() ?? Date.now()).toISOString().replace(/[:.]/g, "-");
     const path = join(this.deps.backupDir, `config-${at}.txt`);
