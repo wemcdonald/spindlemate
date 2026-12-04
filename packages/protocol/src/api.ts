@@ -186,9 +186,9 @@ export interface AiTestResult {
   error: string | undefined;
 }
 
+/** The stream size lives in the Z1's config.txt (see machineConfig.ts), not here. */
 export interface CameraSettings {
   source: "z1";
-  resolution: string | undefined;
 }
 
 /** Settings as sent to the browser: secrets and hashes are replaced by booleans. */

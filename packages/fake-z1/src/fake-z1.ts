@@ -74,6 +74,9 @@ export const DEFAULT_FAKE_CONFIG: Readonly<Record<string, string>> = {
   "coordinate.clearance_z": "-1.0",
   "coordinate.anchor2_offset_x": "90.0",
   "coordinate.anchor2_offset_y": "45.5",
+  // the ESP32 mainboard's camera sizes (not in configZ1.default; present on Will's Z1)
+  "mainboard.video_stream_framesize": "11",
+  "mainboard.video_rec_framesize": "11",
 };
 
 export const LIMITS = {
@@ -419,6 +422,19 @@ export class FakeZ1 {
     this.text(v === undefined ? `${source}: ${key} is not in config\r\n` : `${source}: ${key} is set to ${v}\r\n`);
   }
 
+  /** `config-set sd key value` (Configurator.cpp config_set_command): writes config.txt. */
+  private cmdConfigSet(args: string[]): void {
+    const [source, key, value] = args;
+    if (source !== "sd" || key === undefined || value === undefined) return this.text("error:usage: config-set sd key value\n");
+    this.config[key] = value;
+    this.text(`sd: ${key} has been set to ${value}\r\n`);
+  }
+
+  /** config.txt as the machine would print it: the keys config-get knows, one per line. */
+  private configText(): string {
+    return ["# fake-z1 config.txt", "user_setting_start true", ...Object.entries(this.config).map(([k, v]) => `${k} ${v}`)].join("\n");
+  }
+
   private diagnose(): string {
     return `{S:${this.spindleRpm},12000,0,0,40,28|L:0,0|V:1,42|F:0,0|G:${this.light ? 1 : 0},0,0,0,0|T:${this.tool}|C:1|E:0,0,0,0,0,1,0,0|P:0,0|I:0|RSSI:-73}\n`;
   }
@@ -453,6 +469,7 @@ export class FakeZ1 {
     if (cmd === "$J") return this.cmdJog(args);
     if (lc === "version") return this.text("version = 1.0.12.0.1.8\n");
     if (lc === "config-get") return this.cmdConfigGet(args);
+    if (lc === "config-set") return this.cmdConfigSet(args);
     if (lc === "model") return this.text(`model = Z1, 3, ${this.funcSetting}, 0, ${this.state === "Alarm" ? "Alarm" : "Tool"}\n`);
     if (lc === "sn-get") return this.text("sn = Z1012601H012189\n");
     if (lc === "ftype") return this.text("ftype = nc\r\n");
@@ -885,6 +902,7 @@ export class FakeZ1 {
     const pos = args.filter((a) => !a.startsWith("-"));
     const path = unescapePath(pos[0] ?? "");
     const limit = pos[1] !== undefined ? Number(pos[1]) : -1;
+    if (path === "/sd/config.txt" && !this.failCat) return this.text(`${this.configText()}\n`);
     const f = this.sd.get(path);
     if (!f || f.dir || this.failCat) return this.text(`File not found: ${path}\r\n`);
     if (!f.data) return this.text(`; fake-z1 has no content for ${path}\n`);

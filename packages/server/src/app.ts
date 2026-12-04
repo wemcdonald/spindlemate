@@ -1,7 +1,7 @@
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import { existsSync } from "node:fs";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import {
   escapePath,
   goToBlock,
@@ -27,6 +27,7 @@ import type { CameraBroker } from "./camera.js";
 import { validateAi, ValidationError, WRITABLE_KEYS, type Settings, type WritableKey } from "./settings.js";
 import { listModels, testConnection, type AdminDeps } from "./copilot/admin.js";
 import { effectiveAiSettings } from "./copilot/factory.js";
+import { ConfigBusyError, ConfigRequestError, type MachineConfigService } from "./machineConfig.js";
 import { toolChangeLine, toolContinueLine, toolMeasureLine, type ToolContext } from "./toolChange.js";
 
 export interface AppOptions {
@@ -45,6 +46,8 @@ export interface AppOptions {
   logger: boolean;
   /** Feature modules (copilot, MCP...) that add routes and handle their own WS messages. */
   plugins?: AppPlugin[];
+  /** Reads and writes /sd/config.txt (Settings → Camera). Routes are left out without it. */
+  machineConfig?: MachineConfigService;
   /** Non-undefined (a reason) while a plan is running: manual motion/commands are refused except Stop/Hold. */
   manualLock?: () => string | undefined;
 }
@@ -246,6 +249,34 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     broadcast({ type: "settings", settings: view });
     return view;
   });
+
+  // --- the Z1's own config.txt (Settings → Camera) ---
+  const mc = o.machineConfig;
+  if (mc) {
+    const configError = (e: unknown, reply: FastifyReply) => {
+      const message = e instanceof Error ? e.message : String(e);
+      return reply.code(e instanceof ConfigRequestError ? 400 : e instanceof ConfigBusyError ? 409 : 502).send({ error: message });
+    };
+    app.get<{ Querystring: { key?: string | string[] } }>("/api/machine-config", async (req, reply) => {
+      const q = req.query.key;
+      const keys = (Array.isArray(q) ? q : q === undefined ? [] : [q]).flatMap((k) => k.split(",")).filter(Boolean);
+      if (keys.length === 0) return reply.code(400).send({ error: "give at least one key" });
+      try {
+        return { values: await mc.read(keys) };
+      } catch (e) {
+        return configError(e, reply);
+      }
+    });
+    app.put<{ Body: { key?: unknown; value?: unknown } }>("/api/machine-config", async (req, reply) => {
+      const { key, value } = req.body ?? {};
+      if (typeof key !== "string" || (typeof value !== "string" && typeof value !== "number")) return reply.code(400).send({ error: "body must be {key, value}" });
+      try {
+        return await mc.write(key, String(value));
+      } catch (e) {
+        return configError(e, reply);
+      }
+    });
+  }
 
   // --- Settings → Copilot: the provider's models, and a connection test (keys stay here) ---
   app.get<{ Querystring: { provider?: string; baseUrl?: string } }>("/api/ai/models", async (req) => {

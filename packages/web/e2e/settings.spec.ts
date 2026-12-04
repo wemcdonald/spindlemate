@@ -129,3 +129,25 @@ test("phone: the gear opens the list of sections, then a section; the floating S
   await settings.getByRole("button", { name: /Back to the machine/ }).click();
   await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
 });
+
+test("Camera: the stream size is read from the Z1's config.txt and saved back to it", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("main", { name: "Settings" });
+  await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Camera/ }).click();
+  await expect(settings.getByRole("heading", { name: "Camera", level: 1 })).toBeVisible();
+  await expect(settings).toContainText("Now 800×600 (SVGA)");
+  const size = settings.getByRole("combobox", { name: "Video stream size" });
+  await expect(size.locator("option")).toHaveText(["640×480 (VGA)", "800×600 (SVGA) · Z1 default", "1024×768 (XGA)", "1280×720 (HD)"]);
+  const saveBtn = settings.getByRole("button", { name: "Save on the Z1" });
+  await expect(saveBtn).toBeDisabled(); // nothing changed yet
+  await size.selectOption("13");
+  await saveBtn.click();
+  await expect(settings).toContainText("Set to 1280×720 (HD).");
+  await expect(settings).toContainText("Now 1280×720 (HD)");
+  await page.screenshot({ path: `${OUT}settings-camera.png` });
+  const back = (await (await page.request.get(`${base()}/api/machine-config?key=mainboard.video_stream_framesize`)).json()) as { values: { value: string }[] };
+  expect(back.values[0]?.value).toBe("13");
+  // put it back for the other tests
+  await page.request.put(`${base()}/api/machine-config`, { data: { key: "mainboard.video_stream_framesize", value: "11" } });
+});

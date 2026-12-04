@@ -60,7 +60,7 @@ function SectionBody({ id, settings }: { id: SettingsSection; settings: PublicSe
     case "rotary":
       return <RotarySection />;
     case "camera":
-      return <CameraSection key={JSON.stringify(settings.camera)} camera={settings.camera} />;
+      return <CameraSection />;
     case "features":
       return <FeaturesSection settings={settings} />;
     case "access":

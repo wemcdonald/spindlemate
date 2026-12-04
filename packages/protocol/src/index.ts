@@ -12,3 +12,4 @@ export * from "./rotary.js";
 export * from "./onboarding.js";
 export * from "./moves.js";
 export * from "./glossary.js";
+export * from "./machineConfig.js";

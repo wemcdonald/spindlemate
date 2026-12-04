@@ -111,8 +111,8 @@ describe("settings", () => {
     expect((await json("PUT", "/api/settings/ai", { provider: "openai", model: "m", baseUrl: "ftp://x" })).status).toBe(400);
     expect((await json("PUT", "/api/settings/auth", { passwordHash: "x" })).status).toBe(404);
     expect((await json("PUT", "/api/settings/mcpTokens", [])).status).toBe(404);
-    expect((await json("PUT", "/api/settings/camera", { source: "z1", resolution: "640x480" })).status).toBe(200);
-    expect((await json("PUT", "/api/settings/camera", { source: "z1", resolution: "big" })).status).toBe(400);
+    expect((await json("PUT", "/api/settings/camera", { source: "z1" })).status).toBe(200);
+    expect((await json("PUT", "/api/settings/camera", { source: "usb" })).status).toBe(400);
   });
 
   it("broadcasts a settings message on change", async () => {

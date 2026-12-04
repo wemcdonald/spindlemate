@@ -7,6 +7,7 @@ import { JobService } from "./jobs.js";
 import { analyzeGcode } from "./analyze.js";
 import { transportFor, type TransportKind } from "./transport.js";
 import { Settings } from "./settings.js";
+import { MachineConfigService } from "./machineConfig.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
 import { escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
@@ -162,6 +163,12 @@ const app = await buildApp({
   jogHeartbeatTimeoutMs: 600,
   logger: true,
   manualLock: () => (plans.active?.status === "running" ? `Plan "${plans.active.title}" is running` : undefined),
+  machineConfig: new MachineConfigService({
+    driver,
+    store,
+    backupDir: env["CONFIG_BACKUP_DIR"] ?? fileURLToPath(new URL("../../../data/config-backups", import.meta.url)),
+    manualLock: () => (plans.active?.status === "running" ? `Plan "${plans.active.title}" is running` : undefined),
+  }),
   plugins: [
     async (a, { broadcast }) => registerMachineState(a, { broadcast, state: machineState, plans, log: (src, type, p) => store.log(src, type, p) }),
     async (a, { broadcast }) => {

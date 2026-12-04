@@ -54,7 +54,7 @@ const DEFAULTS: { [K in SettingKey]: () => SettingsMap[K] } = {
   ai: () => ({ ...DEFAULT_AI }),
   auth: () => ({ passwordHash: undefined }),
   mcpTokens: () => [],
-  camera: () => ({ source: "z1", resolution: undefined }),
+  camera: () => ({ source: "z1" }),
   homed: () => undefined,
   features: () => ({ suggestions: true, neverSuggest: [] }),
 };
@@ -171,9 +171,7 @@ export function validateApprovalMode(v: unknown): ApprovalMode {
 export function validateCamera(v: unknown): CameraSettings {
   if (!isObj(v)) throw new ValidationError("camera must be an object");
   if (v["source"] !== "z1") throw new ValidationError('camera.source must be "z1"');
-  const resolution = optStr(v["resolution"], "resolution");
-  if (resolution !== undefined && !/^\d{2,5}x\d{2,5}$/.test(resolution)) throw new ValidationError("resolution must look like 640x480");
-  return { source: "z1", resolution };
+  return { source: "z1" };
 }
 
 /** Validates an `ai` input; `current` supplies the stored key when the input omits `apiKey`. */

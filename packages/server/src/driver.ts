@@ -115,6 +115,8 @@ interface PendingCommand {
   expectReply: boolean;
   /** Don't emit "sent" (streamed continuous-jog steps; the start/stop are logged instead). */
   silent: boolean;
+  /** Don't echo the reply to the console (a whole config.txt read for a backup). */
+  hideReply: boolean;
   resolve: (lines: string[]) => void;
   reject: (e: Error) => void;
 }
@@ -231,13 +233,13 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
   // ---------- commands ----------
 
   /** Queue a command line; resolves with reply lines. */
-  command(line: string, source: CommandSource, opts: { expectReply?: boolean; silent?: boolean } = {}): Promise<string[]> {
+  command(line: string, source: CommandSource, opts: { expectReply?: boolean; silent?: boolean; hideReply?: boolean } = {}): Promise<string[]> {
     const t = line.trim();
     if (!t) return Promise.resolve([]);
     if (this.opts.readOnly && !isReadOnlyCommand(t)) return Promise.reject(new ReadOnlyError(t));
     if (this.state !== "connected" && this.state !== "stale") return Promise.reject(new Error(`Machine not connected (${this.state})`));
     return new Promise((resolve, reject) => {
-      this.queue.push({ line: t, source, expectReply: opts.expectReply ?? true, silent: opts.silent ?? false, resolve, reject });
+      this.queue.push({ line: t, source, expectReply: opts.expectReply ?? true, silent: opts.silent ?? false, hideReply: opts.hideReply ?? false, resolve, reject });
       this.pump();
     });
   }
@@ -700,8 +702,9 @@ export class MachineDriver extends EventEmitter<DriverEvents> {
 
   private emitLines(text: string, terminal: boolean): void {
     const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
+    const hide = this.active?.cmd.hideReply === true;
     lines.forEach((l, i) => {
-      this.emit("text", l);
+      if (!hide) this.emit("text", l);
       this.onReplyLine(l, terminal && i === lines.length - 1);
     });
     if (lines.length === 0 && terminal) this.finishActive();

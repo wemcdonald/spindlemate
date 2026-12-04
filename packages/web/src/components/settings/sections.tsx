@@ -1,5 +1,16 @@
-import { useState, type ReactNode } from "react";
-import type { ApprovalMode, CameraSettings, ConfirmCategory, PublicSettings, SafetyConfig } from "@mc/protocol";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  CAMERA_STREAM_CHOICES,
+  CAMERA_STREAM_DEFAULT,
+  CAMERA_STREAM_KEY,
+  framesizeLabel,
+  type ApprovalMode,
+  type ConfirmCategory,
+  type MachineConfigChange,
+  type MachineConfigValues,
+  type PublicSettings,
+  type SafetyConfig,
+} from "@mc/protocol";
 import { api, errorMessage } from "../../api.ts";
 import { addToast, useStore } from "../../store.ts";
 import { setPassword, logout } from "../../session.ts";
@@ -225,15 +236,53 @@ export const MODES: [ApprovalMode, string, string][] = [
   ["plan_and_chain", "Plan and chain", "Approve the plan once; only blocked steps stop it"],
 ];
 
-export function CameraSection({ camera }: { camera: CameraSettings }) {
-  const [resolution, setResolution] = useState(camera.resolution ?? ""); // DOM input boundary
+/** Settings → Camera. The stream size is the Z1's own setting (config.txt), read and written on the machine. */
+export function CameraSection() {
+  const connection = useStore((s) => s.connection);
+  const state = useStore((s) => s.status?.state);
+  const idle = connection === "connected" && state === "Idle";
+  const [current, setCurrent] = useState<number | null | undefined>(undefined); // undefined: not read yet; null: not in config.txt
+  const [readError, setReadError] = useState<string | undefined>(undefined);
+  const [choice, setChoice] = useState<number>(CAMERA_STREAM_DEFAULT);
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<string | undefined>(undefined);
+
+  const read = async () => {
+    setReadError(undefined);
+    try {
+      const r = await api<MachineConfigValues>("GET", `/api/machine-config?key=${CAMERA_STREAM_KEY}`);
+      const raw = r.values.find((v) => v.key === CAMERA_STREAM_KEY)?.value ?? null;
+      const n = raw === null ? null : Number(raw);
+      const code = n === null || !Number.isFinite(n) ? null : n;
+      setCurrent(code);
+      setChoice(code ?? CAMERA_STREAM_DEFAULT);
+    } catch (e) {
+      setReadError(errorMessage(e));
+    }
+  };
+  // Read once the machine is Idle (and again if it reconnects).
+  useEffect(() => {
+    if (idle && current === undefined) void read();
+  }, [idle]);
+
   const submit = async () => {
     setBusy(true);
-    const body: CameraSettings = { source: "z1", resolution: resolution.trim() === "" ? undefined : resolution.trim() };
-    await save("camera", body, "Camera");
+    setSaved(undefined);
+    try {
+      const r = await api<MachineConfigChange>("PUT", "/api/machine-config", { key: CAMERA_STREAM_KEY, value: String(choice) });
+      setCurrent(Number(r.after));
+      setSaved(r.changed ? `Set to ${framesizeLabel(Number(r.after))}. The old config.txt was saved on the server first.` : "Already set to that.");
+      if (r.changed) addToast({ level: "success", title: "Camera size saved on the Z1", body: "If the picture doesn't change size, restart the Z1." });
+    } catch (e) {
+      addToast({ level: "error", title: "Camera size not changed", body: errorMessage(e) });
+    }
     setBusy(false);
   };
+
+  const options = [...CAMERA_STREAM_CHOICES];
+  if (typeof current === "number" && !options.includes(current)) options.unshift(current);
+  const now =
+    current === undefined ? (readError ? `Couldn't read it: ${readError}` : idle ? "Reading from the Z1…" : "Read when the Z1 is connected and Idle") : current === null ? "Not in config.txt (camera default)" : `Now ${framesizeLabel(current)}`;
   return (
     <fieldset className="settings-section">
       <legend>Camera</legend>
@@ -243,12 +292,32 @@ export function CameraSection({ camera }: { camera: CameraSettings }) {
             <option value="z1">Z1 built-in camera</option>
           </select>
         </Field>
-        <Field label="Resolution (optional)" hint="e.g. 640x480">
-          <input value={resolution} placeholder="camera default" onChange={(e) => setResolution(e.target.value)} />
+        <Field label="Video stream size" hint={now}>
+          <select aria-label="Video stream size" value={choice} disabled={current === undefined || busy} onChange={(e) => setChoice(Number(e.target.value))}>
+            {options.map((c) => (
+              <option key={c} value={c}>
+                {framesizeLabel(c)}
+                {c === CAMERA_STREAM_DEFAULT ? " · Z1 default" : ""}
+                {CAMERA_STREAM_CHOICES.includes(c) ? "" : " · set elsewhere"}
+              </option>
+            ))}
+          </select>
         </Field>
       </div>
+      <p className="dim small">
+        Saved in the Z1's config.txt (<code className="mono">{CAMERA_STREAM_KEY}</code>), so Makera's apps see it too. Bigger pictures cost WiFi bandwidth and frame rate. Only
+        while the Z1 is Idle; a copy of config.txt is kept on the server before each change.
+      </p>
+      {saved && <p className="small">{saved}</p>}
       <div className="btnrow">
-        <button className="active" disabled={busy} onClick={() => void submit()}>Save camera</button>
+        {readError && (
+          <button className="ghost" disabled={!idle} onClick={() => void read()}>
+            Read again
+          </button>
+        )}
+        <button className="active" disabled={busy || !idle || current === undefined || choice === current} onClick={() => void submit()}>
+          {busy ? "Saving…" : "Save on the Z1"}
+        </button>
       </div>
     </fieldset>
   );

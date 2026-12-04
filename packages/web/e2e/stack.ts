@@ -80,6 +80,7 @@ export async function startStack(): Promise<Stack> {
       PORT: String(port),
       DB_PATH: join(dir, "events.db"),
       FILES_DIR: join(dir, "files"),
+      CONFIG_BACKUP_DIR: join(dir, "config-backups"),
       PARTS_DIR: partsDir,
       // the e2e build (vite build --outDir dist-e2e), not the dist/ the live server serves
       WEB_DIST: join(ROOT, "packages/web/dist-e2e"),
