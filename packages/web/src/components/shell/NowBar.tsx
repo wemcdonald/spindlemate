@@ -209,6 +209,7 @@ function Progress({ it }: { it: AttentionItem }) {
 function DesktopBar() {
   const s = useStore();
   const partId = useProjectStore((x) => x.openPartId);
+  const hasParts = useProjectStore((x) => x.parts.length > 0);
   const items = attentionItems(s);
   const [open, setOpen] = useState(false);
   const ref = useBarHeight(true);
@@ -217,7 +218,7 @@ function DesktopBar() {
   const more = items.slice(1);
   return (
     <div ref={ref} className={`nowbar lvl-${top?.level ?? "idle"}`} role="region" aria-label="Now bar" aria-live={top?.level === "bad" ? "assertive" : "polite"}>
-      {partId !== undefined ? <PartContext partId={partId} compact={false} /> : null}
+      {partId !== undefined ? <PartContext partId={partId} compact={false} /> : top && hasParts ? <PartMenu label="Parts" className="ghost" /> : null}
       {top ? (
         <>
           <span className="ic" aria-hidden="true">

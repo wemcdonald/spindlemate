@@ -136,4 +136,26 @@ test.describe.serial("Running steps your way", () => {
     await pv.getByRole("button", { name: /New run/ }).first().click();
     await expect(pv.getByRole("combobox", { name: "Order" })).toHaveValue("setup_major");
   });
+
+  test("an old run's request can be ended from the Now bar, with no Part open, and Parts stays reachable", async ({ page }) => {
+    await abortOpen(id);
+    await wsSend([
+      { type: "runCreate", processId: `${id}:main`, quantity: 1, order: "setup_major", name: "e2e left open", start: true },
+      { type: "partOpen", partId: undefined },
+    ]);
+    await expect.poll(async () => (await runs()).find((r) => r.name === "e2e left open")?.cursor, { timeout: 10000 }).toEqual({ piece: 1, opId: "op10" });
+    await open(page);
+    const bar = page.getByRole("region", { name: "Now bar" });
+    await expect(bar).toContainText("Piece 1: start Op 10");
+    await expect(bar).toContainText("e2e left open");
+    await expect(bar.getByRole("button", { name: "Parts" })).toBeVisible();
+    // "Open Part" switches to the run's Part when none is open
+    await bar.getByRole("button", { name: "Open Part" }).click();
+    await expect(page.locator(".pv").first()).toBeVisible({ timeout: 10000 });
+    await wsSend([{ type: "partOpen", partId: undefined }]);
+    await bar.getByRole("button", { name: "End run…" }).click();
+    await bar.getByRole("button", { name: "Yes" }).click();
+    await expect.poll(async () => (await runs()).find((r) => r.name === "e2e left open")?.status, { timeout: 10000 }).toBe("aborted");
+    await expect(bar).not.toContainText("Piece 1: start Op 10");
+  });
 });

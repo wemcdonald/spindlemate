@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { RECOVERY_TEXT, alarmInfo, type HumanRequest } from "@mc/protocol";
 import { isPlanActive, planActions } from "../../plans.ts";
+import { useProjectStore } from "../../projectStore.ts";
 import { useStore, type UiState } from "../../store.ts";
 import { openPartView, revealPane, selectStep } from "../../ui.ts";
 import { hms } from "../../util.ts";
@@ -39,9 +40,27 @@ function jobProgress(s: UiState): AttentionItem["progress"] {
   return { pct, meta: `${pct.toFixed(0)}% · L${p.lines.toLocaleString()}${rem !== undefined ? ` · ~${hms(rem)} left` : ""}` };
 }
 
+/** Open the Part a run belongs to (switching Parts when another one, or none, is open), then show it. */
+function openRunPart(runId: string): void {
+  const ps = useProjectStore.getState();
+  const partId = ps.runs[runId]?.partId;
+  if (partId !== undefined && partId !== ps.openPartId) send({ type: "partOpen", partId });
+  openPartView();
+}
+
 function humanItem(r: HumanRequest, i: number): AttentionItem {
+  const item = humanItemBody(r, i);
+  // Every run request can end its run: an old run left open would otherwise sit in the bar for good.
+  const name = useProjectStore.getState().runs[r.runId]?.name;
+  item.actions.push({ label: "End run", kind: "plain", confirm: true, run: () => send({ type: "runAbort", runId: r.runId }) });
+  // Name the run: with several open, or the Part not open, the request alone doesn't say whose it is.
+  if (name !== undefined) item.detail = item.detail === undefined ? name : `${name} · ${item.detail}`;
+  return item;
+}
+
+function humanItemBody(r: HumanRequest, i: number): AttentionItem {
   const at = { runId: r.runId, piece: r.piece, opId: r.opId };
-  const openRun = { label: "Open Part", kind: "plain" as const, run: openPartView };
+  const openRun = { label: "Open Part", kind: "plain" as const, run: () => openRunPart(r.runId) };
   const base = { key: `hr-${i}-${r.kind}-${r.opId}`, fromRun: true, progress: undefined };
   switch (r.kind) {
     case "start_op":

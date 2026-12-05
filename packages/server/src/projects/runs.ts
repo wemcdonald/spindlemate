@@ -644,6 +644,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       for (const [pid, w] of this.planWatch) if (w.runId === id) this.planWatch.delete(pid);
       if (this.jobWatch?.runId === id) this.jobWatch = undefined;
       for (const k of [...this.adhoc.keys()]) if (k.startsWith(`${id}|`)) this.adhoc.delete(k);
+      for (const k of [...this.marks.keys()]) if (k.startsWith(`${id}|`)) this.marks.delete(k);
       this.log("run.aborted", { runId: id });
       if (busy) this.emit("notify", "warning", "Run aborted", "A machine action was still running; it keeps going. Use Stop to halt the machine.");
       this.touch(run);
