@@ -353,7 +353,7 @@ number or an expression over earlier steps' values, such as `op04.center_x + 5`.
 Notes on the routines:
 
 - Coordinates in the settings are machine coordinates.
-- `zeroWcs` takes a slot name such as `G54`.
+- `zeroWcs` takes a slot name such as `G54`, or `wcs` for the step's own setup slot.
 - When `clearanceZ` is not given, it comes from the setup.
 - Every routine first checks that the probe is registered, and every descent asks before it moves.
 

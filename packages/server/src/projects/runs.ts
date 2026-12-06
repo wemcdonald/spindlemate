@@ -278,6 +278,14 @@ export function routinePlan(name: string, params: Record<string, number | string
     }
   }
   if (vals["clearanceZ"] === undefined && setup?.clearanceZ !== undefined) vals["clearanceZ"] = setup.clearanceZ;
+  // zeroWcs: a slot name ("G55", any case), or "wcs" for this setup's own slot (as the process check reads it)
+  const zero = vals["zeroWcs"];
+  if (typeof zero === "string") {
+    if (zero.toLowerCase() === "wcs") {
+      if (!setup) throw new Error(`Routine ${name}: zeroWcs "wcs" means this step's setup's WCS, but the step has no setup`);
+      vals["zeroWcs"] = setup.wcs;
+    } else vals["zeroWcs"] = zero.toUpperCase();
+  }
   const parsed = schema.safeParse(vals);
   if (!parsed.success) throw new Error(`Routine ${name}: ${z.prettifyError(parsed.error)}`);
   const opts = Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined));

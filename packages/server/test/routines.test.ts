@@ -90,3 +90,22 @@ describe("built-in routines", () => {
     expect(() => zeroSteps("G59.1", { Z: 0 }, "")).toThrow(/Unknown WCS/);
   });
 });
+
+describe("routinePlan zeroWcs", () => {
+  const setup = { id: "setup2", name: "Setup 2", fixtureId: undefined, wcs: "G55" as const, stock: undefined, clearanceZ: undefined, model: undefined };
+  const scope = () => undefined;
+  const gcode = (p: { steps: { gcode: string[] }[] }) => p.steps.flatMap((s) => s.gcode);
+
+  it('"wcs" zeroes the setup\'s own slot, which is what the process check assumes', async () => {
+    const { routinePlan } = await import("../src/projects/runs.js");
+    const p = routinePlan("probeZ", { maxDepth: 20, zeroWcs: "wcs" }, scope, setup);
+    expect(gcode(p)).toContain("G55");
+    expect(gcode(p)).toContain("G10 L20 P0 Z0");
+  });
+
+  it("a slot name in any case works; \"wcs\" with no setup says why", async () => {
+    const { routinePlan } = await import("../src/projects/runs.js");
+    expect(gcode(routinePlan("probeZ", { maxDepth: 20, zeroWcs: "g56" }, scope, setup))).toContain("G56");
+    expect(() => routinePlan("probeZ", { maxDepth: 20, zeroWcs: "wcs" }, scope, undefined)).toThrow(/has no setup/);
+  });
+});
