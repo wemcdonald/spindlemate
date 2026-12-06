@@ -1,3 +1,4 @@
+import { StockChips } from "../tools/StockChips.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { LibraryFile } from "@mc/protocol";
 import { useStore } from "../../store.ts";
@@ -73,6 +74,7 @@ function statsView(f: LibraryFile) {
     <div className="small stat-row">
       <span title="Estimated run time (h:mm)">⏱ {hm(s.estimatedSec)}</span>
       <span title="Tools used">{s.tools.length ? s.tools.map((t) => `T${t}`).join(" ") : "no tools"}</span>
+      <StockChips tools={s.headerTools} summary />
       <span title="Work-coordinate bounds size X × Y × Z">{size}</span>
       <span title="Work coordinate systems used">{s.wcs.join(" ") || "-"}</span>
       <span title="Maximum spindle speed">S{s.spindleMax}</span>

@@ -1,3 +1,4 @@
+import { useMissingTools } from "../tools/StockChips.tsx";
 import { useMemo, useState } from "react";
 import { DEFAULT_SAFETY_CONFIG, type LibraryFile } from "@mc/protocol";
 import { useRunBlock } from "../../gate.ts";
@@ -54,13 +55,16 @@ export const isClearlyOut = (c: TravelCheck): boolean => c.kind === "outside" &&
 export function RunFileButton({ file, label = "Run", className }: { file: LibraryFile; label?: string; className?: string | undefined }) {
   const block = useRunBlock();
   const check = useTravelCheck(file);
+  const missing = useMissingTools(file.stats?.headerTools);
   const [asking, setAsking] = useState(false);
   const out = check.kind === "outside" && check.clearly ? check : undefined;
+  // Things to confirm before running: a clearly-outside toolpath, tools Will has none of.
+  const reasons = [...(out ? ["Outside travel."] : []), ...(missing ? [`Needs ${missing}, and your tools have none.`] : [])];
   if (asking && block === undefined) {
     return (
       <span className="confirm run-anyway" role="group" aria-label="Confirm run">
-        <span className="small warnx" title={out ? overrunText(out.over) : undefined}>
-          Outside travel. Run anyway?
+        <span className="small warnx" title={out ? overrunText(out.over) : missing ? "From the file's header. Run it if you have one that isn't in your list." : undefined}>
+          {reasons.join(" ")} Run anyway?
         </span>
         <button
           className="danger small"
@@ -77,12 +81,13 @@ export function RunFileButton({ file, label = "Run", className }: { file: Librar
       </span>
     );
   }
+  const why = [...(out ? [`The toolpath goes past machine travel (${overrunText(out.over)}).`] : []), ...(missing ? [`It needs ${missing}, which your tools don't have.`] : [])];
   return (
     <button
       className={`primary ${className ?? ""}`}
       disabled={block !== undefined}
-      title={block ?? (out ? `The toolpath goes past machine travel (${overrunText(out.over)}). You'll be asked first.` : `Run ${file.name} on the machine`)}
-      onClick={() => (out ? setAsking(true) : runLibraryFile(file.id))}
+      title={block ?? (why.length ? `${why.join(" ")} You'll be asked first.` : `Run ${file.name} on the machine`)}
+      onClick={() => (reasons.length ? setAsking(true) : runLibraryFile(file.id))}
     >
       {label}
     </button>

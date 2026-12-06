@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { PublicSettings } from "@mc/protocol";
 import { useStore } from "../../store.ts";
+import { useCuttingTools } from "../../cuttingTools.ts";
+import { CuttingToolsSection } from "../tools/CuttingToolsSection.tsx";
 import { closeSettings, openSettings, useUi, type SettingsSection } from "../../ui.ts";
 import { Icon } from "../shell/icons.tsx";
 import { StopButton } from "../shell/TopBar.tsx";
@@ -23,6 +25,7 @@ interface SectionDef {
 export const SETTINGS_SECTIONS: readonly SectionDef[] = [
   { id: "copilot", label: "Copilot", blurb: "The assistant that reads the machine and proposes plans: who runs it, which model, and its key. Nothing moves until you approve a plan.", icon: Icon.sparkle },
   { id: "machine", label: "Machine", blurb: "The connection to the Z1, and its diagnose report.", icon: Icon.screen },
+  { id: "tools", label: "Cutting tools", blurb: "The end mills, drills and bits you own, and how many. The copilot plans with these, and files that need a tool you don't have get a warning before they run.", icon: Icon.bolt },
   { id: "safety", label: "Safety", blurb: "What a plan asks before it moves the machine, and the limits every move is checked against.", icon: Icon.shield },
   { id: "rotary", label: "4th axis", blurb: "Where the rotary module sits, and its sizes for the bed drawing.", icon: Icon.rotate },
   { id: "camera", label: "Camera", blurb: "The Z1's camera.", icon: Icon.camera },
@@ -35,10 +38,12 @@ type Status = { text: string; warn: boolean } | undefined;
 function useStatuses(): Partial<Record<SettingsSection, Status>> {
   const settings = useStore((s) => s.settings);
   const connection = useStore((s) => s.connection);
+  const toolsOut = useCuttingTools((s) => s.tools?.filter((t) => t.count === 0).length ?? 0);
   return {
     copilot: copilotStatus(settings),
     machine: { text: connection === "connected" ? "connected" : connection, warn: connection !== "connected" && connection !== "stale" },
     features: settings ? { text: settings.features.suggestions ? "suggestions on" : "suggestions off", warn: false } : undefined,
+    tools: toolsOut > 0 ? { text: `${toolsOut} out`, warn: true } : undefined,
     access: settings && !settings.auth.hasPassword ? { text: "no password", warn: true } : undefined,
   };
 }
@@ -50,6 +55,8 @@ function SectionBody({ id, settings }: { id: SettingsSection; settings: PublicSe
       return <CopilotSettings settings={settings} />;
     case "machine":
       return <MachineSection />;
+    case "tools":
+      return <CuttingToolsSection />;
     case "safety":
       return (
         <>

@@ -1,0 +1,70 @@
+/* Cutting tools: the list (side tab and Settings), the add dialog, and stock chips. */
+.ct { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ct.compact { padding: 10px; }
+.ct-pad { padding: 12px; margin: 0; }
+.ct .sp, .ct-bar .sp, .ct-dh .sp, .ct-addrow .sp { flex: 1; }
+.ct-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ct-find { min-width: 0; flex: 0 1 220px; height: 30px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 7px; background: var(--bg); color: var(--text); font: 13px var(--sans); }
+.ct.compact .ct-find { flex: 1 1 auto; }
+.ct .ct-seg button { font-family: var(--sans); white-space: nowrap; }
+.ct-empty { padding: 16px; border: 1px dashed var(--line2); border-radius: 10px; }
+.ct-empty p { margin: 6px 0 0; }
+.ct-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ct-table th { text-align: left; font: 600 10.5px var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.ct-table td { padding: 6px 10px; border-top: 1px solid var(--line); vertical-align: middle; }
+.ct-table .num { text-align: right; white-space: nowrap; }
+.ct-table tr.ct-gh td { background: var(--s2); font: 600 11px var(--sans); color: var(--dim); padding: 4px 10px; }
+.ct-table tr.out .ct-name { color: var(--dim); }
+.ct-table tr.pick { cursor: pointer; }
+.ct-table tr.pick:hover td { background: var(--s2); }
+.ct-table tr.sel td { background: var(--accent-soft); }
+.ct-table small { display: block; color: var(--faint); font-size: 11px; margin-top: 1px; }
+.ct-name { font-weight: 500; }
+.ct-src { margin-left: 6px; font-size: 10.5px; color: var(--faint); border: 1px solid var(--line2); border-radius: 4px; padding: 0 4px; }
+.ct-mats { display: inline-flex; flex-wrap: wrap; gap: 3px; }
+.ct-mat { font-size: 10.5px; padding: 0 6px; border-radius: 4px; background: var(--s3); color: var(--dim); line-height: 17px; }
+.ct-mat.metal { color: var(--accent); background: var(--accent-soft); }
+.ct-step { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; }
+.ct-step button { border: 0; border-radius: 0; background: var(--s2); color: var(--dim); width: 24px; height: 24px; padding: 0; font-size: 14px; }
+.ct-step button:disabled { opacity: 0.4; }
+.ct-step b { font: 13px var(--mono); min-width: 28px; text-align: center; }
+.ct-step.zero { border-color: var(--warn); }
+.ct-step.zero b { color: var(--warn); }
+.ct-remove { padding: 0 8px; font-size: 15px; color: var(--faint); }
+.ct-confirm { display: inline-flex; align-items: center; gap: 4px; }
+.ct-have { font-size: 12px; color: var(--ok); }
+.ct-check { display: inline-flex; align-items: center; gap: 5px; }
+
+/* dialog */
+.ct-bg { position: fixed; inset: var(--top-h) 0 0 0; z-index: 60; display: grid; place-items: start center; padding: 24px 16px; background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: blur(3px); overflow: auto; }
+.ct-dialog { width: min(1100px, 100%); max-height: calc(100vh - var(--top-h) - 48px); display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; background: var(--s1); border: 1px solid var(--line2); border-radius: 14px; box-shadow: var(--shadow), 0 30px 70px -30px #000a; }
+.ct-dh { display: flex; align-items: center; gap: 10px; }
+.ct-dialog .ct-mode button { font-family: var(--sans); padding: 5px 12px; white-space: nowrap; }
+.ct-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 14px; min-height: 0; flex: 1; }
+.ct-scroll { overflow: auto; border: 1px solid var(--line); border-radius: 10px; min-height: 200px; max-height: calc(100vh - var(--top-h) - 200px); }
+.ct-detail { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--s2); align-self: start; display: flex; flex-direction: column; gap: 8px; }
+.ct-detail h3 { margin: 0; font-size: 15px; }
+.ct-detail p { margin: 0; }
+.ct-feeds { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ct-feeds th { text-align: left; font: 600 10px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); padding: 3px 5px; border-bottom: 1px solid var(--line); }
+.ct-feeds td { padding: 3px 5px; border-top: 1px solid var(--line); }
+.ct-feeds .num { text-align: right; }
+.ct-addrow { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.ct-form { display: flex; flex-direction: column; gap: 10px; max-width: 620px; }
+.ct-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
+.ct-form label.ct-check { flex-direction: row; color: var(--text); font-size: 13px; }
+.ct-form input:not([type="checkbox"]), .ct-form select { height: 30px; padding: 0 9px; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); color: var(--text); font: 13px var(--sans); }
+.ct-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ct-matpick { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.ct-matpick legend { font-size: 12px; color: var(--dim); padding: 0 4px; }
+
+/* stock chips (job strip, files, Part steps) */
+.ct-chips { display: inline-flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0; }
+.ct-chip { cursor: default; }
+
+@media (max-width: 820px) {
+  .ct-split { grid-template-columns: 1fr; }
+  .ct-sizes { grid-template-columns: 1fr 1fr; }
+  .ct-scroll { max-height: 40vh; }
+}
+.tab-badge { font-style: normal; font-size: 10.5px; color: var(--warn); margin-left: 5px; }

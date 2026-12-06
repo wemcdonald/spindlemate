@@ -8,16 +8,16 @@ import type { PartSection } from "./components/part/Overview.tsx";
  */
 
 export type PaneId = "instrument" | "bed" | "copilot" | "other";
-export type OtherTab = "files" | "console" | "journal" | "probe" | "camera" | "part";
+export type OtherTab = "files" | "console" | "journal" | "tools" | "probe" | "camera" | "part";
 /** Sections of the Settings page (its own page since 2026-12-02, from the gear in the top bar). */
-export type SettingsSection = "copilot" | "machine" | "safety" | "rotary" | "camera" | "features" | "access";
+export type SettingsSection = "copilot" | "machine" | "tools" | "safety" | "rotary" | "camera" | "features" | "access";
 export type MobileTab = "machine" | "bed" | "copilot" | "more";
 export type ThemeChoice = "light" | "dark" | "system";
 export type BedView = "top" | "front" | "3d";
 export type LayerId = "stock" | "plan" | "toolpath" | "origins" | "probe" | "limits" | "model";
 
 /** Side tabs always on the strip. */
-export const CORE_TABS: readonly OtherTab[] = ["files", "console", "journal"];
+export const CORE_TABS: readonly OtherTab[] = ["files", "console", "journal", "tools"];
 /** Side tabs under "More". */
 export const MORE_TABS: readonly OtherTab[] = ["probe", "camera"];
 /** Every side tab. "part" only shows while a Part is open. */
@@ -26,6 +26,7 @@ export const TAB_LABEL: Record<OtherTab, string> = {
   files: "Files",
   console: "Console",
   journal: "Journal",
+  tools: "Tools",
   probe: "Probe",
   camera: "Camera",
   part: "Part",

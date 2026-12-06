@@ -67,6 +67,10 @@ export async function startStack(): Promise<Stack> {
   // an untracked STEP next to it, so the Part tab exercises the STEP reader (occt-import-js' own 10 mm test cube)
   const occtDir = dirname(createRequire(import.meta.url).resolve("occt-import-js/package.json"));
   copyFileSync(join(occtDir, "test/testfiles/cube-10x10mm/Cube 10x10.stp"), join(partsDir, "menorah-insert", "models", "cube-10mm.step"));
+  // Makera's cutter catalog: a made-up stand-in for Studio's makera_library.db
+  const makeraLib = join(dir, "makera_library.db");
+  const lib = spawnSync(TSX, ["scripts/fake-makera-library.ts", makeraLib], { cwd: ROOT, encoding: "utf8" });
+  if (lib.status !== 0) throw new Error(`fake Makera library failed: ${lib.stderr || lib.stdout}`);
   const fake = run("fake-z1", "packages/fake-z1/src/main.ts", { FAKE_Z1_PORT: String(machinePort), FAKE_Z1_NAME: "Makera_Z1_E2E" }, log);
   const server = run(
     "server",
@@ -81,6 +85,7 @@ export async function startStack(): Promise<Stack> {
       DB_PATH: join(dir, "events.db"),
       FILES_DIR: join(dir, "files"),
       CONFIG_BACKUP_DIR: join(dir, "config-backups"),
+      MAKERA_LIBRARY_DB: makeraLib,
       PARTS_DIR: partsDir,
       // the e2e build (vite build --outDir dist-e2e), not the dist/ the live server serves
       WEB_DIST: join(ROOT, "packages/web/dist-e2e"),

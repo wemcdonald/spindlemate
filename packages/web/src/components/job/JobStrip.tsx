@@ -1,3 +1,4 @@
+import { StockChips } from "../tools/StockChips.tsx";
 import { useEffect } from "react";
 import { workOriginName, type LibraryFile, type Process, type Run, type WcsName } from "@mc/protocol";
 import { useNow } from "../../live.ts";
@@ -48,9 +49,13 @@ export function FileChips({ file }: { file: LibraryFile }) {
   const travel = travelChip(check);
   return (
     <>
-      <span className="chip" title={tools ? "Tools the file uses" : "The file doesn't change tools: it cuts with the tool in the spindle"}>
-        {tools ?? "current tool"}
-      </span>
+      {s.headerTools && s.headerTools.length > 0 ? (
+        <StockChips tools={s.headerTools} />
+      ) : (
+        <span className="chip" title={tools ? "Tools the file uses (its header doesn't say which cutters)" : "The file doesn't change tools: it cuts with the tool in the spindle"}>
+          {tools ?? "current tool"}
+        </span>
+      )}
       <span className="chip wcs-chip" title={s.wcs.length > 0 ? `Work origins the file selects: ${s.wcs.join(", ")}` : `The file doesn't select a work origin, so it runs in the active one (${activeWcs})`}>
         {wcs}
       </span>

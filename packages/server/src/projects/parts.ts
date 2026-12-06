@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSyn
 import { basename, join, posix, resolve, sep } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
+import { parseGcodeTools } from "@mc/protocol";
 import type { PartDetail, PartFact, PartFile, PartManifest, PartOrigin, PartSummary, PartUpdates, Process } from "@mc/protocol";
 import { CONTROLLER_BRANCH, git, gitMaybe, gitRaw } from "./git.js";
 import { modelPlacementSchema, toModelPlacement } from "./model.js";
@@ -265,7 +266,10 @@ export class PartStore extends EventEmitter<PartStoreEvents> {
         continue; // deleted in the working copy
       }
       const kind: PartFile["kind"] = GCODE_EXT.test(path) || globs.some((g) => g.test(path)) ? "gcode" : CAD_EXT.test(path) ? "cad" : IMG_EXT.test(path) ? "image" : DOC_EXT.test(path) ? "doc" : "other";
-      out.push({ path, size, kind, md5: kind === "gcode" ? createHash("md5").update(readFileSync(abs)).digest("hex") : undefined });
+      if (kind === "gcode") {
+        const bytes = readFileSync(abs);
+        out.push({ path, size, kind, md5: createHash("md5").update(bytes).digest("hex"), tools: parseGcodeTools(bytes.subarray(0, 65536).toString("utf8")) });
+      } else out.push({ path, size, kind, md5: undefined });
     }
     return out;
   }

@@ -3,6 +3,7 @@
  */
 import type { Diagnose, DiscoveryInfo, FileEntry, MachineStatus } from "./status.js";
 import type { ApprovalMode, Plan, PlanStatus, SafetyConfig } from "./plan.js";
+import type { CuttingTool, GcodeTool } from "./cuttingTools.js";
 import type { ProjectClientMessage, ProjectServerMessage, ReadoutExplanation } from "./project.js";
 import type { OnboardingClientMessage, OnboardingServerMessage } from "./onboarding.js";
 import type { GoTarget } from "./moves.js";
@@ -38,6 +39,8 @@ export interface FileStats {
   spindleMax: number;
   warnings: number;
   errors: number;
+  /** Tools the file's header names (number, size, type), for the inventory check. Absent on files analysed before this existed. */
+  headerTools?: GcodeTool[] | undefined;
 }
 
 export interface LibraryFile {
@@ -90,6 +93,8 @@ export type ServerMessage =
   | { type: "notify"; level: "info" | "success" | "warning" | "error"; title: string; body: string | undefined }
   | { type: "error"; message: string }
   | { type: "settings"; settings: PublicSettings }
+  /** The whole cutting-tool inventory, on connect and after every change. */
+  | { type: "cuttingTools"; tools: CuttingTool[] }
   | CopilotServerMessage
   | ProjectServerMessage
   | OnboardingServerMessage

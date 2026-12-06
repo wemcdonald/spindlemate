@@ -10,6 +10,7 @@
  */
 import type { CaptureSpec, PlanInput, Vec3 } from "./plan.js";
 import type { RotaryState } from "./rotary.js";
+import type { GcodeTool } from "./cuttingTools.js";
 
 // ---------------------------------------------------------------------------
 // Part
@@ -60,6 +61,8 @@ export interface PartFile {
   kind: "gcode" | "cad" | "doc" | "image" | "other";
   /** MD5 for gcode, so jobs can skip re-upload and travelers can record exactly what ran. */
   md5: string | undefined;
+  /** Gcode: the tools its header names, for the inventory check. */
+  tools?: GcodeTool[] | undefined;
 }
 
 export interface PartSummary {

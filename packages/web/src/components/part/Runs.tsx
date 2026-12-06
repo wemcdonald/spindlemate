@@ -1,3 +1,4 @@
+import { OpStockChips } from "../tools/StockChips.tsx";
 import { useState } from "react";
 import type { Op, PartDetail, Process, Run, RunOrder, Traveler } from "@mc/protocol";
 import { useProjectStore } from "../../projectStore.ts";
@@ -61,6 +62,7 @@ function msUntil(run: Run, process: Process, curIdx: number, toIdx: number, star
 
 function NowCard({ run, process }: { run: Run; process: Process }) {
   const request = useProjectStore((s) => requestForRun(s.humanRequests, run.id));
+  const partFiles = useProjectStore((s) => (s.part !== undefined && s.part.id === run.partId ? s.part.files : undefined));
   const progress = useStore((s) => s.status?.progress);
   const cursor = run.cursor;
   const curIdx = cursor ? process.ops.findIndex((o) => o.id === cursor.opId) : -1;
@@ -121,6 +123,7 @@ function NowCard({ run, process }: { run: Run; process: Process }) {
         {op.title} <KindChip op={op} />
       </h3>
       <div className="pv-now-sub mono">{opDetail(op)}</div>
+      <OpStockChips op={op} files={partFiles} />
       {pct !== undefined && (
         <>
           <div className="pv-bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>

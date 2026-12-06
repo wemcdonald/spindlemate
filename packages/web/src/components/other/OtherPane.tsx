@@ -1,3 +1,5 @@
+import { useCuttingTools } from "../../cuttingTools.ts";
+import { ToolList } from "../tools/ToolList.tsx";
 import { useRef, useState, type ReactNode } from "react";
 import { useProjectStore } from "../../projectStore.ts";
 import { availableTabs, MORE_TABS, patchLayout, stripTabs, TAB_LABEL, useUi, visibleTab, type OtherTab } from "../../ui.ts";
@@ -26,6 +28,8 @@ export function TabContent({ tab }: { tab: OtherTab }): ReactNode {
       return <Journal key="console" mode="console" />;
     case "files":
       return <FilesPanel />;
+    case "tools":
+      return <ToolList compact />;
     case "probe":
       return <ProbingPanel />;
     case "camera":
@@ -109,6 +113,7 @@ export function OtherTabsHeader({ wide, all }: { wide: boolean; all?: boolean })
             onClick={() => choose(t, tab, split)}
           >
             {TAB_LABEL[t]}
+            {t === "tools" && <ToolsOut />}
           </button>
         ))}
       </div>
@@ -131,6 +136,12 @@ export function OtherTools({ wide }: { wide: boolean }) {
       <Icon.split />
     </button>
   );
+}
+
+/** "2 out" on the Tools tab when tools have run out. */
+function ToolsOut() {
+  const out = useCuttingTools((s) => s.tools?.filter((t) => t.count === 0).length ?? 0);
+  return out > 0 ? <em className="tab-badge" title={`${out} of your cutting tools ${out === 1 ? "is" : "are"} out`}>{out} out</em> : null;
 }
 
 /** Body of the Other pane: the active tab, or two side by side when split (wide screens only). */

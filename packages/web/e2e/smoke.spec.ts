@@ -156,10 +156,10 @@ test("a layout saved with the old presets opens as it was; it is saved as the on
   expect(saved["layouts"]).toBeUndefined();
 });
 
-test("side tabs: Files, Console, Journal, and Probe / Camera under More", async ({ page }) => {
+test("side tabs: Files, Console, Journal, Tools, and Probe / Camera under More", async ({ page }) => {
   await open(page, { theme: "dark" });
   const tabs = page.getByRole("tablist", { name: "Tools" });
-  await expect(tabs.getByRole("tab")).toHaveText(["Files", "Console", "Journal"]);
+  await expect(tabs.getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools"]);
   await page.getByRole("button", { name: /^More/ }).click();
   const menu = page.getByRole("menu", { name: "More tools" });
   await expect(menu.getByRole("menuitemradio")).toHaveText(["Probe", "Camera"]);
@@ -481,7 +481,7 @@ for (const theme of THEMES) {
       await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: label }).click();
       await page.waitForTimeout(400);
       if (id === "machine" || id === "bed") await expect(page.locator(".job-card")).toContainText("pocket-e2e.nc");
-      if (id === "more") await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Probe", "Camera"]);
+      if (id === "more") await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools", "Probe", "Camera"]);
       // Copilot tab: STOP sits beside the message box instead of floating
       await stopReachable(page, id === "copilot" ? ".cstop" : ".mstop");
       if (id === "copilot") {

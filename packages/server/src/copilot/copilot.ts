@@ -57,6 +57,8 @@ export interface CopilotDeps {
   jobs?: { on(event: "job", fn: (j: JobState) => void): unknown };
   /** Live machine state, for the job-ended message. */
   machineState?: () => string | undefined;
+  /** One line about Will's cutting-tool inventory for the context block ("11 tools (2 out)"). */
+  cuttingTools?: () => string;
 }
 
 /** Hooks the projects module uses to make the copilot a per-Part agent. */
@@ -192,6 +194,7 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     if (probes.length) keyed.push(["recent_captures", compact(probes.map((p) => ({ ts: clock(p.ts), ...(p.payload as object) })))]);
     const file = this.currentFile();
     if (file) keyed.push(["file", compact({ id: file.id, name: file.name, size: file.size, stats: file.stats })]);
+    if (this.deps.cuttingTools) keyed.push(["cutting_tools", `${this.deps.cuttingTools()}; read them with cutting_tools_list`]);
     const active = d.plans.active;
     keyed.push(["active_plan", active ? compact(brief(active)) : "none"]);
     const mine = conversationId ? d.plans.list(30).find((p) => p.conversationId === conversationId) : undefined;

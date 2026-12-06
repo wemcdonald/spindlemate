@@ -1,3 +1,4 @@
+import { OpStockChips } from "../tools/StockChips.tsx";
 import { useEffect, useRef, useState } from "react";
 import { workOriginName, type OpKind, type PartDetail, type Process, type Setup } from "@mc/protocol";
 import { errorMessage } from "../../api.ts";
@@ -244,6 +245,7 @@ function StepsEditor({ part, working, base, saved }: { part: PartDetail; working
                       <b>{op.title || <span className="faint">Untitled step</span>}</b>
                       <small>{opDetail(op)}</small>
                     </button>
+                    <OpStockChips op={op} files={part.files} />
                     {probs?.length ? (
                       <span className="pv-probbadge" title={probs.join("\n")}>
                         {probs.length} to fix

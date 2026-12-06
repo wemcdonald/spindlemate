@@ -3,6 +3,7 @@ import { LoginScreen } from "./components/Login.tsx";
 import { PasswordBanner } from "./components/PasswordBanner.tsx";
 import { NowBar } from "./components/shell/NowBar.tsx";
 import { ConceptHost } from "./components/shell/Overlays.tsx";
+import { AddToolHost } from "./components/tools/AddToolDialog.tsx";
 import { Palette } from "./components/shell/Palette.tsx";
 import { PhoneMain } from "./components/shell/Phone.tsx";
 import { TopBar } from "./components/shell/TopBar.tsx";
@@ -64,6 +65,7 @@ export function App() {
         {phone ? <PhoneMain /> : <Workspace mode={mode} />}
       </div>
       <ConceptHost />
+      <AddToolHost />
       <Toasts />
       <Palette />
     </div>
