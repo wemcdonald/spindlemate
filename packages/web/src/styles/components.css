@@ -251,6 +251,33 @@
 .quick button.lit .ico {
   color: var(--warn);
 }
+.helpers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.helpers button {
+  font-size: 12px;
+  padding: 6px 10px;
+  color: var(--dim);
+}
+.helpers button.on {
+  color: var(--text);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.job-modes {
+  align-items: center;
+  gap: 4px;
+}
+.job-modes button {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.helpers .confirm {
+  display: inline-flex;
+  gap: 6px;
+}
 .jogpad {
   border-radius: 10px;
   outline-offset: 4px;

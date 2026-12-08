@@ -13,6 +13,7 @@ import { currentPiece, fmtMinutes, jobProgress, loadedFile, nextHumanStep, setup
 import { PartMenu } from "./PartMenu.tsx";
 import { RunFileButton, useTravelCheck } from "./RunFile.tsx";
 import { travelChip } from "./travel.ts";
+import { JobModes } from "../instrument/Helpers.tsx";
 
 export function FileIcon() {
   return (
@@ -133,6 +134,7 @@ function PlainStrip() {
         <>
           {loaded.file && <FileChips file={loaded.file} />}
           <div className="sp" />
+          <JobModes />
           {hasParts && <PartMenu label="Parts" className="ghost" />}
           {loaded.file && <RunFileButton file={loaded.file} label="Run ▶" className="job-run" />}
         </>

@@ -475,7 +475,9 @@ function runLine(ctx: LineCtx, line: string): void {
       if (zc) z1.push(zc);
       if (!(zc && (zc.kind === "accessory" || zc.kind === "state"))) kept.push(wd);
     }
-    if (z1.some((z) => z.kind === "accessory" || z.kind === "state")) interpLine = kept.map((wd) => wd.letter + numStr(wd.value)).join(" ");
+    // M331.1's S is the fan speed, not a spindle speed.
+    const fanS = z1.some((z) => z.name === "M331.1");
+    if (z1.some((z) => z.kind === "accessory" || z.kind === "state")) interpLine = kept.filter((wd) => !(fanS && wd.letter === "S")).map((wd) => wd.letter + numStr(wd.value)).join(" ");
     // A macro's letters are its parameters (M495 X Y A B…, G32 R X Y A B…), not a move: the
     // interpreter sees the code alone (unsupported, so position is uncertain afterwards).
     const macros = z1.filter((z) => z.motion === true);
@@ -818,11 +820,28 @@ function bufferLine(ctx: LineCtx, inner: string): void {
 }
 
 const ACCESSORY_M = new Set([8210, 8220, 8010, 8020, 8110, 8120, 8310, 8320, 8410, 8420, 8510, 8520, 8610, 8620, 3310, 3320]);
+/** Firmware modes and the probe laser: flags only, nothing moves (SimpleShell.cpp, Laser.cpp, ATCHandler.cpp). */
+const MODE_M = new Map<number, string>([
+  [3311, "Turn on auto blow: the spindle fan runs with the spindle (M331.1)"],
+  [3321, "Turn off auto blow (M332.1)"],
+  [3312, "Turn on auto bed clean: the Z1 sweeps the bed with suction when a job completes (M331.2)"],
+  [3322, "Turn off auto bed clean (M332.2)"],
+  [3314, "Turn on static electricity removal (M331.4)"],
+  [3324, "Turn off static electricity removal (M332.4)"],
+  [4940, "Turn on the wired probe's laser for a while (M494)"],
+  [4941, "Turn on the wired probe's laser (M494.1)"],
+  [4942, "Turn off the wired probe's laser (M494.2)"],
+]);
 
 /** Makera Z1 firmware M codes (value*10) that @mc/gcode does not model. */
 function z1MCode(c: number): Z1Code | undefined {
   const name = `M${c % 10 === 0 ? c / 10 : (c / 10).toFixed(1)}`;
   if (ACCESSORY_M.has(c)) return { kind: "accessory", name, text: `Switches an accessory (${name})` };
+  const mode = MODE_M.get(c);
+  if (mode !== undefined) return { kind: "state", name, text: mode };
+  if (c === 4861) {
+    return { kind: "raw", name, motion: true, text: "Clean the bed (M486.1): the head sweeps the bed in X and Y at its current Z with suction on" };
+  }
   if (c === 4950 || c === 4953 || (c >= 4800 && c <= 4809)) {
     return { kind: "probe", name, text: `Run the Z1 probing routine ${name} (it moves the machine and probes)`, motion: true };
   }

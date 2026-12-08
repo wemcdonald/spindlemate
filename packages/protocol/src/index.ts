@@ -15,3 +15,4 @@ export * from "./glossary.js";
 export * from "./machineConfig.js";
 export * from "./cuttingTools.js";
 export * from "./leveling.js";
+export * from "./accessories.js";

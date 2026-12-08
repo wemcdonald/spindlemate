@@ -986,3 +986,21 @@ describe("auto-leveling (M495 grid, buffer, M370, G32)", () => {
     expect(one(["M375.1"]).verdict).toBe("auto");
   });
 });
+
+describe("dust, air and probe laser modes", () => {
+  const one = (lines: string[], over: Partial<SafetySnapshot> = {}) => classifyStep(snap(over), step(lines), CFG);
+  for (const l of ["M331", "M332", "M331.1 S60", "M332.1", "M331.2", "M332.2", "M851", "M852", "M494.1", "M494.2", "M494"]) {
+    it(`${l} runs without asking`, () => {
+      const v = one([l]);
+      expect(v.verdict, JSON.stringify(v)).toBe("auto");
+      expect(v.categories).not.toContain("unknown");
+    });
+  }
+  it("M331.1's S doesn't count as a spindle speed", () => {
+    expect(one(["M331.1 S60", "M3"]).reasons.join(" ")).toMatch(/no speed set/);
+  });
+  it("M486.1 (clean the bed) moves: asks, and is blocked unhomed", () => {
+    expect(one(["M486.1"]).verdict).toBe("confirm");
+    expect(one(["M486.1"], { homed: false }).categories).toContain("unhomed_motion");
+  });
+});

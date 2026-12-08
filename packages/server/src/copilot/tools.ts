@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import {
+  accessoryState,
   alarmInfo,
   escapePath,
   isReadOnlyCommand,
@@ -199,6 +200,8 @@ export function statusView(deps: ToolDeps) {
     progress: s?.progress ? { lines: s.progress.lines, percent: s.progress.percent, elapsedSec: s.progress.elapsedSec } : undefined,
     alarm: alarm ? { code: alarm.code, meaning: alarm.meaning, recovery: RECOVERY_TEXT[alarm.recovery] } : undefined,
     units: s?.config ? (s.config.inch ? "inch" : "mm") : undefined,
+    // Dust and air helpers and the probe laser (undefined = not reported yet)
+    helpers: accessoryState(s, deps.machine.lastDiagnose),
     job: deps.job?.(),
   };
 }
