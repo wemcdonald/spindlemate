@@ -15,6 +15,7 @@ import {
 } from "@mc/gcode";
 import {
   isReadOnlyCommand,
+  parseLevelingCommand,
   TRUST_DEFAULTS,
   type ClassifiedPlan,
   type ConfirmCategory,
@@ -119,6 +120,14 @@ interface World {
    * change or measure, homing, unlock, job, raw command, lost track).
    */
   knownOff: boolean;
+  /**
+   * Auto-leveling: "stale" = compensation from a grid probed before the plan is on; "fresh" = this
+   * plan probed one; "queued" = a `buffer M495 … A B I J H` waits for the next `play`, which levels
+   * first; "off" = none.
+   */
+  leveling: "stale" | "fresh" | "queued" | "off";
+  /** Range of the grid that was on when the plan was checked (for the reason text). */
+  levelingDelta: number | undefined;
 }
 
 // Arbitrary perturbations for the shadow world.
@@ -230,6 +239,8 @@ function makeWorld(snapshot: SafetySnapshot): World {
     rotary,
     time: finite(snap.time) ? snap.time : Date.now(),
     knownOff: false,
+    leveling: snap.leveling && finite(snap.leveling.maxDelta) ? "stale" : "off",
+    levelingDelta: snap.leveling && finite(snap.leveling.maxDelta) ? snap.leveling.maxDelta : undefined,
   };
 }
 
@@ -425,9 +436,21 @@ function runLine(ctx: LineCtx, line: string): void {
       out.push({
         verdict: "confirm",
         category: "job_start",
-        reason: `Start the job ${parsed.args === "" ? "(no file given)" : parsed.args}`,
+        reason: `Start the job ${parsed.args === "" ? "(no file given)" : parsed.args}${w.leveling === "queued" ? ", after the queued auto-leveling" : ""}`,
       });
+      if (w.leveling === "stale") {
+        out.push({
+          verdict: "confirm",
+          category: "job_start",
+          reason:
+            `Auto-leveling from an earlier grid is still on${w.levelingDelta !== undefined ? ` (its range ${fmtNum(w.levelingDelta)} mm)` : ""}: ` +
+            "this file runs with that grid's Z correction. On new stock or another area, clear it first (M370) or level again",
+        });
+      }
+      if (w.leveling === "queued") w.leveling = "fresh";
       loseTrack(w);
+    } else if (parsed.command === "buffer") {
+      bufferLine(ctx, parsed.args);
     } else if (isReadOnlyCommand(t)) {
       out.push({ verdict: "auto", category: "read", reason: `Read-only command ${code(t)}` });
     } else {
@@ -445,12 +468,18 @@ function runLine(ctx: LineCtx, line: string): void {
   let interpLine = t;
   if (parsed.kind === "gcode") {
     const kept = [];
+    const level = parseLevelingCommand(t);
     for (const wd of parsed.words) {
-      const zc = wd.letter === "M" ? z1MCode(Math.round(wd.value * 10)) : undefined;
+      const c = Math.round(wd.value * 10);
+      const zc = wd.letter === "M" ? (c === 4950 && level ? levelingCode(level) : z1MCode(c)) : wd.letter === "G" ? z1GCode(c) : undefined;
       if (zc) z1.push(zc);
-      if (!(zc && zc.kind === "accessory")) kept.push(wd);
+      if (!(zc && (zc.kind === "accessory" || zc.kind === "state"))) kept.push(wd);
     }
-    if (z1.some((z) => z.kind === "accessory")) interpLine = kept.map((wd) => wd.letter + numStr(wd.value)).join(" ");
+    if (z1.some((z) => z.kind === "accessory" || z.kind === "state")) interpLine = kept.map((wd) => wd.letter + numStr(wd.value)).join(" ");
+    // A macro's letters are its parameters (M495 X Y A B…, G32 R X Y A B…), not a move: the
+    // interpreter sees the code alone (unsupported, so position is uncertain afterwards).
+    const macros = z1.filter((z) => z.motion === true);
+    if (macros.length > 0) interpLine = macros.map((z) => z.name).join(" ");
   }
 
   const before: MachineState = w.p.snapshot();
@@ -504,8 +533,9 @@ function runLine(ctx: LineCtx, line: string): void {
     out.push({ verdict: "confirm", category: "offset_write", reason: `${verb}: ${code(t)}${target}` });
   }
   for (const z of z1) {
-    if (z.kind === "accessory") {
+    if (z.kind === "accessory" || z.kind === "state") {
       out.push({ verdict: "auto", category: undefined, reason: z.text });
+      if (z.leveling !== undefined) w.leveling = z.leveling === "on" ? "fresh" : "off";
       continue;
     }
     if (z.motion === true && !before.homed) {
@@ -515,10 +545,17 @@ function runLine(ctx: LineCtx, line: string): void {
         reason: `The machine is not homed, so ${code(t)} would move it without known limits. Home first ($H)`,
       });
     }
-    if (z.kind === "probe") probeGate(ctx);
+    if (z.kind === "probe") probeGate(ctx, z.changesToProbe === true);
     out.push({ verdict: "confirm", category: z.kind, reason: z.text });
+    if (z.setsZero === true) out.push({ verdict: "confirm", category: "offset_write", reason: "Sets the active work origin's Z zero at the grid's first corner (M495 O)" });
+    if (z.leveling !== undefined) w.leveling = z.leveling === "on" ? "fresh" : "off";
+    if (z.changesToProbe === true && w.tool !== 0 && w.tool !== 9999) {
+      // M495 swaps a cutter for the probe (manual change, measure, M493.2 T0) before it probes.
+      w.tool = 0;
+      w.probe = { registered: true, alive: w.probe?.alive };
+    }
   }
-  const handled = new Set(z1.map((z) => `unsupported M-code ${z.name}`));
+  const handled = new Set(z1.map((z) => `unsupported ${z.name.startsWith("G") ? "G" : "M"}-code ${z.name}`));
 
   // ----- warnings: anything the interpreter cannot model fails closed
   const msgs = r.warnings.filter((wn) => !handled.has(wn.message)).map((wn) => wn.message);
@@ -676,10 +713,21 @@ function fmtNum(v: number): string {
   return String(Object.is(r, -0) ? 0 : r);
 }
 
-function probeGate(ctx: LineCtx): void {
+/** `changesToProbe`: the macro swaps to the probe itself, so only a failed signal check blocks. */
+function probeGate(ctx: LineCtx, changesToProbe = false): void {
   const { w, out } = ctx;
   const pr = w.probe;
   const tool = w.tool !== undefined ? `T${fmtNum(w.tool)}` : "unknown";
+  if (changesToProbe) {
+    if (pr?.alive === false && (w.tool === 0 || w.tool === 9999) && ctx.cfg.requireProbeCheck !== false) {
+      out.push({
+        verdict: "blocked",
+        category: "probe_not_ready",
+        reason: "Probe signal check failed (M492.3): reseat, retry, or measure the probe on the tool setter (M491) before leveling",
+      });
+    }
+    return;
+  }
   if (pr === undefined) {
     out.push({
       verdict: "blocked",
@@ -708,11 +756,65 @@ function probeGate(ctx: LineCtx): void {
 }
 
 interface Z1Code {
-  kind: "probe" | "tool_change" | "laser" | "accessory" | "raw";
+  /** "state": changes firmware state only (no motion, nothing to confirm), like an accessory. */
+  kind: "probe" | "tool_change" | "laser" | "accessory" | "state" | "raw";
   name: string;
   text: string;
   /** The macro moves the machine (homed-gated in firmware). */
   motion?: boolean;
+  /** The macro changes to the probe itself if a cutter is in (M495), so the probe needn't be registered yet. */
+  changesToProbe?: boolean;
+  /** M495 with O: also zeroes the active work origin's Z. */
+  setsZero?: boolean;
+  /** What the line leaves auto-leveling compensation as. */
+  leveling?: "on" | "off";
+}
+
+function levelingCode(l: NonNullable<ReturnType<typeof parseLevelingCommand>>): Z1Code {
+  const { area: a, spec: s } = l;
+  return {
+    kind: "probe",
+    name: "M495",
+    motion: true,
+    changesToProbe: true,
+    setsZero: l.zeroZ,
+    leveling: "on",
+    text:
+      `Auto-level (M495): probe a ${fmtNum(s.xPoints)} x ${fmtNum(s.yPoints)} grid over ${fmtNum(a.width)} x ${fmtNum(a.depth)} mm from X${fmtNum(a.x)} Y${fmtNum(a.y)} (work), ` +
+      `${fmtNum(s.height)} mm above the surface between points, then turn on Z compensation. If a cutter is in, the Z1 first asks for the probe and measures it`,
+  };
+}
+
+/** Grid-probing G codes (Smoothie's leveling strategy), which the interpreter doesn't model. */
+function z1GCode(c: number): Z1Code | undefined {
+  if (c === 290) return { kind: "probe", name: "G29", motion: true, text: "Probe a test grid (G29): moves and probes the surface, no compensation" };
+  if (c === 310 || c === 320) {
+    const name = c === 310 ? "G31" : "G32";
+    return { kind: "probe", name, motion: true, leveling: "on", text: `Probe an auto-leveling grid (${name}) and turn on Z compensation` };
+  }
+  return undefined;
+}
+
+/**
+ * `buffer <line>`: the firmware keeps the line and runs it when the next `play` starts, before the
+ * file's first line (Player.cpp). Leveling (`M495 … A B I J H`) is checked like M495 itself.
+ */
+function bufferLine(ctx: LineCtx, inner: string): void {
+  const { w, out } = ctx;
+  const level = parseLevelingCommand(inner);
+  if (level) {
+    const z = levelingCode(level);
+    if (!w.p.state.homed) {
+      out.push({ verdict: "blocked", category: "unhomed_motion", reason: "The machine is not homed, so the queued auto-leveling would be skipped (and play ignored). Home first ($H)" });
+    }
+    probeGate(ctx, true);
+    out.push({ verdict: "confirm", category: "probe", reason: `Queued for the next file, before its first line: ${z.text}` });
+    if (level.zeroZ) out.push({ verdict: "confirm", category: "offset_write", reason: "The queued M495 also sets the active work origin's Z zero at the grid's first corner (O)" });
+    w.leveling = "queued";
+    return;
+  }
+  out.push({ verdict: "confirm", category: "raw", reason: `Queue ${code(inner.trim())} to run when the next file starts` });
+  loseTrack(w);
 }
 
 const ACCESSORY_M = new Set([8210, 8220, 8010, 8020, 8110, 8120, 8310, 8320, 8410, 8420, 8510, 8520, 8610, 8620, 3310, 3320]);
@@ -734,6 +836,9 @@ function z1MCode(c: number): Z1Code | undefined {
   if (c === 4901 || c === 4902) {
     return { kind: "tool_change", name, text: c === 4901 ? `Wait for a manual tool change (${name})` : `Continue after the manual tool change (${name})` };
   }
+  if (c === 3700 || c === 5610) return { kind: "state", name, leveling: "off", text: `Turn off auto-leveling compensation and clear its grid (${name})` };
+  if (c === 3750) return { kind: "raw", name, leveling: "on", text: "Load the saved auto-leveling grid from the SD card and turn compensation on (M375)" };
+  if (c === 3740) return { kind: "raw", name, text: "Save the auto-leveling grid to the SD card (M374)" };
   if (c === 3210) return { kind: "laser", name, text: "Turn on laser mode (M321)" };
   if (c === 3230) return { kind: "laser", name, text: "Turn on the laser test beam (M323)" };
   if (c === 3240) return { kind: "laser", name, text: "Laser test (M324)" };

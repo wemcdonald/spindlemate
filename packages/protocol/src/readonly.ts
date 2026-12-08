@@ -33,6 +33,8 @@ const READONLY_COMMANDS: RegExp[] = [
   // M498 / M498.1 print the EEPROM tool table (TOOL, TLO, TOOLMZ, REFMZ, G54): ATCHandler.cpp:2744-2750.
   // NOT M498.2, which erases the EEPROM data. M492.3 is not a read: it halts the machine on failure.
   /^M498(\.1)?$/i,
+  // M375.1 prints the auto-leveling grid (CartGridStrategy.cpp print_bed_level). Not M375, which loads one.
+  /^M375\.1$/i,
 ];
 
 export function isReadOnlyCommand(line: string): boolean {

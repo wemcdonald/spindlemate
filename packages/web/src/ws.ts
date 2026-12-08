@@ -1,6 +1,7 @@
 import type { ClientMessage, CopilotEvent, ServerMessage, SessionInfo } from "@mc/protocol";
 import { handleProjectMessage } from "./projectStore.ts";
 import { setCuttingTools } from "./cuttingTools.ts";
+import { setLeveling } from "./leveling.ts";
 import { addOffsetChange, addToast, appendConsole, IDLE_JOB, useStore } from "./store.ts";
 import { shownDraftId } from "./ui.ts";
 
@@ -136,6 +137,9 @@ function handleCore(msg: ServerMessage): void {
       break;
     case "cuttingTools":
       setCuttingTools(msg.tools);
+      break;
+    case "leveling":
+      setLeveling(msg.state);
       break;
     case "copilot":
       handleCopilot(msg.event);

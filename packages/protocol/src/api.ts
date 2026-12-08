@@ -7,6 +7,7 @@ import type { CuttingTool, GcodeTool } from "./cuttingTools.js";
 import type { ProjectClientMessage, ProjectServerMessage, ReadoutExplanation } from "./project.js";
 import type { OnboardingClientMessage, OnboardingServerMessage } from "./onboarding.js";
 import type { GoTarget } from "./moves.js";
+import type { LevelingState } from "./leveling.js";
 
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "stale" | "busy" | "released";
 
@@ -95,6 +96,8 @@ export type ServerMessage =
   | { type: "settings"; settings: PublicSettings }
   /** The whole cutting-tool inventory, on connect and after every change. */
   | { type: "cuttingTools"; tools: CuttingTool[] }
+  /** Auto-leveling: compensation on/off and the last grid probed. */
+  | { type: "leveling"; state: LevelingState }
   | CopilotServerMessage
   | ProjectServerMessage
   | OnboardingServerMessage

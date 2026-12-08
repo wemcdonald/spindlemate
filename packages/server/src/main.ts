@@ -10,6 +10,8 @@ import { Settings } from "./settings.js";
 import { MachineConfigService } from "./machineConfig.js";
 import { CuttingTools, DEFAULT_MAKERA_LIBRARY, MakeraCatalog } from "./cuttingTools.js";
 import { copilotCuttingTools, mcpCuttingTools, registerCuttingTools } from "./cuttingToolsPlugin.js";
+import { LevelingService } from "./leveling.js";
+import { copilotLevelingTools, mcpLevelingTools, registerLeveling } from "./levelingPlugin.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
 import { escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
@@ -53,6 +55,13 @@ const driver = new MachineDriver({
 const library = new Library(store.db, env["FILES_DIR"] ?? fileURLToPath(new URL("../../../data/files", import.meta.url)), analyzeGcode);
 const jobs = new JobService(driver, library, undefined, { load: () => store.getState<JobState>("job"), save: (s) => store.setState("job", s) });
 const auth = new Auth(store.db, settings);
+const leveling = new LevelingService({
+  driver,
+  store,
+  library,
+  jobActive: () => jobs.active,
+});
+leveling.start();
 const cuttingTools = new CuttingTools(store.db, new MakeraCatalog(env["MAKERA_LIBRARY_DB"] ?? DEFAULT_MAKERA_LIBRARY), (src, type, p) => store.log(src, type, p));
 const camera = new CameraBroker(
   new Z1CameraSource({ host: () => driver.host, socketFactory: socketFactoryFor(transport) }),
@@ -144,7 +153,7 @@ const copilot = new Copilot({
   approvalMode: () => settings.get("approvalMode"),
   // the open draft sheet (if any) rides along in each turn's context; its tools edit the draft
   agent: withDraftContext(copilotAgentHooks(projects, projectViews), onboarding),
-  extraTools: [...copilotProjectTools(projects, projectViews), ...copilotDraftTools(onboarding), ...copilotCuttingTools(cuttingTools)],
+  extraTools: [...copilotProjectTools(projects, projectViews), ...copilotDraftTools(onboarding), ...copilotCuttingTools(cuttingTools), ...copilotLevelingTools(leveling)],
   cuttingTools: () => cuttingTools.summary(),
   jobs,
   machineState: () => {
@@ -182,7 +191,7 @@ const app = await buildApp({
         tokens: () => settings.get("mcpTokens"),
         log: (src, type, p) => store.log(src, type, p),
         aiLock: (who) => projects.lock.require(mcpHolder(who)),
-        extraTools: [...mcpProjectTools(projects, projectViews), ...mcpCuttingTools(cuttingTools)],
+        extraTools: [...mcpProjectTools(projects, projectViews), ...mcpCuttingTools(cuttingTools), ...mcpLevelingTools(leveling)],
       });
       // MCP token management (session-authenticated like the rest of /api). Plaintext is shown once.
       a.post<{ Body: { name?: unknown } }>("/api/mcp-tokens", async (req, reply) => {
@@ -205,6 +214,7 @@ const app = await buildApp({
       registerProjects(a, projects, { broadcast, log: (src, type, p) => store.log(src, type, p), conversation: (id) => copilot.summary(id), library: () => library.list() }),
     onboarding.plugin,
     async (a, { broadcast }) => registerCuttingTools(a, cuttingTools, broadcast),
+    async (a, { broadcast }) => registerLeveling(a, leveling, broadcast),
   ],
 });
 

@@ -905,3 +905,84 @@ describe("A-axis rotation", () => {
     expect(classifyPlan(rot(-30), [step(["M6 T2"]), step(["G0 A90"])], cfg({ rotaryMinRadius: 0 })).steps[1]!.verdict).toBe("confirm");
   });
 });
+
+describe("auto-leveling (M495 grid, buffer, M370, G32)", () => {
+  const LEVEL = "M495 X0 Y0 A80 B60 I5 J5 H5 P1";
+  const PLAY = "play /sd/gcodes/a.nc";
+  const one = (lines: string[], over: Partial<SafetySnapshot> = {}) => classifyStep(snap(over), step(lines), CFG);
+
+  it("M495 with a grid asks, as probing, and names the grid", () => {
+    const v = one([LEVEL]);
+    expect(v.verdict).toBe("confirm");
+    expect(v.categories).toContain("probe");
+    expect(v.categories).not.toContain("unknown");
+    expect(v.reasons.join(" ")).toMatch(/5 x 5 grid over 80 x 60 mm from X0 Y0/);
+  });
+
+  it("M495 levels with a cutter in: the macro changes to the probe itself", () => {
+    const v = one([LEVEL], { tool: 3, probe: { registered: false, alive: undefined } });
+    expect(v.verdict).toBe("confirm");
+    expect(v.categories).not.toContain("probe_not_ready");
+  });
+
+  it("a plain M495 (no grid) still needs a registered probe", () => {
+    expect(one(["M495 X0 Y0 O0 F0"], { tool: 3, probe: { registered: false, alive: undefined } }).verdict).toBe("blocked");
+  });
+
+  it("M495 O also writes the Z zero", () => {
+    expect(one(["M495 X0 Y0 O0 F0 A80 B60 I5 J5 H5"]).categories).toContain("offset_write");
+  });
+
+  it("buffer + play: leveling queued for the file, not a raw command", () => {
+    const v = one([`buffer ${LEVEL}`, PLAY]);
+    expect(v.verdict).toBe("confirm");
+    expect(v.categories).toEqual(expect.arrayContaining(["probe", "job_start"]));
+    expect(v.categories).not.toContain("raw");
+    expect(v.reasons.join(" ")).toMatch(/Queued for the next file/);
+    expect(v.reasons.join(" ")).toMatch(/after the queued auto-leveling/);
+  });
+
+  it("buffered leveling while not homed is blocked", () => {
+    expect(one([`buffer ${LEVEL}`, PLAY], { homed: false }).categories).toContain("unhomed_motion");
+  });
+
+  it("another buffered line is a raw command", () => {
+    expect(one(["buffer M3 S10000"]).categories).toContain("raw");
+  });
+
+  it("playing a file while an old grid is on says so", () => {
+    const v = one([PLAY], { leveling: { maxDelta: 0.21 } });
+    expect(v.reasons.join(" ")).toMatch(/earlier grid is still on \(its range 0\.21 mm\)/);
+  });
+
+  it("no stale-grid note after M370, a new grid, or with leveling off", () => {
+    for (const [lines, over] of [
+      [["M370", PLAY], { leveling: { maxDelta: 0.2 } }],
+      [[`buffer ${LEVEL}`, PLAY], { leveling: { maxDelta: 0.2 } }],
+      [[PLAY], {}],
+    ] as const) {
+      expect(one([...lines], over).reasons.join(" ")).not.toMatch(/earlier grid/);
+    }
+  });
+
+  it("level now, then play in a later step: no stale-grid note", () => {
+    const plan = classifyPlan(snap({ leveling: { maxDelta: 0.2 } }), [step([LEVEL]), step([PLAY])], CFG);
+    expect(plan.steps[1]!.reasons.join(" ")).not.toMatch(/earlier grid/);
+  });
+
+  it("M370 runs without asking and isn't unknown", () => {
+    const v = one(["M370"]);
+    expect(v.verdict).toBe("auto");
+    expect(v.categories).not.toContain("unknown");
+  });
+
+  it("G32 is grid probing, not an unknown code", () => {
+    const v = one(["G32 R1 X0 Y0 A10 B10 I3 J3 H5"]);
+    expect(v.categories).toContain("probe");
+    expect(v.categories).not.toContain("unknown");
+  });
+
+  it("M375.1 (print the grid) is a read", () => {
+    expect(one(["M375.1"]).verdict).toBe("auto");
+  });
+});

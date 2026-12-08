@@ -276,6 +276,11 @@ export interface SafetySnapshot {
   surfaces?: KnownSurface[];
   /** What turns with A, if a rotary setup says so. Missing = unknown (A moves ask). */
   rotary?: RotarySnapshot;
+  /**
+   * Auto-leveling compensation is on (status `|O:`): every move gets a Z offset from a grid probed
+   * earlier; `maxDelta` is that grid's range (highest minus lowest point), mm. It stays on until M370 or a reset. Missing = off.
+   */
+  leveling?: { maxDelta: number } | undefined;
 }
 
 /**

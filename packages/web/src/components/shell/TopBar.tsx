@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { fmtAge, useLive, useNow } from "../../live.ts";
 import { stateBand, stopAll } from "../../machine.ts";
 import { useStore } from "../../store.ts";
+import { useLeveling } from "../../leveling.ts";
 import { useResolvedTheme } from "../../theme.ts";
 import { closeSettings, openSettings, setTheme, useUi } from "../../ui.ts";
 import { RO_TIP } from "../../util.ts";
@@ -84,6 +85,33 @@ function AiLockPill() {
   );
 }
 
+/** Auto-leveling: shown while the firmware's Z compensation is on, or a grid is being probed. */
+function LevelingPill() {
+  const st = useLeveling((s) => s.state);
+  const link = useStore((s) => s.link);
+  if (!st) return null;
+  const g = st.grid;
+  if (g?.status === "probing") {
+    const total = g.xPoints && g.yPoints ? g.xPoints * g.yPoints : undefined;
+    return (
+      <span className="pill warn" role="status" title="The firmware is probing an auto-leveling grid">
+        Leveling {g.samples.length}
+        {total !== undefined ? `/${total}` : ""}
+      </span>
+    );
+  }
+  if (!st.active) return null;
+  const grid = g?.status === "done" ? `Last grid: ${g.xPoints} x ${g.yPoints}, range ${g.range?.toFixed(3) ?? "?"} mm${g.file ? `, for ${g.file.split("/").pop()}` : ""}. ` : "";
+  return (
+    <span className="ailock" title={`${grid}Every move gets a Z correction from the grid until it is cleared (M370) or the machine resets. Clear it before a job on other stock.`}>
+      <span className="pill ai">Leveling on · range {st.maxDelta?.toFixed(2) ?? "?"} mm</span>
+      <button className="small" disabled={link !== "open"} title={link !== "open" ? "Not connected" : "Turn off auto-leveling and clear its grid (M370)"} onClick={() => send({ type: "command", line: "M370" })} aria-label="Clear auto-leveling">
+        Clear
+      </button>
+    </span>
+  );
+}
+
 function SettingsButton() {
   const open = useUi((s) => s.settingsOpen);
   return (
@@ -116,6 +144,7 @@ export function TopBar({ phone }: { phone: boolean }) {
         </span>
       )}
       <AiLockPill />
+      <LevelingPill />
       <div className="sp" />
       <SuggestionsBulb />
       {!phone && (

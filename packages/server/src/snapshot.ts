@@ -1,4 +1,4 @@
-import { isRotarySetup, parseActiveWcs, probeKindOf, type KnownSurface, type Offsets, type OpStatus, type Process, type RotarySnapshot, type Run, type SafetySnapshot, type Setup, type Vec3 } from "@mc/protocol";
+import { isRotarySetup, levelingMaxDelta, parseActiveWcs, probeKindOf, type KnownSurface, type Offsets, type OpStatus, type Process, type RotarySnapshot, type Run, type SafetySnapshot, type Setup, type Vec3 } from "@mc/protocol";
 import type { MachineDriver } from "./driver.js";
 
 /** Where the snapshot gets probe registration + signal state (MachineStateService). */
@@ -53,6 +53,8 @@ export async function liveSnapshot(driver: MachineDriver, probes?: ProbeStateSou
   const tlo = offsets?.tlo;
   const surfaces = tlo !== undefined && extra.surfaces ? extra.surfaces() : undefined;
   const rotary = tlo !== undefined && offsets && extra.setup ? rotaryFor(extra.setup(), offsets, tlo, extra.wcsZRebased) : undefined;
+  // Auto-leveling compensation on (status O:): the checker notes it before a file plays.
+  const levelDelta = live ? levelingMaxDelta(st) : undefined;
   return {
     mpos: st && live ? { x: st.mpos.x, y: st.mpos.y, z: st.mpos.z } : undefined,
     homed: driver.homed === true,
@@ -65,6 +67,7 @@ export async function liveSnapshot(driver: MachineDriver, probes?: ProbeStateSou
     time: Date.now(),
     ...(surfaces !== undefined && surfaces.length > 0 ? { surfaces } : {}),
     ...(rotary !== undefined ? { rotary } : {}),
+    ...(levelDelta !== undefined ? { leveling: { maxDelta: levelDelta } } : {}),
   };
 }
 
