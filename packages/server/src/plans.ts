@@ -533,7 +533,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
     const probes = step.output.map((l) => this.deps.parseProbe(l)).filter((p): p is ProbeResult => p !== undefined);
     const lastProbe = probes[probes.length - 1];
     if (step.verdict.categories.includes("probe") && lastProbe && !lastProbe.success) {
-      throw new Interrupt({ kind: "probe_failed", step: step.index, message: "Probe did not make contact" }, undefined);
+      throw new Interrupt({ kind: "probe_failed", step: step.index, message: "The probe didn't touch anything within its travel" }, undefined);
     }
     step.captured = await this.capture(plan, step, lastProbe);
     if (step.captured) plan.results[step.captured.name] = step.captured;
@@ -546,7 +546,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
         step.status = "failed";
         step.finishedAt = Date.now();
         throw new Interrupt(
-          { kind: "deviation", step: step.index, message: `Machine at X${now.x.toFixed(3)} Y${now.y.toFixed(3)} Z${now.z.toFixed(3)}, expected X${pred.x.toFixed(3)} Y${pred.y.toFixed(3)} Z${pred.z.toFixed(3)} (off by ${d.toFixed(3)} mm)` },
+          { kind: "deviation", step: step.index, message: `The machine ended ${d.toFixed(3)} mm from where this step should leave it: it is at machine X ${now.x.toFixed(3)} Y ${now.y.toFixed(3)} Z ${now.z.toFixed(3)}, expected machine X ${pred.x.toFixed(3)} Y ${pred.y.toFixed(3)} Z ${pred.z.toFixed(3)}. Check nothing slipped or was bumped before going on` },
           undefined,
         );
       }
@@ -620,7 +620,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
           throw new Interrupt({ kind: probe ? "probe_failed" : "alarm", step: step.index, message: msg }, undefined);
         }
         if (st.state !== "Hold") this.holdGraceUntil = 0;
-        else if (Date.now() >= this.holdGraceUntil) throw new Interrupt({ kind: "hold", step: step.index, message: "Feed hold" }, undefined);
+        else if (Date.now() >= this.holdGraceUntil) throw new Interrupt({ kind: "hold", step: step.index, message: "The machine is in feed hold" }, undefined);
         // A file playing (status P: field) is busy even when the status flickers to Idle between
         // moves, and it can take far longer than the timeout; so can a manual tool change (M6),
         // which waits for the person to swap the tool and press Continue.
@@ -683,7 +683,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
 
   private checkLink(step: PlanStep): void {
     const c = this.deps.driver.connection;
-    if (c !== "connected" && c !== "stale") throw new Interrupt({ kind: "link_lost", step: step.index, message: `Machine connection ${c}` }, undefined);
+    if (c !== "connected" && c !== "stale") throw new Interrupt({ kind: "link_lost", step: step.index, message: `Lost the connection to the machine (${c})` }, undefined);
   }
 
   /** Before a step starts: a stale link pauses motion steps (link_lost); read-only steps may still run. */
@@ -691,7 +691,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
     if (this.deps.driver.connection !== "stale" || isReadOnlyStep(verdict)) return;
     const at = this.deps.driver.statusAt;
     const age = at === undefined ? "no status received" : `last status ${((Date.now() - at) / 1000).toFixed(1)}s ago`;
-    throw new Interrupt({ kind: "link_lost", step: step.index, message: `stale: ${age}; motion is refused until the machine reports again` }, undefined);
+    throw new Interrupt({ kind: "link_lost", step: step.index, message: `The machine stopped reporting (${age}); nothing moves until it reports again` }, undefined);
   }
 
   private pauseFor(plan: Plan, pause: PauseReason): Promise<void> {
