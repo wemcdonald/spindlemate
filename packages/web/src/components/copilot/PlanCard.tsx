@@ -4,6 +4,7 @@ import { useLive } from "../../live.ts";
 import { useStore } from "../../store.ts";
 import { sameStep, setHover, useUi } from "../../ui.ts";
 import { fmt3 } from "../../util.ts";
+import "./PlanCard.css";
 
 export interface PlanActions {
   approve: (id: string) => void;
@@ -146,8 +147,27 @@ function Diff({ lines }: { lines: DiffLine[] }) {
   );
 }
 
+/**
+ * A step's G-code and the machine's replies, folded under "G-code" unless Settings → Features →
+ * "Show G-code expanded" is on. The step's words and the checker's reasons come first.
+ */
+function StepGcode({ step, showGcode }: { step: PlanStep; showGcode: boolean }) {
+  if (step.gcode.length === 0 && step.output.length === 0) return null;
+  return (
+    <details className="step-gc" open={showGcode}>
+      <summary className="small dim">
+        G-code{step.gcode.length > 0 ? ` (${step.gcode.length} line${step.gcode.length === 1 ? "" : "s"})` : ""}
+        {step.output.length > 0 ? " and machine replies" : ""}
+      </summary>
+      {step.gcode.length > 0 && <pre className="gcode">{step.gcode.join("\n")}</pre>}
+      {step.output.length > 0 && <pre className="gcode out">{step.output.slice(-8).join("\n")}</pre>}
+    </details>
+  );
+}
+
 function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; current: boolean; diff: DiffLine[] | undefined }) {
   const [open, setOpen] = useState(current);
+  const showGcode = useStore((s) => s.settings?.features.showGcode === true);
   const hovered = useUi((s) => sameStep(s.hover, plan.id, step.index));
   const selected = useUi((s) => sameStep(s.selected, plan.id, step.index));
   const ref = useRef<HTMLLIElement>(null);
@@ -161,6 +181,8 @@ function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; cu
     }
   }, [selected]);
   const v = step.verdict.verdict;
+  // Folded row: the step's words, then why it asks (or its G-code when Will wants G-code shown).
+  const why = v !== "auto" && !(step.trusted && v === "confirm") ? step.verdict.reasons[0] : undefined;
   return (
     <li
       ref={ref}
@@ -172,7 +194,7 @@ function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; cu
         <span className="i">{STEP_ICON[step.status] || step.index + 1}</span>
         <span className="d">
           {step.description}
-          {!open && <code>{step.gcode.join(" · ")}</code>}
+          {!open && (showGcode && step.gcode.length > 0 ? <code>{step.gcode.join(" · ")}</code> : why !== undefined && <span className="why">{why}</span>)}
         </span>
         {step.trusted && v === "confirm" && step.waitFor === undefined ? (
           <span className="v ok" title={["Clean repeat: this step asked last time and ran cleanly, so it doesn't ask now.", ...step.verdict.reasons].join("\n")}>
@@ -188,7 +210,6 @@ function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; cu
       {open && (
         <div className="step-b">
           {step.waitFor !== undefined && <div className="small">Waits for you: {step.waitFor}</div>}
-          {step.gcode.length > 0 && <pre className="gcode">{step.gcode.join("\n")}</pre>}
           {step.verdict.reasons.length > 0 && (
             <ul className="reasons">
               {step.verdict.reasons.map((r, i) => (
@@ -203,7 +224,7 @@ function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; cu
             </div>
           )}
           {step.error && <div className="small bad">{step.error}</div>}
-          {step.output.length > 0 && <pre className="gcode out">{step.output.slice(-8).join("\n")}</pre>}
+          <StepGcode step={step} showGcode={showGcode} />
         </div>
       )}
     </li>
@@ -232,7 +253,7 @@ function Folded({ plan, steps, onOpen }: { plan: Plan; steps: PlanStep[]; onOpen
 const LONG = 6;
 
 /**
- * One plan: requirements, steps (English + G-code + verdict), offset diffs, and the approval
+ * One plan: requirements, steps (English, then the checker's reasons, then folded G-code), offset diffs, and the approval
  * controls. The confirm question is the obvious thing when the plan waits on Will.
  */
 export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanActions; busy: boolean }) {

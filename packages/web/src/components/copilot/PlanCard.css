@@ -1,0 +1,22 @@
+/* Plan step hierarchy: the step's words, then why the checker asks, then folded G-code. */
+.step .d .why {
+  display: block;
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step-gc {
+  display: grid;
+  gap: 6px;
+}
+.step-gc > summary {
+  cursor: pointer;
+  width: fit-content;
+  user-select: none;
+}
+.step-gc > summary:hover {
+  color: var(--text);
+}
