@@ -113,6 +113,18 @@ export function isReadOnlyStep(v: StepVerdict): boolean {
 const dist = (a: Vec3, b: Vec3) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
 
 /**
+ * The Z1 reports Run, not Idle, for as long as the spindle turns, even with no motion queued
+ * (2026-12-08: a plan step "M3 S6000" never finished, Run with F:0 for minutes). After M400 the
+ * queue is empty, so Run with the spindle on, no feed, no file playing and the same position as
+ * the last poll counts as settled.
+ */
+export function spindleOnlyRun(st: MachineStatus, prev: MachineStatus | undefined): boolean {
+  if (st.state !== "Run" || st.progress !== undefined || prev === undefined) return false;
+  if (!((st.spindle?.current ?? 0) > 0) || (st.feed?.current ?? 0) !== 0) return false;
+  return dist(st.mpos, prev.mpos) < 0.0005;
+}
+
+/**
  * Runs plans step by step through the driver, gated by the deterministic classifier.
  * One active plan at a time. Pauses on confirm steps, alarms, probe failure, position
  * deviation, link loss and feed hold. Everything is persisted and logged.
@@ -594,6 +606,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
     let end = Date.now() + timeout;
     let idleCount = 0;
     let lastSeen: MachineStatus | undefined;
+    let prevSeen: MachineStatus | undefined;
     for (;;) {
       this.checkStop(plan);
       this.checkLink(step);
@@ -613,7 +626,9 @@ export class PlanService extends EventEmitter<PlanEvents> {
         // which waits for the person to swap the tool and press Continue.
         const playing = st.progress !== undefined;
         if (st.state === "Tool" || playing) end = Date.now() + timeout;
-        idleCount = st.state === "Idle" && !playing ? idleCount + 1 : 0;
+        const settled = (st.state === "Idle" || spindleOnlyRun(st, prevSeen)) && !playing;
+        idleCount = settled ? idleCount + 1 : 0;
+        prevSeen = st;
         if (idleCount >= need) return;
       }
       if (Date.now() > end) throw new Error(`Timed out waiting for Idle (state ${st?.state ?? "unknown"})`);

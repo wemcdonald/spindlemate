@@ -16,6 +16,9 @@ class ScriptedDriver extends EventEmitter implements PlanDriver {
   pos: Vec3 = { x: -1, y: -1, z: -1 };
   state = "Idle";
   haltReason: number | undefined;
+  /** Status S: and F: fields (rpm, feed now). */
+  rpm = 0;
+  feedNow = 0;
   /** Status P: field (a file playing). */
   progress: { lines: number; percent: number; elapsedSec: number; extra: number[] } | undefined;
   /** Next probe outcome. */
@@ -40,6 +43,8 @@ class ScriptedDriver extends EventEmitter implements PlanDriver {
       wpos: { ...this.pos, a: 0 },
       haltReason: this.haltReason,
       progress: this.progress,
+      spindle: { current: this.rpm, target: this.rpm, overridePct: 100, extra: [] },
+      feed: { current: this.feedNow, target: 2000, overridePct: 100 },
     } as unknown as MachineStatus;
     if (this.connection !== "stale") this.statusAt = Date.now();
     this.emit("status", this.lastStatus);
@@ -220,6 +225,39 @@ describe("PlanService", () => {
     expect(p.status).toBe("running");
     driver.progress = undefined; // the file ended
     await until(() => p.status === "done");
+  });
+
+  it("spindle on: the Z1 says Run while the spindle turns, and the step still finishes; Run with feed is still busy", async () => {
+    const { svc, driver } = setup();
+    driver.onLine = (l) => {
+      if (/^M3/.test(l)) {
+        driver.state = "Run"; // firmware: Run for as long as the spindle turns
+        driver.rpm = 6000;
+      }
+      if (/^M5/.test(l)) {
+        driver.state = "Idle";
+        driver.rpm = 0;
+      }
+    };
+    const p = await svc.submit({ title: "spin", summary: "", steps: [{ description: "Spindle on", gcode: ["M3 S6000"] }, { description: "Spindle off", gcode: ["M5"] }] }, "copilot");
+    await svc.approve(p.id);
+    await until(() => p.status === "done", 1500); // well inside the 2 s idle timeout
+    expect(driver.sent).toContain("M5");
+
+    const b = setup();
+    b.driver.onLine = (l) => {
+      if (/^M3/.test(l)) {
+        b.driver.state = "Run";
+        b.driver.rpm = 6000;
+        b.driver.feedNow = 400; // still cutting
+      }
+    };
+    const q = await b.svc.submit({ title: "cut", summary: "", steps: [{ description: "Spindle on and cut", gcode: ["M3 S6000"] }] }, "copilot");
+    await b.svc.approve(q.id);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(q.status).toBe("running");
+    b.driver.feedNow = 0;
+    await until(() => q.status === "done");
   });
 
   it("a step that plays a file waits for it to start: Idle before the file begins doesn't end the step", async () => {
