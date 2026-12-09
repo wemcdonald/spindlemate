@@ -276,7 +276,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
     if (!prev) return no("no such plan");
     if (prev.status !== "done") return no(`the earlier plan ${prev.status === "failed" ? "failed" : `is ${prev.status}`}`);
     if (Date.now() - prev.updatedAt > REPEAT_WINDOW_MS) return no(`the earlier plan ended more than ${REPEAT_WINDOW_MS / 3_600_000} h ago`);
-    if (this.lastAlarmAt !== undefined && this.lastAlarmAt > prev.updatedAt) return no("the machine alarmed since the earlier plan");
+    if (this.lastAlarmAt !== undefined && this.lastAlarmAt >= prev.updatedAt) return no("the machine alarmed since the earlier plan");
     const w = prev.ranWith;
     if (!w) return no("the earlier plan didn't record the machine it ran with");
     if (w.tool !== snap.tool) return no(`the tool changed (T${w.tool ?? "?"} then, T${snap.tool ?? "?"} now)`);

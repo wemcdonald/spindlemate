@@ -128,7 +128,7 @@ function humanItemBody(r: HumanRequest, i: number): AttentionItem {
         ],
       };
     case "gate_failed":
-      return { ...base, level: "bad", title: `Piece ${r.piece}: gate failed`, detail: r.failures.join("; "), actions: [{ label: "Retry", kind: "primary", run: () => send({ type: "opRetry", ...at }) }, openRun] };
+      return { ...base, level: "bad", title: `Piece ${r.piece}: gate failed`, detail: r.failures.join("; "), actions: [{ label: "Retry", kind: "primary", run: () => send({ type: "opRetry", ...at }) }, { label: "Done another way", kind: "plain", run: () => send({ type: "opMark", ...at, status: "passed", note: "Done another way (marked from the Now bar)" }) }, openRun] };
   }
 }
 
