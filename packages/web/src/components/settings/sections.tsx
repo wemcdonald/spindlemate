@@ -1,3 +1,4 @@
+import { SignedInput } from "../SignedInput.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   CAMERA_STREAM_CHOICES,
@@ -48,14 +49,7 @@ export function Field(props: { label: string; hint?: string; children: ReactNode
 export function NumInput(props: { value: string; onChange: (v: string) => void; step?: string }) {
   const bad = props.value.trim() === "" || !Number.isFinite(Number(props.value));
   return (
-    <input
-      inputMode="decimal"
-      value={props.value}
-      step={props.step}
-      aria-invalid={bad}
-      className={bad ? "invalid" : undefined}
-      onChange={(e) => props.onChange(e.target.value)}
-    />
+    <SignedInput value={props.value} step={props.step} aria-invalid={bad} className={bad ? "invalid" : undefined} onValue={props.onChange} />
   );
 }
 

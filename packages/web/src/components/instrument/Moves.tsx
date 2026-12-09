@@ -1,3 +1,4 @@
+import { SignedInput } from "../SignedInput.tsx";
 import { useRef, useState } from "react";
 import { DEFAULT_SAFETY_CONFIG, GO_TARGETS, clampJog, goToBlock, goToLines, goToWorkTarget, outsideTravel, parseAmount, workToMachineXY, type GoTarget, type JogAxis } from "@mc/protocol";
 import { useJogA, useRotaryOn } from "../../bed/useBedScene.ts";
@@ -95,10 +96,10 @@ function GoToPanel({ onDone }: { onDone: () => void }) {
         <span className="lbl">Go to a work position</span>
         <div className="go-xy-row">
           <label>
-            X <input inputMode="decimal" aria-label="Work X" placeholder={st ? fmt3(st.wpos.x) : "0"} value={x} onChange={(e) => setX(e.target.value)} />
+            X <SignedInput aria-label="Work X" placeholder={st ? fmt3(st.wpos.x) : "0"} value={x} onValue={setX} />
           </label>
           <label>
-            Y <input inputMode="decimal" aria-label="Work Y" placeholder={st ? fmt3(st.wpos.y) : "0"} value={y} onChange={(e) => setY(e.target.value)} />
+            Y <SignedInput aria-label="Work Y" placeholder={st ? fmt3(st.wpos.y) : "0"} value={y} onValue={setY} />
           </label>
           <button type="submit" className="primary small" disabled={block !== undefined || xyBlock !== undefined} title={block ?? xyBlock ?? code("workXY")}>
             Go
@@ -163,7 +164,7 @@ export function MoveBy() {
           </button>
         ))}
         <label className="moveby-amt">
-          <input inputMode="decimal" aria-label={`Distance to move ${L} (${unit})`} placeholder="+55" value={text} onChange={(e) => setText(e.target.value)} />
+          <SignedInput aria-label={`Distance to move ${L} (${unit})`} placeholder="+55" value={text} onValue={setText} />
           <span aria-hidden="true">{unit}</span>
         </label>
       </div>

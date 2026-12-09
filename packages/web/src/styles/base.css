@@ -451,3 +451,28 @@ table.kv th {
   color: var(--faint);
   font-size: 13px;
 }
+
+/* SignedInput: decimal field + ± (phone keypads have no minus) */
+.signed {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.field > .signed > input {
+  flex: 1;
+  min-width: 0;
+}
+.sign-btn {
+  display: none;
+  flex: none;
+  min-width: 34px;
+  min-height: 32px;
+  padding: 0 6px;
+  font: 15px var(--mono);
+}
+@media (pointer: coarse) {
+  .sign-btn {
+    display: inline-block;
+  }
+}

@@ -414,6 +414,11 @@ body.resizing-y * {
   text-overflow: ellipsis;
   font-size: 13.5px;
 }
+/* open: the sheet doesn't repeat the title, so the line shows all of it */
+.nb-line.open .nb-title {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .nb-pbar {
   position: absolute;
   left: 0;

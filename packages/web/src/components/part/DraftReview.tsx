@@ -1,3 +1,4 @@
+import { SignedInput } from "../SignedInput.tsx";
 import { useState } from "react";
 import type { DraftOp, DraftQuestion, ExpectedFeature, Op, ProcessDraft } from "@mc/protocol";
 import { useProjectStore } from "../../projectStore.ts";
@@ -40,22 +41,25 @@ function detailOf(op: Op): string {
 /** A number field that commits on blur / Enter; blank (empty) when `blank`. */
 function DraftNum({ value, blank, label, onCommit, placeholder }: { value: number; blank: boolean; label: string; onCommit: (n: number) => void; placeholder: string }) {
   const [text, setText] = useState(blank ? "" : String(value));
-  const commit = () => {
-    const t = text.trim();
+  const commit = (raw = text) => {
+    const t = raw.trim();
     const n = Number(t);
     if (t !== "" && Number.isFinite(n) && n !== value) onCommit(n);
   };
   const bad = text.trim() !== "" && !Number.isFinite(Number(text.trim()));
   return (
-    <input
+    <SignedInput
       className={`pv-in mono${blank && text.trim() === "" ? " pv-blank" : ""}`}
-      inputMode="decimal"
       aria-label={label}
       aria-invalid={bad || undefined}
       placeholder={placeholder}
       value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
+      onValue={setText}
+      onFlip={(v) => {
+        setText(v);
+        commit(v);
+      }}
+      onBlur={() => commit()}
       onKeyDown={(e) => e.key === "Enter" && commit()}
     />
   );

@@ -1,3 +1,4 @@
+import { SignedInput } from "../SignedInput.tsx";
 import { useMemo, useState, type ReactNode } from "react";
 import { workOriginName, type RoutineRequest } from "@mc/protocol";
 import { usePlanList } from "../../plans.ts";
@@ -13,7 +14,7 @@ function F(props: { label: string; value: string; onChange: (v: string) => void;
   return (
     <label className="field">
       <span className="dim small">{props.label}</span>
-      <input inputMode="decimal" value={props.value} className={bad ? "invalid" : undefined} aria-invalid={bad} onChange={(e) => props.onChange(e.target.value)} />
+      <SignedInput value={props.value} className={bad ? "invalid" : undefined} aria-invalid={bad} onValue={props.onChange} />
       {props.hint && <span className="dim small">{props.hint}</span>}
     </label>
   );

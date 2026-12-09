@@ -1,3 +1,4 @@
+import { SignedInput } from "../SignedInput.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Op } from "@mc/protocol";
 import { actorInfo, isBenchOp, type ActorInfo } from "./actor.ts";
@@ -55,17 +56,16 @@ export function NumIn({
   const t = text.trim();
   const bad = t !== "" && !Number.isFinite(Number(t));
   return (
-    <input
+    <SignedInput
       className={`pv-in mono${className ? ` ${className}` : ""}`}
-      inputMode="decimal"
       aria-label={label}
       aria-invalid={bad || undefined}
       title={title}
       placeholder={placeholder}
       value={text}
-      onChange={(e) => {
-        setText(e.target.value);
-        const s = e.target.value.trim();
+      onValue={(v) => {
+        setText(v);
+        const s = v.trim();
         const n = s === "" ? undefined : Number(s);
         if (n === undefined || Number.isFinite(n)) onChange(n);
       }}

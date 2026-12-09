@@ -113,3 +113,27 @@ test.describe.serial("Move by and Go to", () => {
     await expect(amount).toHaveValue("");
   });
 });
+
+test.describe("touch screens", () => {
+  test.use({ hasTouch: true });
+
+  test("Move by has a ± button, since phone decimal keypads have no minus", async ({ page }) => {
+    await open(page);
+    const form = page.getByRole("form", { name: "Move by an amount" });
+    const amount = form.getByRole("textbox", { name: /Distance to move/ });
+    const flip = form.getByRole("button", { name: /Flip the sign/ });
+    await expect(flip).toBeVisible();
+    await amount.fill("12.5");
+    await flip.click();
+    await expect(amount).toHaveValue("-12.5");
+    await expect(form.getByRole("button", { name: /^Move [XYZA] −12\.500/ })).toBeEnabled();
+    await flip.click();
+    await expect(amount).toHaveValue("12.5");
+    await amount.fill("");
+  });
+});
+
+test("with a mouse, the ± button stays hidden", async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole("form", { name: "Move by an amount" }).getByRole("button", { name: /Flip the sign/ })).toBeHidden();
+});

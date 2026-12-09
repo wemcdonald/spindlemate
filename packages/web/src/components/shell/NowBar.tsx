@@ -180,10 +180,12 @@ function Idle({ partId }: { partId: string | undefined }) {
   );
 }
 
-function ItemText({ it }: { it: AttentionItem }) {
+/** `noTitle`: the phone sheet, whose tap line above already shows the title in full. */
+function ItemText({ it, noTitle }: { it: AttentionItem; noTitle?: boolean }) {
+  if (noTitle && !it.detail && !it.stale) return null;
   return (
     <div className="nb-now">
-      <b className="prewrap nb-title">{it.title}</b>
+      {!noTitle && <b className="prewrap nb-title">{it.title}</b>}
       {it.detail && <span className="dim nb-detail prewrap">{it.detail}</span>}
       {it.stale && <span className="nb-why">{it.stale}</span>}
     </div>
@@ -366,7 +368,7 @@ function PhoneBar() {
   const more = items.slice(1);
   return (
     <div ref={ref} className={`nowbar phone lvl-${top.level}`} role="region" aria-label="Now bar" aria-live={top.level === "bad" ? "assertive" : "polite"}>
-      <button className="nb-line" aria-expanded={open} title={open ? "Hide details" : "Show details"} onClick={() => setOpen(!open)}>
+      <button className={`nb-line${open ? " open" : ""}`} aria-expanded={open} title={open ? "Hide details" : "Show details"} onClick={() => setOpen(!open)}>
         <span className="ic" aria-hidden="true">
           {top.level === "info" ? "i" : "!"}
         </span>
@@ -385,7 +387,7 @@ function PhoneBar() {
       {top.progress && !open && <i className="nb-pbar" style={{ width: `${top.progress.pct}%` }} aria-hidden="true" />}
       {open && (
         <div className="nb-sheet">
-          <ItemText it={top} />
+          <ItemText it={top} noTitle />
           {top.progress && (
             <div className="row">
               <Progress it={top} />

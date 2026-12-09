@@ -21,3 +21,11 @@ export function hm(sec: number): string {
   const m = Math.round(Math.max(0, sec) / 60);
   return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 }
+
+/** Flip the sign of a typed number ("12" ⇄ "-12", "+3" → "-3", "" → "-"). Phone decimal keypads have no minus key. */
+export function flipSign(text: string): string {
+  const t = text.trim();
+  if (t.startsWith("-") || t.startsWith("−")) return t.slice(1);
+  if (t.startsWith("+")) return `-${t.slice(1)}`;
+  return `-${t}`;
+}
