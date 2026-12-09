@@ -75,6 +75,7 @@ export function projectsRig(o: {
   readWcs?: (w: WcsSlot) => Promise<Vec3 | undefined>;
   readOffsets?: () => Promise<Offsets>;
   aiLockIdleMs?: number;
+  aiMarksSteps?: () => boolean;
 }): ProjectsRig {
   const dir = mkdtempSync(join(tmpdir(), "mc-parts-"));
   const ms = machineStateStub();
@@ -90,6 +91,7 @@ export function projectsRig(o: {
     readWcs: o.readWcs ?? (async (w) => (wcs[w] ? { ...wcs[w]! } : undefined)),
     ...(o.readOffsets ? { readOffsets: o.readOffsets } : {}),
     ...(o.aiLockIdleMs !== undefined ? { aiLockIdleMs: o.aiLockIdleMs } : {}),
+    ...(o.aiMarksSteps ? { aiMarksSteps: o.aiMarksSteps } : {}),
   });
   return {
     projects,

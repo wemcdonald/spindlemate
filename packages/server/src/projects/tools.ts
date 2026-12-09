@@ -457,7 +457,7 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
     ),
     tool(
       "run_mark_op",
-      "Tell the run a step was done outside it (by your own plan without forOp, by hand, or found already done), or should be skipped. Will confirms it in the Now bar; then the run records it and moves on. Use it when the run's current step is behind what really happened.",
+      "Tell the run a step was done outside it (by your own plan without forOp, by hand, or found already done), or should be skipped. Unless Settings lets agents mark steps themselves, Will confirms it in the Now bar; then the run records it and moves on (the result says which). Use it when the run's current step is behind what really happened.",
       z.object({
         opId: z.string().min(1),
         status: z.enum(["passed", "skipped"]).describe("passed = it was done; skipped = leave it out"),
@@ -465,7 +465,10 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
         runId: z.string().optional(),
         piece: z.number().int().min(1).optional(),
       }),
-      async (i) => ({ asked: p.runs.requestMark(i.opId, i.status, i.reason, "copilot", { runId: i.runId, piece: i.piece }), note: "Waiting for Will to confirm in the Now bar." }),
+      async (i) => {
+        const r = await p.runs.mark(i.opId, i.status, i.reason, "copilot", { runId: i.runId, piece: i.piece });
+        return r.marked ? { marked: r, note: `Recorded as ${i.status}; the run moved on.` } : { asked: r, note: "Waiting for Will to confirm in the Now bar." };
+      },
     ),
     tool(
       "run_next_op",
@@ -542,6 +545,21 @@ export function mcpProjectTools(p: Projects, v: ProjectViews): McpTool[] {
     tool("run_status", "A run's status (default: the most relevant open run): cursor, waiting requests, progress, ETA.", z.object({ runId: z.string().optional(), partId: z.string().optional() }), async (i) => v.runView(v.resolveRun(i.runId, i.partId))),
     tool("traveler_get", "A piece's traveler (default: current piece): op statuses, values, measurements, align rounds, offsets applied, files run.", z.object({ runId: z.string().optional(), piece: z.number().int().min(1).optional() }), async (i) =>
       v.travelerView(v.resolveRun(i.runId, undefined), i.piece),
+    ),
+    tool(
+      "run_mark_op",
+      "Mark a run's step done (it was done outside the run: by your own plan, by hand, or found already done) or skipped. Unless Settings lets agents mark steps themselves, Will confirms it in the Now bar first (the result says which).",
+      z.object({
+        opId: z.string().min(1),
+        status: z.enum(["passed", "skipped"]).describe("passed = it was done; skipped = leave it out"),
+        reason: z.string().min(3).max(300).describe("What was done and how, or why skip"),
+        runId: z.string().optional(),
+        piece: z.number().int().min(1).optional(),
+      }),
+      async (i) => {
+        const r = await p.runs.mark(i.opId, i.status, i.reason, "mcp", { runId: i.runId, piece: i.piece });
+        return r.marked ? { marked: r } : { asked: r, note: "Waiting for Will to confirm in the Now bar." };
+      },
     ),
     tool(
       "measure_record",

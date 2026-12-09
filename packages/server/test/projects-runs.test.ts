@@ -61,7 +61,7 @@ interface T extends Rig, ProjectsRig {
   processId: string;
 }
 
-async function setup(opts: { process?: string; store?: Store; readOffsets?: () => Promise<Offsets> } = {}): Promise<T> {
+async function setup(opts: { process?: string; store?: Store; readOffsets?: () => Promise<Offsets>; aiMarksSteps?: () => boolean } = {}): Promise<T> {
   const r = rig(opts.store ? { store: opts.store } : {});
   cleanups.push(r.cleanup);
   const jobs = new FakeJobs(r.library);
@@ -74,7 +74,7 @@ async function setup(opts: { process?: string; store?: Store; readOffsets?: () =
     },
     homed: true as boolean | undefined,
   };
-  const pr = projectsRig({ store: r.store, plans: r.plans, jobs, library: r.library, machine, ...(opts.readOffsets ? { readOffsets: opts.readOffsets } : {}) });
+  const pr = projectsRig({ store: r.store, plans: r.plans, jobs, library: r.library, machine, ...(opts.readOffsets ? { readOffsets: opts.readOffsets } : {}), ...(opts.aiMarksSteps ? { aiMarksSteps: opts.aiMarksSteps } : {}) });
   cleanups.push(pr.cleanup);
   const part = await pr.projects.parts.create("unit part");
   await pr.projects.parts.commitFiles(part.id, { "process.yaml": opts.process ?? PROCESS, "gcode/finish.nc": "( finish )\nG55\nG1 X1 F100\nM2\n" }, "test process");
@@ -189,6 +189,41 @@ describe("RunEngine", () => {
     expect(rec).toMatchObject({ status: "skipped", note: "Bar was already chucked" });
     expect(t.projects.runs.get(run.id)!.cursor?.opId).toBe("op20");
     expect(() => t.projects.runs.requestMark("op10", "passed", "again", "copilot")).toThrow(/already skipped/);
+  });
+
+  it("Will marks a step done or skipped by hand; an agent asks unless Settings lets it mark", async () => {
+    let direct = false;
+    const t = await setup({ aiMarksSteps: () => direct });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    const rec = (id: string) => t.projects.runs.get(run.id)!.pieces[0]!.ops.find((o) => o.opId === id)!;
+    expect(await t.projects.runs.mark("op10", "passed", "", "ui", { runId: run.id, piece: 1 })).toMatchObject({ marked: true });
+    expect(rec("op10")).toMatchObject({ status: "passed", note: "Marked done by Will" });
+    expect(t.projects.runs.get(run.id)!.cursor?.opId).toBe("op20");
+    // an agent: asks first by default
+    expect(await t.projects.runs.mark("op20", "skipped", "Already probed by hand", "mcp")).toMatchObject({ marked: false });
+    expect(t.projects.runs.requests()).toContainEqual(expect.objectContaining({ kind: "mark_op", opId: "op20", status: "skipped" }));
+    expect(rec("op20").status).not.toBe("skipped");
+    // with the setting on, it marks
+    direct = true;
+    expect(await t.projects.runs.mark("op20", "skipped", "Already probed by hand", "copilot")).toMatchObject({ marked: true });
+    expect(rec("op20")).toMatchObject({ status: "skipped", note: "Already probed by hand" });
+    expect(t.projects.runs.requests().some((r) => r.kind === "mark_op" && r.opId === "op20")).toBe(false);
+    await expect(t.projects.runs.mark("op10", "passed", "again", "ui")).rejects.toThrow(/already passed/);
+  });
+
+  it("a cut whose file lowers Z onto the tool setter warns at Start, for Will to acknowledge", async () => {
+    const t = await setup();
+    await t.projects.parts.commitFiles(t.partId, { "gcode/finish.nc": "( finish )\nG55\nM6 T1\nG0 Z5\nG0 X1 Y1\nG1 Z-1 F100\nM2\n" }, "plunging entry");
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    const proc = t.projects.processes.latest(t.processId)!;
+    const cut = proc.ops.find((o) => o.kind === "cut")!;
+    for (const o of proc.ops.slice(0, proc.ops.indexOf(cut))) await t.projects.runs.mark(o.id, "skipped", "", "ui", { runId: run.id, piece: 1 });
+    await until(() => t.projects.runs.get(run.id)!.cursor?.opId === cut.id && t.projects.runs.get(run.id)!.pieces[0]!.ops.find((o) => o.opId === cut.id)!.gateResults.some((g) => g.label === "preflight"));
+    const check = await t.projects.runs.checkOp(run.id, 1, cut.id);
+    expect(check.warnings.join(" ")).toMatch(/Line 4 \(G0 Z5\) lowers Z right after a tool change/);
+    await expect(t.projects.runs.startOp(run.id, 1, cut.id, "ui")).rejects.toThrow(/Check first: .*tool setter/);
   });
 
   it("align loop: instructs with angle + trend until the gate passes", async () => {

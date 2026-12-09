@@ -133,6 +133,7 @@ const projects = createProjects({
   readWcs,
   readOffsets: () => driver.readOffsets("server"),
   onStatus: (fn) => driver.on("status", fn),
+  aiMarksSteps: () => settings.get("features").aiMarksSteps,
   ...(env["AI_LOCK_IDLE_MS"] ? { aiLockIdleMs: Number(env["AI_LOCK_IDLE_MS"]) } : {}),
   copilot: {
     cancel: (id) => copilotRef?.cancel(id),

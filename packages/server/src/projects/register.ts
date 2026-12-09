@@ -247,6 +247,9 @@ export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsW
         case "opRetry":
           await p.runs.retry(m.runId, m.piece, m.opId);
           return true;
+        case "opMark":
+          await p.runs.mark(m.opId, m.status, m.note ?? "", "ui", { runId: m.runId, piece: m.piece });
+          return true;
         case "opMarkAnswer":
           await p.runs.answerMark(m.runId, m.piece, m.opId, m.ok);
           return true;

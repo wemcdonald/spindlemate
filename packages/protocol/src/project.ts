@@ -496,6 +496,8 @@ export type ProjectClientMessage =
   | { type: "opCheckAnswer"; runId: string; piece: number; opId: string; ok: boolean }
   | { type: "opOverride"; runId: string; piece: number; opId: string; reason: string }
   | { type: "opRetry"; runId: string; piece: number; opId: string }
+  /** Will marks a step done or skipped by hand (`note`: what was done, optional). */
+  | { type: "opMark"; runId: string; piece: number; opId: string; status: "passed" | "skipped"; note: string | undefined }
   /** Answer a copilot's mark_op request. */
   | { type: "opMarkAnswer"; runId: string; piece: number; opId: string; ok: boolean }
   | { type: "pieceScrap"; runId: string; piece: number; reason: string }

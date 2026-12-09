@@ -125,6 +125,8 @@ export interface RunEngineDeps {
   onStatus?: (fn: () => void) => void;
   /** Min interval between live request refreshes. Default 250 ms. */
   refreshMs?: number;
+  /** Agents mark steps themselves (Settings → Features); false or missing: they ask in the Now bar. */
+  aiMarksSteps?: () => boolean;
 }
 
 export interface RunEngineEvents {
@@ -499,6 +501,31 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     return { runId, piece, opId };
   }
 
+  /**
+   * Mark a step done or skipped. Will's mark (by "ui") is recorded at once; an agent's waits for
+   * Will in the Now bar unless Settings → Features lets agents mark steps themselves.
+   */
+  async mark(
+    opId: string,
+    status: "passed" | "skipped",
+    reason: string,
+    by: Actor,
+    at: { runId?: string | undefined; piece?: number | undefined } = {},
+  ): Promise<{ runId: string; piece: number; opId: string; marked: boolean }> {
+    const direct = by === "ui" || this.deps.aiMarksSteps?.() === true;
+    if (!direct) return { ...this.requestMark(opId, status, reason, by, at), marked: false };
+    const why = reason.trim() || (by === "ui" ? (status === "passed" ? "Marked done by Will" : "Skipped by Will") : "");
+    if (!why) throw new Error("Say what was done, or why to skip it");
+    const { runId, piece } = this.resolveStep(opId, at.runId, at.piece);
+    await this.serial(runId, async () => {
+      const c = this.ctx(runId, piece, opId);
+      if (c.rec.status === "running") throw new Error(`${c.op.label} is running in the run; it will finish there`);
+      if (FINISHED.has(c.rec.status)) throw new Error(`${c.op.label} is already ${c.rec.status} on piece ${piece}`);
+      await this.markOp(c, status, why, {}, undefined, by);
+    });
+    return { runId, piece, opId, marked: true };
+  }
+
   /** Will answers a mark_op request. */
   answerMark(runId: string, piece: number, opId: string, ok: boolean): Promise<void> {
     return this.serial(runId, async () => {
@@ -721,6 +748,9 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       if (!["pending", "ready", "blocked"].includes(c.rec.status)) throw new Error(`${c.op.label} is ${c.rec.status}`);
       const blocked = await this.blockedBy(c);
       if (blocked.length) throw new Error(`Can't start ${c.op.label}: ${blocked.join("; ")}`);
+      // Moving to the step ran its preflight: warnings Will hasn't seen yet (a file that plunges onto the tool setter) ask again.
+      const unseen = this.warningsSync(c).filter((x) => !warnings.includes(x));
+      if (unseen.length && c.op.kind === "cut") throw new Error(`Check first: ${unseen.join(" ")}`);
       c.rec.status = "running";
       c.rec.startedAt = Date.now();
       this.startedBy.set(c.key, by);

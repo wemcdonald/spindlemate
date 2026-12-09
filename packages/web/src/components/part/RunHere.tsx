@@ -101,6 +101,30 @@ export function StepStarter({ run, piece, op, onDone }: { run: Run; piece: numbe
         </button>
         {op.kind === "cut" && <span className="rh-note faint">Its preflight runs first; a failed check stops it.</span>}
       </div>
+      {!running && !(rec && DONE.has(rec.status)) && <MarkStep run={run} piece={piece} op={op} onDone={onDone} />}
+    </div>
+  );
+}
+
+/** Done some other way, or not needed: record it on the piece without running it, and the run moves on. */
+function MarkStep({ run, piece, op, onDone }: { run: Run; piece: number; op: Op; onDone?: (() => void) | undefined }) {
+  const [note, setNote] = useState("");
+  const mark = (status: "passed" | "skipped") => {
+    send({ type: "opMark", runId: run.id, piece, opId: op.id, status, note: note.trim() || undefined });
+    onDone?.();
+  };
+  return (
+    <div className="rh-mark">
+      <span className="lbl">Done another way, or not needed?</span>
+      <input className="small" value={note} placeholder="What was done (optional)" aria-label="What was done" maxLength={300} onChange={(e) => setNote(e.target.value)} />
+      <div className="btnrow">
+        <button className="small" title="Record this step as done on this piece; the run moves on" onClick={() => mark("passed")}>
+          Mark done
+        </button>
+        <button className="small" title="Leave this step out on this piece; the run moves on" onClick={() => mark("skipped")}>
+          Skip
+        </button>
+      </div>
     </div>
   );
 }

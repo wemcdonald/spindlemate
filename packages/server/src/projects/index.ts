@@ -22,6 +22,7 @@ export interface ProjectsDeps {
   readOffsets?: RunEngineDeps["readOffsets"];
   onStatus?: (fn: () => void) => void;
   preflight?: Preflight;
+  aiMarksSteps?: () => boolean;
   aiLockIdleMs?: number;
   /** Copilot turn control, so switching parts cancels the previous agent's turn. */
   copilot?: { cancel(conversationId: string): void; busyConversations(): string[] };
@@ -53,6 +54,7 @@ export function createProjects(d: ProjectsDeps): Projects {
     readWcs: d.readWcs,
     ...(d.readOffsets ? { readOffsets: d.readOffsets } : {}),
     ...(d.preflight ? { preflight: d.preflight } : {}),
+    ...(d.aiMarksSteps ? { aiMarksSteps: d.aiMarksSteps } : {}),
     ...(d.onStatus ? { onStatus: d.onStatus } : {}),
   });
   let agents: PartAgents | undefined;

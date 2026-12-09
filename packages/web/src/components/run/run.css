@@ -269,3 +269,17 @@ button.rh-piece.on { border-color: var(--accent); color: var(--accent); }
 .rn-grid td.picked { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rn-grid td { cursor: pointer; }
 button.rh-run { white-space: nowrap; }
+
+/* Mark a step done or skipped by hand (StepStarter) */
+.rh-mark {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line2);
+}
+.rh-mark input {
+  width: 100%;
+  box-sizing: border-box;
+}

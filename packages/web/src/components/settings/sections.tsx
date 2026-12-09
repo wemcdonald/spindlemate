@@ -575,6 +575,13 @@ export function FeaturesSection({ settings }: { settings: PublicSettings }) {
           <span className="dim small">The lightbulb in the top bar offers help when something you did could be saved or automated, like running the same file twice. One at a time.</span>
         </span>
       </label>
+      <label className="feat-toggle">
+        <input type="checkbox" checked={f.aiMarksSteps === true} disabled={busy} onChange={(e) => void put({ ...f, aiMarksSteps: e.target.checked })} />
+        <span>
+          <b>AI marks run steps done</b>
+          <span className="dim small">The copilot and MCP agents mark a run's step done or skipped themselves, with what was done. Off: they ask, and you confirm in the Now bar.</span>
+        </span>
+      </label>
       {f.neverSuggest.length > 0 && (
         <div className="never">
           <div className="lbl">Not suggested again</div>

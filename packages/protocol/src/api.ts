@@ -237,6 +237,8 @@ export interface FeatureSettings {
   suggestions: boolean;
   /** Suggestion triggers the user chose "Don't suggest this" for. */
   neverSuggest: string[];
+  /** The copilot and MCP agents mark run steps done or skipped themselves; false: they ask in the Now bar. */
+  aiMarksSteps: boolean;
 }
 
 /** Body for `PUT /api/settings/ai`. `apiKey`: omit to keep the stored key, "" to clear it. */
