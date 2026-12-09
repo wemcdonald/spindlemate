@@ -12,7 +12,7 @@ import { CuttingTools, DEFAULT_MAKERA_LIBRARY, MakeraCatalog } from "./cuttingTo
 import { copilotCuttingTools, mcpCuttingTools, registerCuttingTools } from "./cuttingToolsPlugin.js";
 import { LevelingService } from "./leveling.js";
 import { copilotLevelingTools, mcpLevelingTools, registerLeveling } from "./levelingPlugin.js";
-import { JobFiles } from "./jobFiles.js";
+import { entryWarnings, JobFiles } from "./jobFiles.js";
 import { copilotJobFileTools, mcpJobFileTools, registerJobFiles } from "./jobFilesPlugin.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
@@ -82,6 +82,7 @@ const plans: PlanService = new PlanService({
       surfaces: () => machineState.surfaces,
       setup: () => currentSetup(),
       wcsZRebased: (wcs) => machineState.wcsZRebased(wcs),
+      fileEntries: () => entryWarnings(library.list()),
     }),
   parseProbe: parseProbeLine,
   readOnly: () => readOnly,

@@ -1,4 +1,4 @@
-import { run } from "@mc/gcode";
+import { entryPlunges, run } from "@mc/gcode";
 import { parseGcodeTools, type FileStats } from "@mc/protocol";
 
 /** File stats for the library, via the G-code interpreter. */
@@ -15,5 +15,6 @@ export function analyzeGcode(text: string): FileStats | undefined {
     warnings: r.unsupportedLines,
     errors: r.errors.length,
     headerTools: parseGcodeTools(text),
+    entryPlunges: entryPlunges(text),
   };
 }

@@ -128,6 +128,8 @@ interface World {
   leveling: "stale" | "fresh" | "queued" | "off";
   /** Range of the grid that was on when the plan was checked (for the reason text). */
   levelingDelta: number | undefined;
+  /** SD files that lower Z before moving over the work (snapshot fileEntries). */
+  fileEntries: Record<string, string> | undefined;
 }
 
 // Arbitrary perturbations for the shadow world.
@@ -241,6 +243,7 @@ function makeWorld(snapshot: SafetySnapshot): World {
     knownOff: false,
     leveling: snap.leveling && finite(snap.leveling.maxDelta) ? "stale" : "off",
     levelingDelta: snap.leveling && finite(snap.leveling.maxDelta) ? snap.leveling.maxDelta : undefined,
+    fileEntries: snap.fileEntries && typeof snap.fileEntries === "object" ? snap.fileEntries : undefined,
   };
 }
 
@@ -445,6 +448,14 @@ function runLine(ctx: LineCtx, line: string): void {
           reason:
             `Auto-leveling from an earlier grid is still on${w.levelingDelta !== undefined ? ` (its range ${fmtNum(w.levelingDelta)} mm)` : ""}: ` +
             "this file runs with that grid's Z correction. On new stock or another area, clear it first (M370) or level again",
+        });
+      }
+      const entry = w.fileEntries?.[parsed.args.trim()];
+      if (entry) {
+        out.push({
+          verdict: "confirm",
+          category: "job_start",
+          reason: `${entry}. Move it there first (G53 G0 Z-1, then over the work), or fix the file to move X Y before Z`,
         });
       }
       if (w.leveling === "queued") w.leveling = "fresh";

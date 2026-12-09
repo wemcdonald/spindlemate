@@ -23,6 +23,7 @@ import {
   type LibraryFile,
   type MachineStatus,
 } from "@mc/protocol";
+import { entryPlungeText, entryPlunges } from "@mc/gcode";
 import { SD_GCODE_DIR } from "./jobs.js";
 import { fileToolpath } from "./leveling.js";
 import { sanitizeName, type Library } from "./library.js";
@@ -71,6 +72,20 @@ export interface RunPrepared {
 /** An SD file name a plan's `play` line can carry as written: no spaces or ? & ! ~. */
 export function sdName(name: string): string {
   return sanitizeName(name).replace(/[ ?&!~]/g, "_");
+}
+
+/** SD path -> what's unsafe about how the file starts, for library files that lower Z before moving over the work. */
+export function entryWarnings(files: readonly LibraryFile[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  // oldest first, so the newest file of a name wins
+  for (const f of [...files].sort((a, b) => a.addedAt - b.addedAt)) {
+    const e = f.stats?.entryPlunges?.[0];
+    for (const p of [`${SD_GCODE_DIR}/${f.name}`, `${SD_GCODE_DIR}/${sdName(f.name)}`]) {
+      if (e) out[p] = entryPlungeText(e);
+      else delete out[p];
+    }
+  }
+  return out;
 }
 
 const MAX_GCODE_BYTES = 20 * 1024 * 1024;
@@ -145,6 +160,8 @@ export class JobFiles extends EventEmitter<JobFilesEvents> {
     if (this.deps.driver.homed !== true) notes.push("The machine may not be homed: the firmware ignores play until it is. Home first ($H) in an earlier step.");
     const text = new TextDecoder().decode(this.deps.library.bytes(file.id));
     const path = fileToolpath(text);
+    const plunge = (file.stats?.entryPlunges ?? entryPlunges(text))[0];
+    if (plunge) notes.push(`UNSAFE START: ${entryPlungeText(plunge)}. Don't run it as is: fix the file (save_gcode a copy that moves X Y, or lifts with G53 G0 Z-1, before lowering Z) or tell Will. The safety checker will ask Will about it too.`);
     if (path.cut && !path.toolChangeFirst) {
       const t = st?.tool?.number;
       notes.push(`The file cuts before any tool change (M6), so it cuts with the tool in the spindle now${t !== undefined ? ` (T${t})` : ""}. Make sure that is the right cutter, not the probe.`);

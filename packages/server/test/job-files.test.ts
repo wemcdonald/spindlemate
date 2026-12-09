@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseStatus, type CuttingTool, type FileEntry, type LibraryFile, type MachineStatus } from "@mc/protocol";
 import { analyzeGcode } from "../src/analyze.js";
-import { JobFiles, sdName } from "../src/jobFiles.js";
+import { entryWarnings, JobFiles, sdName } from "../src/jobFiles.js";
 import { copilotJobFileTools } from "../src/jobFilesPlugin.js";
 import { Library } from "../src/library.js";
 import { Store } from "../src/store.js";
@@ -86,6 +86,17 @@ describe("JobFiles", () => {
     expect(q.lines).toEqual(["play /sd/gcodes/nom6.nc"]);
     expect(q.notes.join(" ")).toMatch(/cuts before any tool change \(M6\), so it cuts with the tool in the spindle now \(T1\)/);
     expect(q.notes.join(" ")).toMatch(/selects no work offset/);
+  });
+
+  it("run_prepare flags a file that lowers Z onto the tool setter after M6; entryWarnings maps it by SD path", async () => {
+    const r = rig();
+    const f = r.library.add("mask board.nc", new TextEncoder().encode(["G90", "T2 M6", "G0 Z5.000", "G0 X1 Y1", "G1 Z-0.1 F100", "G1 X5 F300"].join("\n")));
+    const p = await r.svc.prepareRun(f.id);
+    expect(p.notes[0]).toMatch(/^UNSAFE START: Line 3 \(G0 Z5.000\) lowers Z right after a tool change/);
+    const w = entryWarnings(r.library.list());
+    expect(Object.keys(w).sort()).toEqual(["/sd/gcodes/mask board.nc", "/sd/gcodes/mask_board.nc"]);
+    r.library.add("mask board.nc", new TextEncoder().encode(PLATE.replace("G0 X0 Y0 Z5", "G0 X0 Y0 Z5")));
+    expect(entryWarnings(r.library.list())).toEqual({});
   });
 
   it("run_prepare refuses when the machine isn't Idle", async () => {

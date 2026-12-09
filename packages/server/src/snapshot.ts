@@ -15,6 +15,8 @@ export interface SnapshotSources {
   setup?: () => Pick<Setup, "fixtureId" | "stock" | "wcs"> | undefined;
   /** The WCS's Z was re-based by a later REFMZ change, so it no longer marks a machine height. */
   wcsZRebased?: (wcs: string) => boolean;
+  /** SD files that lower Z before moving over the work (library stats): SD path -> sentence. */
+  fileEntries?: () => Record<string, string>;
 }
 
 /**
@@ -68,6 +70,7 @@ export async function liveSnapshot(driver: MachineDriver, probes?: ProbeStateSou
     ...(surfaces !== undefined && surfaces.length > 0 ? { surfaces } : {}),
     ...(rotary !== undefined ? { rotary } : {}),
     ...(levelDelta !== undefined ? { leveling: { maxDelta: levelDelta } } : {}),
+    ...(extra.fileEntries ? { fileEntries: extra.fileEntries() } : {}),
   };
 }
 

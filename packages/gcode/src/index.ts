@@ -25,5 +25,6 @@
  */
 export { parseLine, parseWords, type ParsedLine, type Word } from "./parse.js";
 export { Interpreter } from "./interpreter.js";
+export { entryPlunges, entryPlungeText, type EntryPlunge } from "./entry.js";
 export { run, summarize, toPolyline, MOVE_KIND_INDEX, type RunResult, type Polyline } from "./run.js";
 export * from "./types.js";

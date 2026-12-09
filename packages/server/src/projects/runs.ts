@@ -18,6 +18,7 @@ import { EventEmitter } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { z } from "zod";
+import { entryPlungeText, entryPlunges } from "@mc/gcode";
 import type {
   AdjustOp,
   AlignOp,
@@ -247,13 +248,15 @@ function median(xs: number[]): number | undefined {
 
 const norm360 = (a: number) => ((a % 360) + 360) % 360;
 
-/** Stub preflight: passes, warns about WCS mismatches and G10 L2. */
+/** Stub preflight: passes, warns about WCS mismatches, G10 L2, and Z lowered before the file moves over the work. */
 export const stubPreflight: Preflight = async ({ text, setup }) => {
   const code = text.replace(/\([^)\n]*\)/g, "").replace(/;[^\n]*/g, "");
   const warnings: string[] = [];
   const used = [...new Set(code.match(/\bG5[4-9](?![.\d])/gi)?.map((w) => w.toUpperCase()) ?? [])];
   if (setup && used.some((w) => w !== setup.wcs)) warnings.push(`File selects ${used.join(", ")}, but this setup's zero is in ${setup.wcs}`);
   if (/G10\s*L2(?!\d)/i.test(code)) warnings.push("File contains G10 L2 (absolute offset write; it has reset TLO before)");
+  const plunge = entryPlunges(text)[0];
+  if (plunge) warnings.push(`${entryPlungeText(plunge)}. Fix the file to move X Y (or lift with G53 G0 Z-1) before lowering Z.`);
   // TODO(preflight): lint (M7 after tool change, M6 for the current tool), first-cut depth vs measured stock,
   // rapids below stock, soft-limit endpoints incl. the end-of-file clearance move, time estimate.
   return { passed: true, warnings, errors: [] };
@@ -1746,6 +1749,8 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     }
     const origin = this.originUnset.get(c.key);
     if (origin) w.push(origin);
+    // A cut's preflight warnings (a file that plunges onto the tool setter, a WCS it doesn't own) are acknowledged at Start.
+    if (c.op.kind === "cut") for (const x of this.preflights.get(c.key)?.warnings ?? []) w.push(/[.!?]$/.test(x) ? x : `${x}.`);
     return w;
   }
 

@@ -1004,3 +1004,13 @@ describe("dust, air and probe laser modes", () => {
     expect(one(["M486.1"], { homed: false }).categories).toContain("unhomed_motion");
   });
 });
+
+describe("a file that lowers Z before moving over the work", () => {
+  const one = (lines: string[], over: Partial<SafetySnapshot> = {}) => classifyStep(snap(over), step(lines), CFG);
+  it("play asks with the file's line when the snapshot knows it plunges", () => {
+    const v = one(["play /sd/gcodes/mask.nc"], { fileEntries: { "/sd/gcodes/mask.nc": "Line 9 (G0 Z5.000) lowers Z right after a tool change" } });
+    expect(v.verdict).toBe("confirm");
+    expect(v.reasons.join(" ")).toMatch(/Line 9 \(G0 Z5.000\) lowers Z right after a tool change\. Move it there first/);
+    expect(one(["play /sd/gcodes/other.nc"], { fileEntries: { "/sd/gcodes/mask.nc": "x" } }).reasons.join(" ")).not.toMatch(/Move it there first/);
+  });
+});

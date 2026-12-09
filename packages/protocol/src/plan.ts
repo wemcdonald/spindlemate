@@ -281,6 +281,12 @@ export interface SafetySnapshot {
    * earlier; `maxDelta` is that grid's range (highest minus lowest point), mm. It stays on until M370 or a reset. Missing = off.
    */
   leveling?: { maxDelta: number } | undefined;
+  /**
+   * SD files known to lower Z before they move over the work (at their start or right after an M6,
+   * when the Z1 leaves the head over the tool setter): SD path -> the sentence saying where.
+   * The checker asks before such a file plays.
+   */
+  fileEntries?: Record<string, string> | undefined;
 }
 
 /**

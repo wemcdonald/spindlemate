@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
+import { entryPlunges } from "@mc/gcode";
 import { parseGcodeTools, type FileStats, type LibraryFile } from "@mc/protocol";
 
 export type Analyzer = (text: string) => FileStats | undefined;
@@ -21,20 +22,20 @@ export class Library {
     this.backfillHeaderTools();
   }
 
-  /** Files analysed before stats had headerTools get them from their first 64 KB (the header). */
+  /** Files analysed before stats had headerTools or entryPlunges get them now (header tools from the first 64 KB). */
   private backfillHeaderTools(): void {
     const rows = this.db.prepare("SELECT id, stats FROM files WHERE stats IS NOT NULL").all() as { id: string; stats: string }[];
     const upd = this.db.prepare("UPDATE files SET stats = ? WHERE id = ?");
     for (const r of rows) {
       const stats = JSON.parse(r.stats) as FileStats;
-      if (stats.headerTools !== undefined) continue;
-      let head: string;
+      if (stats.headerTools !== undefined && stats.entryPlunges !== undefined) continue;
+      let text: string;
       try {
-        head = readFileSync(join(this.dir, r.id)).subarray(0, 65536).toString("utf8");
+        text = readFileSync(join(this.dir, r.id)).toString("utf8");
       } catch {
         continue;
       }
-      upd.run(JSON.stringify({ ...stats, headerTools: parseGcodeTools(head) }), r.id);
+      upd.run(JSON.stringify({ ...stats, headerTools: stats.headerTools ?? parseGcodeTools(text.slice(0, 65536)), entryPlunges: stats.entryPlunges ?? entryPlunges(text) }), r.id);
     }
   }
 

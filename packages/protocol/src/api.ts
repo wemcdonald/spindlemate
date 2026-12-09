@@ -42,6 +42,11 @@ export interface FileStats {
   errors: number;
   /** Tools the file's header names (number, size, type), for the inventory check. Absent on files analysed before this existed. */
   headerTools?: GcodeTool[] | undefined;
+  /**
+   * Z moves before the file has moved over the work, at its start and after each M6 (the Z1 leaves
+   * the head over the tool setter after a tool change). Absent on files analysed before this existed.
+   */
+  entryPlunges?: { line: number; text: string; afterToolChange: boolean }[] | undefined;
 }
 
 export interface LibraryFile {

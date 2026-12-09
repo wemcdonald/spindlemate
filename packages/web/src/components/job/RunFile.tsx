@@ -58,8 +58,14 @@ export function RunFileButton({ file, label = "Run", className }: { file: Librar
   const missing = useMissingTools(file.stats?.headerTools);
   const [asking, setAsking] = useState(false);
   const out = check.kind === "outside" && check.clearly ? check : undefined;
-  // Things to confirm before running: a clearly-outside toolpath, tools Will has none of.
-  const reasons = [...(out ? ["Outside travel."] : []), ...(missing ? [`Needs ${missing}, and your tools have none.`] : [])];
+  // Things to confirm before running: a clearly-outside toolpath, tools Will has none of, a Z plunge
+  // before the file moves over the work (onto the tool setter after a tool change).
+  const plunge = file.stats?.entryPlunges?.[0];
+  const reasons = [
+    ...(plunge ? [`Line ${plunge.line} (${plunge.text}) lowers Z before moving over the work${plunge.afterToolChange ? ": after M6 the head is over the tool setter" : ""}.`] : []),
+    ...(out ? ["Outside travel."] : []),
+    ...(missing ? [`Needs ${missing}, and your tools have none.`] : []),
+  ];
   if (asking && block === undefined) {
     return (
       <span className="confirm run-anyway" role="group" aria-label="Confirm run">
@@ -81,7 +87,7 @@ export function RunFileButton({ file, label = "Run", className }: { file: Librar
       </span>
     );
   }
-  const why = [...(out ? [`The toolpath goes past machine travel (${overrunText(out.over)}).`] : []), ...(missing ? [`It needs ${missing}, which your tools don't have.`] : [])];
+  const why = [...(plunge ? [`Line ${plunge.line} (${plunge.text}) lowers Z before the file moves over the work, so the tool goes down wherever the head is (over the tool setter after a tool change).`] : []), ...(out ? [`The toolpath goes past machine travel (${overrunText(out.over)}).`] : []), ...(missing ? [`It needs ${missing}, which your tools don't have.`] : [])];
   return (
     <button
       className={`primary ${className ?? ""}`}
