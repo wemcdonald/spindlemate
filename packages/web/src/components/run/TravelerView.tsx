@@ -22,7 +22,7 @@ function OpBlock({ rec, process }: { rec: OpRecord; process: Process | undefined
           <span className="rn-lbl r">expect</span>
           <span className="rn-lbl r">actual</span>
           {rec.measurements.map((m) => (
-            <Row key={m.feature} k={m.feature} e={`${num(m.nominal)} +${num(m.tolPlus)}/−${num(m.tolMinus)}`} a={num(m.value)} ok={m.ok} />
+            <Row key={m.feature} k={m.feature} e={`${num(m.nominal)} +${num(m.tolPlus)}/-${num(m.tolMinus)}`} a={num(m.value)} ok={m.ok} />
           ))}
         </div>
       )}

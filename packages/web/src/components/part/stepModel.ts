@@ -505,7 +505,7 @@ export function fmtNum(n: number, digits = 3): string {
 }
 
 export function tolText(f: ExpectedFeature): string {
-  return f.tolMinus === f.tolPlus ? `± ${fmtNum(f.tolPlus)}` : `+${fmtNum(f.tolPlus)} / −${fmtNum(f.tolMinus)}`;
+  return f.tolMinus === f.tolPlus ? `± ${fmtNum(f.tolPlus)}` : `+${fmtNum(f.tolPlus)} / -${fmtNum(f.tolMinus)}`;
 }
 
 /** One line under the step title: what it runs or asks. */

@@ -144,5 +144,5 @@ export const fmt = (n: number, digits = 3): string => {
   return String(Object.is(r, -0) ? 0 : r);
 };
 
-/** "−0.15" with a real minus sign, for text shown to people. */
-export const signed = (n: number, digits = 3): string => (n < 0 ? `−${fmt(-n, digits)}` : fmt(n, digits));
+/** "-0.15" with a plain hyphen, so text shown to people copies into G-code. */
+export const signed = (n: number, digits = 3): string => (n < 0 ? `-${fmt(-n, digits)}` : fmt(n, digits));

@@ -298,7 +298,7 @@ export function centerXY(o: CenterOpts): PlanInput {
     title: `Find the ${what} centre (XY)`,
     summary:
       `Touch the ${what} near X${f3(o.x)} Y${f3(o.y)} (⌀${f3(o.diameter)}) on four sides, ${f3(depth)} mm below the top. ` +
-      `Centre = ((xMinus + xPlus)/2, (yMinus + yPlus)/2); diameter = xPlus − xMinus ${boss ? "−" : "+"} 2 × ${f3(r)} (tip radius). ` +
+      `Centre = ((xMinus + xPlus)/2, (yMinus + yPlus)/2); diameter = xPlus - xMinus ${boss ? "-" : "+"} 2 × ${f3(r)} (tip radius). ` +
       "Needs the probe registered as the active tool.",
     steps,
   };

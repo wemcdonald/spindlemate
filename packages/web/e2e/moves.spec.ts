@@ -106,7 +106,7 @@ test.describe.serial("Move by and Go to", () => {
     await amount.fill("-5000");
     await expect(form).toContainText("to the travel limit, so it moves that far");
     await amount.fill("-55");
-    await expect(form.getByRole("button", { name: /^Move X −55\.000/ })).toBeEnabled();
+    await expect(form.getByRole("button", { name: /^Move X -55\.000/ })).toBeEnabled();
     const before = await machineX(page);
     await form.getByRole("button", { name: /^Move X/ }).click();
     await expect.poll(async () => Math.round((await machineX(page)) * 1000) / 1000, { timeout: 15000 }).toBe(Math.round((before - 55) * 1000) / 1000);
@@ -126,7 +126,7 @@ test.describe("touch screens", () => {
     await amount.fill("12.5");
     await flip.click();
     await expect(amount).toHaveValue("-12.5");
-    await expect(form.getByRole("button", { name: /^Move [XYZA] −12\.500/ })).toBeEnabled();
+    await expect(form.getByRole("button", { name: /^Move [XYZA] -12\.500/ })).toBeEnabled();
     await flip.click();
     await expect(amount).toHaveValue("12.5");
     await amount.fill("");

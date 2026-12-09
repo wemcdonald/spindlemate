@@ -276,7 +276,7 @@ describe("RunEngine", () => {
     await t.projects.runs.measure(run.id, 1, "op40", { stem_d: 20.66 });
     const r = req(t, run.id);
     expect(r).toMatchObject({ kind: "gate_failed", opId: "op40" });
-    expect(r?.kind === "gate_failed" && r.failures[0]).toMatch(/stem_d 20.6 −0.03\/\+0.03: measured 20.66 \(\+0.06\)/);
+    expect(r?.kind === "gate_failed" && r.failures[0]).toMatch(/stem_d 20.6 -0.03\/\+0.03: measured 20.66 \(\+0.06\)/);
     await t.projects.runs.retry(run.id, 1, "op40");
     expect(req(t, run.id)?.kind).toBe("measure");
     await t.projects.runs.measure(run.id, 1, "op40", { stem_d: 20.66 });

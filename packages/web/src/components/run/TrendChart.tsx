@@ -32,7 +32,7 @@ export function TrendChart({ run }: { run: Run }) {
       <div className="rn-h2">
         <h3>{t.feature}</h3>
         <span className="rn-lbl">
-          expect {num(t.nominal)} {t.tolPlus === t.tolMinus ? `± ${num(t.tolPlus)}` : `+${num(t.tolPlus)} / −${num(t.tolMinus)}`}
+          expect {num(t.nominal)} {t.tolPlus === t.tolMinus ? `± ${num(t.tolPlus)}` : `+${num(t.tolPlus)} / -${num(t.tolMinus)}`}
         </span>
         <div className="rn-sp" />
         {trends.length > 1 && (

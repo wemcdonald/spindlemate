@@ -103,7 +103,7 @@ export function keyValue(rec: OpRecord | undefined, op: Op | undefined): { main:
     if (m) {
       const dev = m.value - m.nominal;
       const unit = op?.kind === "measure" && op.features[0]?.unit === "deg" ? "°" : "";
-      return { main: `${num(m.value, 2)}${unit}`, sub: `${dev >= 0 ? "+" : "−"}${num(Math.abs(dev), 2)}${m.ok ? "" : " ⚠"}` };
+      return { main: `${num(m.value, 2)}${unit}`, sub: `${dev >= 0 ? "+" : "-"}${num(Math.abs(dev), 2)}${m.ok ? "" : " ⚠"}` };
     }
   }
   if (rec.rounds.length > 0) {

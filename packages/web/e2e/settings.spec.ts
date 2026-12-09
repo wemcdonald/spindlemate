@@ -92,7 +92,7 @@ test("Copilot section: provider, models (the known ones offline), thinking, key 
 
 test("plan approval sits under Safety, for every plan; the side tabs don't hold Settings", async ({ page }) => {
   await open(page, "light");
-  await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools", "Probe", "Camera"]);
+  await expect(page.getByRole("tablist", { name: "Panels" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools", "Probe", "Camera"]);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("main", { name: "Settings" });
   await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Safety/ }).click();

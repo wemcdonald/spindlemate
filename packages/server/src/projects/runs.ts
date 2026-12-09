@@ -1804,7 +1804,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     const out: OpRecord["gateResults"] = [];
     for (const m of c.rec.measurements) {
       const dev = m.value - m.nominal;
-      out.push({ label: `${m.feature} ${fmtNum(m.nominal)} −${fmtNum(m.tolMinus)}/+${fmtNum(m.tolPlus)}`, ok: m.ok, detail: `measured ${fmtNum(m.value, 4)} (${dev >= 0 ? "+" : ""}${fmtNum(dev, 4)})` });
+      out.push({ label: `${m.feature} ${fmtNum(m.nominal)} -${fmtNum(m.tolMinus)}/+${fmtNum(m.tolPlus)}`, ok: m.ok, detail: `measured ${fmtNum(m.value, 4)} (${dev >= 0 ? "+" : ""}${fmtNum(dev, 4)})` });
     }
     const scope = this.scope(c);
     for (const g of c.op.passIf) {

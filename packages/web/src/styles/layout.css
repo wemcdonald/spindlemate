@@ -714,8 +714,8 @@ body.resizing-y * {
 .rtab.part-tab .ico {
   color: var(--run);
 }
-/* the Tools strip: its tabs' names say what it is; the empty space between them and Show also
-   opens it. (Down the side, "Tools" heads the column of icons.) */
+/* the Panels strip: its tabs' names say what it is; the empty space between them and Show also
+   opens it. (Down the side, "Panels" heads the column of icons.) */
 .pane-other.rail-h .rt {
   position: absolute;
   width: 1px;

@@ -30,14 +30,14 @@ describe("sessionTimeline: the M4 story", () => {
     expect(entries.map(row)).toEqual([
       "09:58 home: Homed",
       "10:01 jog (minor): 12 jog moves",
-      "10:05 probe: Corner probe, front-left + top · G54 X −150.00 → −160.40 Y −100.00 → −110.62 Z −10.00 → −12.75",
+      "10:05 probe: Corner probe, front-left + top · G54 X -150.00 → -160.40 Y -100.00 → -110.62 Z -10.00 → -12.75",
       "10:12 file: Played bracket-op1-face-profile.nc · 24 min · T1, swapped to T3 at 10:27",
       "10:37 mdi: MDI G53 G0 Z-3 · park",
       "10:37 gap: 9 min, no commands",
-      "10:46 probe: Z probe, top · G54 Z −12.75 → −16.80",
+      "10:46 probe: Z probe, top · G54 Z -12.75 → -16.80",
       "10:48 file: Played bracket-op2-flip-face.nc · 9 min · T1",
       "10:57 read (minor): MDI $# · read only",
-      "10:58 offset (flagged): MDI G10 L20 P0 Z-0.15 · G54 Z −16.80 → −16.95 · lowered by hand",
+      "10:58 offset (flagged): MDI G10 L20 P0 Z-0.15 · G54 Z -16.80 → -16.95 · lowered by hand",
       "11:00 file: Played bracket-op2-flip-face.nc again · 3 min · T1 · at the lowered Z",
       "11:05 file: Played bracket-op1-face-profile.nc again · 24 min · T1, swapped to T3 at 11:20 · piece 2?",
     ]);

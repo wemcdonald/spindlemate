@@ -78,7 +78,7 @@ const mm = (n: number): string => (n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1
 
 /** "X by 12 mm, Z by 0.4 mm" */
 export function overrunText(over: readonly Overrun[]): string {
-  return over.map((o) => `${o.axis.toUpperCase()}${o.side === "min" ? "−" : "+"} by ${mm(o.by)} mm`).join(", ");
+  return over.map((o) => `${o.axis.toUpperCase()}${o.side === "min" ? "-" : "+"} by ${mm(o.by)} mm`).join(", ");
 }
 
 /** Chip text and tone for the strip. */

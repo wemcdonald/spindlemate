@@ -28,7 +28,7 @@ const EXAMPLE: Names = {
   ],
   run: "Run × 8",
   pieces: 8,
-  traveler: ["✓ Profile 24:10", "✓ thickness 6.01", "G55.Z −0.005"],
+  traveler: ["✓ Profile 24:10", "✓ thickness 6.01", "G55.Z -0.005"],
   real: false,
 };
 

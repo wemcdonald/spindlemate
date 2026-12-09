@@ -71,7 +71,7 @@ export function OtherTabsHeader({ wide }: { wide: boolean }) {
   const { tab, split: split0, partOpen } = useShownTabs();
   const split = wide ? split0 : undefined;
   return (
-    <div className="tabs" role="tablist" aria-label="Tools">
+    <div className="tabs" role="tablist" aria-label="Panels">
       {stripTabs(partOpen).map((t) => {
         const Ico = TAB_ICON[t];
         return (

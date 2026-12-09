@@ -40,7 +40,7 @@ function score(q: string, text: string): number | undefined {
   return undefined;
 }
 
-const PANES: [PaneId, string][] = [["instrument", "Instrument"], ["bed", "Bed"], ["copilot", "Copilot"], ["other", "Tools"]];
+const PANES: [PaneId, string][] = [["instrument", "Instrument"], ["bed", "Bed"], ["copilot", "Copilot"], ["other", "Panels"]];
 
 function useCommands(): Cmd[] {
   const motion = useMotionBlock();

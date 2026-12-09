@@ -76,8 +76,8 @@ function unescapePath(p: string): string {
   return p.replace(/\x01/g, " ").replace(/\x02/g, "?").replace(/\x03/g, "&").replace(/\x04/g, "!").replace(/\x05/g, "~");
 }
 
-/** "−16.80": two decimals, a real minus sign. */
-const mm = (n: number) => (n < 0 ? `−${(-n).toFixed(2)}` : n.toFixed(2));
+/** "-16.80": two decimals, a plain hyphen so it copies into G-code. */
+const mm = (n: number) => (n < 0 ? `-${(-n).toFixed(2)}` : n.toFixed(2));
 
 function diffText(diffs: OffsetDiff[]): string {
   // "G54 Z −16.80 → −16.95", grouped by slot.

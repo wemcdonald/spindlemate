@@ -418,7 +418,7 @@ function readmeDraft(b: Builder, scan: PartScan, section: ReadmeSection, files: 
           const id = b.nextId();
           const title = titleOf(clauseAt(text, c.at));
           if (expr !== undefined) {
-            const label = `${axis} ${expr.replace(/\bop\w+\./g, "").replace(/-/g, "−")}`;
+            const label = `${axis} ${expr.replace(/\bop\w+\./g, "")}`;
             b.add(adjustOp(id, b.cur.id, title, `wcs.${axis}`, expr, label, "Shown as a change before it's applied."), [ref]);
           } else {
             b.add(adjustOp(id, b.cur.id, title, `wcs.${axis}`, "0", `${axis} change`, `I couldn't tell how much from "${short(m[3]!, 60)}"; fill in the amount.`), [ref], true);

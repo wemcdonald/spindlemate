@@ -70,7 +70,7 @@ describe("built-in routines", () => {
     // bore: start at the centre and probe out, up to radius + 3
     const bore = buildRoutine({ routine: "centerXY", opts: { kind: "bore", x: -100, y: -80, diameter: 20, topZ: -40 } });
     expect(bore.steps.filter((s) => s.gcode[0]!.startsWith("G38.2")).map((s) => s.gcode[0])).toEqual(["G38.2 X-13 F100", "G38.2 X13 F100", "G38.2 Y-13 F100", "G38.2 Y13 F100"]);
-    expect(bore.summary).toMatch(/xPlus − xMinus \+ 2 × 1/);
+    expect(bore.summary).toMatch(/xPlus - xMinus \+ 2 × 1/);
     expect(() => buildRoutine({ routine: "centerXY", opts: { kind: "bore", x: 0, y: 0, diameter: 2, topZ: -40 } })).toThrow(/too small/);
   });
 

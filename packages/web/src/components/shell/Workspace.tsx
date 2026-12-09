@@ -197,7 +197,7 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
         <Pane id="copilot" title="Copilot" icon={<Icon.chat />} rail="v" railContent={<CopilotRail short />} onOpenRail={unfocus}>
           {null}
         </Pane>
-        <Pane id="other" title="Tools" rail="v" railItems={<RailTabs />} onOpenRail={unfocus}>
+        <Pane id="other" title="Panels" rail="v" railItems={<RailTabs />} onOpenRail={unfocus}>
           {null}
         </Pane>
       </div>
@@ -236,7 +236,7 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
         )}
         <Pane
           id="other"
-          title="Tools"
+          title="Panels"
           extra={<OtherTabsHeader wide={wr >= SPLIT_MIN || focus === "other"} />}
           tools={<OtherTools wide={wr >= SPLIT_MIN || focus === "other"} />}
           rail={e.railOther ? "h" : undefined}

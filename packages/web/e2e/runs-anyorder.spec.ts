@@ -70,7 +70,7 @@ async function openPartView(page: Page): Promise<ReturnType<Page["locator"]>> {
   const pv = page.locator(".pv").first();
   for (let i = 0; i < 3; i++) {
     await palette(page, "Open Part");
-    await palette(page, "Focus Tools");
+    await palette(page, "Focus Panels");
     if (await pv.isVisible().catch(() => false)) break;
     await page.waitForTimeout(500);
   }

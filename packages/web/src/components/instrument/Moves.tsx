@@ -169,7 +169,7 @@ export function MoveBy() {
         </label>
       </div>
       <button type="submit" className="small" disabled={why !== undefined || amount === undefined} title={why ?? (actual !== undefined ? `$J ${L}${actual}` : undefined)}>
-        Move {amount !== undefined && actual !== undefined && actual !== 0 ? `${L} ${actual > 0 ? "+" : "−"}${fmt3(Math.abs(actual))}` : ""}
+        Move {amount !== undefined && actual !== undefined && actual !== 0 ? `${L} ${actual > 0 ? "+" : "-"}${fmt3(Math.abs(actual))}` : ""}
       </button>
       {shownNote && <small className={`moveby-note ${shownNote === why ? "warn-t" : ""}`}>{shownNote}</small>}
     </form>

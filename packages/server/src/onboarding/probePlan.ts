@@ -95,7 +95,7 @@ export function probeLinesToPlan(lines: string[], o: { title: string; summary: s
       const name = capName(axis);
       captures.push(name);
       const feed = /\bF\s*([\d.]+)/.exec(up)?.[1];
-      const dir = main ? `${main[1] < 0 ? "−" : "+"}${main[0]}` : "Z";
+      const dir = main ? `${main[1] < 0 ? "-" : "+"}${main[0]}` : "Z";
       const capture: CaptureSpec = { kind: "probe", name, axis };
       push({
         step: {
