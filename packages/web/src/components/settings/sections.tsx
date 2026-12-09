@@ -582,6 +582,20 @@ export function FeaturesSection({ settings }: { settings: PublicSettings }) {
           <span className="dim small">The copilot and MCP agents mark a run's step done or skipped themselves, with what was done. Off: they ask, and you confirm in the Now bar.</span>
         </span>
       </label>
+      <label className="feat-toggle">
+        <input type="checkbox" checked={f.showGcode === true} disabled={busy} onChange={(e) => void put({ ...f, showGcode: e.target.checked })} />
+        <span>
+          <b>Show G-code expanded</b>
+          <span className="dim small">Plan cards and step details show each step's G-code. Off: it stays folded under "G-code" until you open it.</span>
+        </span>
+      </label>
+      <label className="feat-toggle">
+        <input type="checkbox" checked={f.aiCodes !== false} disabled={busy} onChange={(e) => void put({ ...f, aiCodes: e.target.checked })} />
+        <span>
+          <b>Copilot edits and runs code in Parts</b>
+          <span className="dim small">The copilot can edit files in the open Part, run its scripts (Python, uv) in a sandbox that can only write inside the Part's folder, and commit, pull and push. It never moves the machine this way.</span>
+        </span>
+      </label>
       {f.neverSuggest.length > 0 && (
         <div className="never">
           <div className="lbl">Not suggested again</div>

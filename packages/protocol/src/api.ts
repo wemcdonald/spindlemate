@@ -239,6 +239,10 @@ export interface FeatureSettings {
   neverSuggest: string[];
   /** The copilot and MCP agents mark run steps done or skipped themselves; false: they ask in the Now bar. */
   aiMarksSteps: boolean;
+  /** Plan cards and step details show their G-code expanded; false (default): collapsed behind "G-code". */
+  showGcode: boolean;
+  /** The copilot edits files, runs code (sandboxed to the Part's folder) and commits in the open Part's repo. */
+  aiCodes: boolean;
 }
 
 /** Body for `PUT /api/settings/ai`. `apiKey`: omit to keep the stored key, "" to clear it. */

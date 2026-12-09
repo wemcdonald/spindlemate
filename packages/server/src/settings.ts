@@ -56,7 +56,7 @@ const DEFAULTS: { [K in SettingKey]: () => SettingsMap[K] } = {
   mcpTokens: () => [],
   camera: () => ({ source: "z1" }),
   homed: () => undefined,
-  features: () => ({ suggestions: true, neverSuggest: [], aiMarksSteps: false }),
+  features: () => ({ suggestions: true, neverSuggest: [], aiMarksSteps: false, showGcode: false, aiCodes: true }),
 };
 
 export class ValidationError extends Error {}
@@ -330,5 +330,9 @@ function validateFeatures(v: unknown): FeatureSettings {
   if (!Array.isArray(never) || !never.every((x) => typeof x === "string")) throw new ValidationError("features.neverSuggest must be a list of strings");
   const marks = v["aiMarksSteps"] ?? false;
   if (typeof marks !== "boolean") throw new ValidationError("features.aiMarksSteps must be true or false");
-  return { suggestions, neverSuggest: never as string[], aiMarksSteps: marks };
+  const showGcode = v["showGcode"] ?? false;
+  if (typeof showGcode !== "boolean") throw new ValidationError("features.showGcode must be true or false");
+  const aiCodes = v["aiCodes"] ?? true;
+  if (typeof aiCodes !== "boolean") throw new ValidationError("features.aiCodes must be true or false");
+  return { suggestions, neverSuggest: never as string[], aiMarksSteps: marks, showGcode, aiCodes };
 }
