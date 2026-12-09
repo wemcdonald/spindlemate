@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ExpectedFeature, HumanRequest, OffsetDiff } from "@mc/protocol";
+import { useProjectStore } from "../../projectStore.ts";
 import { send } from "../../ws.ts";
 import { isInTol, num } from "./runUtil.ts";
 import "./run.css";
@@ -187,12 +188,38 @@ function Align({ r }: { r: Extract<HumanRequest, { kind: "align" }> }) {
 }
 
 function GateFailed({ r }: { r: Extract<HumanRequest, { kind: "gate_failed" }> }) {
-  const [mode, setMode] = useState<"override" | "scrap" | undefined>(undefined);
+  const [mode, setMode] = useState<"override" | "scrap" | "done" | "redo" | undefined>(undefined);
   const [reason, setReason] = useState("");
+  const process = useProjectStore((s) => {
+    const run = s.runs[r.runId];
+    return run ? s.processes[run.processId] : undefined;
+  });
+  const upTo = process ? process.ops.slice(0, process.ops.findIndex((o) => o.id === r.opId) + 1) : [];
+  const [redoAt, setRedoAt] = useState(r.opId);
   const confirm = () => {
     if (mode === "override") send({ type: "opOverride", ...ref(r), reason: reason.trim() });
     else if (mode === "scrap") send({ type: "pieceScrap", runId: r.runId, piece: r.piece, reason: reason.trim() });
+    else if (mode === "done") send({ type: "opMark", ...ref(r), status: "passed", note: reason.trim() || undefined });
   };
+  if (mode === "redo")
+    return (
+      <div className="rn-ask rn-ask-col rn-ask-bad">
+        <span className="dim small">Start piece {r.piece} over from an earlier step: it and every later step reset (old results stay in the log).</span>
+        <div className="rn-actions">
+          <select className="rn-in rn-in-wide" aria-label="Redo from step" value={redoAt} onChange={(e) => setRedoAt(e.target.value)}>
+            {upTo.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label} {o.title}
+              </option>
+            ))}
+          </select>
+          <button onClick={() => setMode(undefined)}>Cancel</button>
+          <button className="rn-primary" onClick={() => send({ type: "opRedoFrom", runId: r.runId, piece: r.piece, opId: redoAt })}>
+            Redo from there
+          </button>
+        </div>
+      </div>
+    );
   return (
     <div className="rn-ask rn-ask-col rn-ask-bad">
       <ul className="rn-blockers rn-fails">
@@ -203,6 +230,14 @@ function GateFailed({ r }: { r: Extract<HumanRequest, { kind: "gate_failed" }> }
       {mode === undefined ? (
         <div className="rn-actions">
           <button onClick={() => send({ type: "opRetry", ...ref(r) })}>Retry</button>
+          <button title="It got done some other way (a copilot plan, by hand): record it as done and move on" onClick={() => setMode("done")}>
+            Done another way…
+          </button>
+          {upTo.length > 1 && (
+            <button title="Start this piece over from an earlier step (a scrapped board, a bad cut)" onClick={() => setMode("redo")}>
+              Redo from…
+            </button>
+          )}
           <button onClick={() => setMode("override")}>Override…</button>
           <button className="rn-danger" onClick={() => setMode("scrap")}>
             Scrap piece
@@ -213,13 +248,13 @@ function GateFailed({ r }: { r: Extract<HumanRequest, { kind: "gate_failed" }> }
           <input
             className="rn-in rn-in-wide"
             autoFocus
-            placeholder={mode === "override" ? "Reason for override (logged)" : "Reason for scrapping"}
+            placeholder={mode === "override" ? "Reason for override (logged)" : mode === "done" ? "What was done (optional)" : "Reason for scrapping"}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
           <button onClick={() => setMode(undefined)}>Cancel</button>
-          <button className={mode === "scrap" ? "rn-danger" : "rn-primary"} disabled={reason.trim() === ""} onClick={confirm}>
-            {mode === "override" ? "Override" : "Scrap"}
+          <button className={mode === "scrap" ? "rn-danger" : "rn-primary"} disabled={mode !== "done" && reason.trim() === ""} onClick={confirm}>
+            {mode === "override" ? "Override" : mode === "done" ? "Mark done" : "Scrap"}
           </button>
         </div>
       )}

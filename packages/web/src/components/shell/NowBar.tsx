@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import type { Plan, Run } from "@mc/protocol";
 import { useNow } from "../../live.ts";
+import { stopAll } from "../../machine.ts";
+import { planActions } from "../../plans.ts";
 import { useActiveRun, useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { openTab, setPartDrawer, useUi } from "../../ui.ts";
@@ -8,9 +11,10 @@ import { FileChips, FileIcon, useLoaded, YouNext } from "../job/JobStrip.tsx";
 import { currentPiece, nextHumanStep, opSegments, type OpSegment } from "../job/jobInfo.ts";
 import { PartMenu } from "../job/PartMenu.tsx";
 import { RunFileButton } from "../job/RunFile.tsx";
-import { useEscape } from "./Popover.tsx";
+import { Popover, useEscape } from "./Popover.tsx";
 import { ActionButton, attentionItems, type AttentionItem } from "./Attention.tsx";
 import { Icon } from "./icons.tsx";
+import "../run/run.css";
 
 /**
  * The Now bar: the one place to act. Left, the Part and how far through it you are (or the loaded
@@ -114,6 +118,23 @@ function Idle({ partId }: { partId: string | undefined }) {
   const requests = useProjectStore((s) => s.humanRequests);
   const now = useNow();
   if (partId !== undefined) {
+    if (run?.status === "paused") {
+      const op = run.cursor ? process?.ops.find((o) => o.id === run.cursor?.opId) : undefined;
+      return (
+        <>
+          <div className="nb-now idle">
+            <span className="dim small">
+              <b>{run.name}</b> is paused{op ? ` at ${op.label} ${op.title}` : ""}. Nothing waits while it's set aside.
+            </span>
+          </div>
+          <div className="nb-acts">
+            <button className="small primary" title="Carry on with the run where it stopped" onClick={() => send({ type: "runStart", runId: run.id })}>
+              Resume run
+            </button>
+          </div>
+        </>
+      );
+    }
     const next = run ? nextHumanStep(run, process, requests, Math.floor(now / 30000) * 30000) : undefined;
     return (
       <>
@@ -204,6 +225,93 @@ function Progress({ it }: { it: AttentionItem }) {
   );
 }
 
+/** What "Set aside" would drop now: active runs, the copilot's run requests, plans waiting on Will. */
+function useSetAside() {
+  const runs = useProjectStore((x) => x.runs);
+  const requests = useProjectStore((x) => x.humanRequests);
+  const plans = useStore((x) => x.plans);
+  const job = useStore((x) => x.job.phase);
+  const active: Run[] = Object.values(runs).filter((r) => r.status === "active");
+  const asks = requests.filter((r) => r.kind === "mark_op").length;
+  const all = Object.values(plans);
+  // ended without touching the machine: proposed plans, and a plan paused at a confirm (or by a restart)
+  const quiet: Plan[] = all.filter((p) => p.status === "proposed" || (p.status === "paused" && (p.pause?.kind === "confirm" || p.pause?.kind === "restarted")));
+  const loud = all.filter((p) => p.status === "running" || (p.status === "paused" && !quiet.includes(p)));
+  const jobBusy = job !== "idle" && job !== "done" && job !== "failed" && job !== "aborted";
+  return { active, asks, quiet, loud, jobBusy, count: active.length + asks + quiet.length };
+}
+
+/**
+ * "Set aside": Will is doing something else now. One press pauses the active runs where they are,
+ * drops the copilot's waiting run requests, and ends plans that only wait on Will (proposed, or
+ * paused at a confirm). It never moves or stops the machine: what is moving gets its own Stop here.
+ */
+function SetAside() {
+  const sa = useSetAside();
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  if (sa.count === 0 && sa.loud.length === 0) return null;
+  const go = () => {
+    send({ type: "runSetAside" });
+    for (const p of sa.quiet) planActions.cancel(p.id);
+    setOpen(false);
+  };
+  const lines = [
+    ...sa.active.map((r) => `Pause "${r.name}" where it is (Resume carries on)`),
+    ...(sa.asks ? [`Drop ${sa.asks} copilot request${sa.asks === 1 ? "" : "s"} to mark steps`] : []),
+    ...sa.quiet.map((p) => (p.status === "proposed" ? `Discard plan "${p.title}" (not started)` : `Cancel plan "${p.title}" (paused, nothing moving)`)),
+  ];
+  return (
+    <>
+      <button ref={btn} className="ghost small nb-aside" aria-expanded={open} title="Doing something else? Pause what the controller is waiting on, without touching the machine" onClick={() => setOpen(!open)}>
+        Set aside…
+      </button>
+      <Popover anchor={btn} open={open} onClose={() => setOpen(false)} label="Set aside" className="rhpop" align="end" arrow>
+        <div className="rh setaside">
+          <b>Doing something else now?</b>
+          {lines.length > 0 ? (
+            <ul className="setaside-list">
+              {lines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rh-note faint">Nothing is waiting on you.</p>
+          )}
+          <p className="rh-note faint">This doesn't move or stop the machine. Steps already done stay done.</p>
+          {lines.length > 0 && (
+            <div className="btnrow">
+              <button className="primary small" onClick={go}>
+                Set aside
+              </button>
+              <button className="small ghost" onClick={() => setOpen(false)}>
+                Keep it
+              </button>
+            </div>
+          )}
+          {(sa.loud.length > 0 || sa.jobBusy) && (
+            <div className="setaside-stop">
+              <span className="rh-note">
+                {sa.loud.length > 0 ? `Plan "${sa.loud[0]!.title}" is ${sa.loud[0]!.status}` : "A job is on the machine"}: setting aside leaves it alone.
+              </span>
+              <div className="btnrow">
+                {sa.loud.length > 0 && (
+                  <button className="danger small" title="Stop the plan and halt the machine" onClick={() => { planActions.stop(); setOpen(false); }}>
+                    Stop plan
+                  </button>
+                )}
+                <button className="danger small" title="Feed hold, soft reset, and stop any plan" onClick={() => { stopAll(); setOpen(false); }}>
+                  STOP machine
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </Popover>
+    </>
+  );
+}
+
 function DesktopBar() {
   const s = useStore();
   const partId = useProjectStore((x) => x.openPartId);
@@ -238,6 +346,7 @@ function DesktopBar() {
           {open ? "Hide" : `${more.length} more waiting`} {open ? "▴" : "▾"}
         </button>
       )}
+      <SetAside />
       {open && more.length > 0 && <MoreList items={more} />}
     </div>
   );
@@ -294,6 +403,9 @@ function PhoneBar() {
               <MoreList items={more} />
             </>
           )}
+          <div className="nb-acts">
+            <SetAside />
+          </div>
         </div>
       )}
     </div>

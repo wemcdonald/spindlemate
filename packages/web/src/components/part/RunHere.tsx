@@ -101,7 +101,97 @@ export function StepStarter({ run, piece, op, onDone }: { run: Run; piece: numbe
         </button>
         {op.kind === "cut" && <span className="rh-note faint">Its preflight runs first; a failed check stops it.</span>}
       </div>
+      {!running && <StartHere run={run} piece={piece} op={op} onDone={onDone} />}
       {!running && !(rec && DONE.has(rec.status)) && <MarkStep run={run} piece={piece} op={op} onDone={onDone} />}
+      {!running && <RedoFrom run={run} piece={piece} op={op} onDone={onDone} />}
+    </div>
+  );
+}
+
+/** The run's process (the store holds the latest version; open runs follow it). */
+function useRunProcess(run: Run): Process | undefined {
+  return useProjectStore((s) => s.processes[run.processId]);
+}
+
+const busy = (run: Run): boolean => run.pieces.some((t) => t.ops.some((r) => r.status === "running"));
+
+/** Steps before `op` on this piece that aren't done yet, in process order. */
+export function earlierOpen(run: Run, process: Process, piece: number, opId: string): Op[] {
+  const idx = process.ops.findIndex((o) => o.id === opId);
+  if (idx <= 0) return [];
+  return process.ops.slice(0, idx).filter((o) => {
+    const r = recOf(run, piece, o.id);
+    return r !== undefined && !DONE.has(r.status);
+  });
+}
+
+const stepsWord = (n: number) => `${n} earlier step${n === 1 ? "" : "s"}`;
+
+/** "We did those already": mark the earlier steps on this piece done (or skipped) and move the run here, in one go. */
+function StartHere({ run, piece, op, onDone }: { run: Run; piece: number; op: Op; onDone?: (() => void) | undefined }) {
+  const process = useRunProcess(run);
+  if (!process || busy(run)) return null;
+  const before = earlierOpen(run, process, piece, op.id);
+  if (before.length === 0) return null;
+  const go = (earlier: "passed" | "skipped") => {
+    send({ type: "opStartFrom", runId: run.id, piece, opId: op.id, earlier });
+    onDone?.();
+  };
+  const names = before.slice(0, 4).map((o) => o.label).join(", ") + (before.length > 4 ? ` and ${before.length - 4} more` : "");
+  return (
+    <div className="rh-mark">
+      <span className="lbl">Already did the steps before this?</span>
+      <span className="rh-note faint">{names} on piece {piece} aren't done in the run.</span>
+      <div className="btnrow">
+        <button className="small" title={`Record ${names} as done on piece ${piece}, and move the run to ${op.label}`} onClick={() => go("passed")}>
+          Start here: mark the {stepsWord(before.length)} done
+        </button>
+        <button className="small ghost" title={`Leave ${names} out on piece ${piece}, and move the run to ${op.label}`} onClick={() => go("skipped")}>
+          Skip them
+        </button>
+      </div>
+      {MACHINE.has(op.kind) && <span className="rh-note faint">{op.label} still waits for Start.</span>}
+    </div>
+  );
+}
+
+/** "Do it again from here": this step and the later ones on the piece start over (a scrapped board, a bad cut). */
+function RedoFrom({ run, piece, op, onDone }: { run: Run; piece: number; op: Op; onDone?: (() => void) | undefined }) {
+  const process = useRunProcess(run);
+  const [sure, setSure] = useState(false);
+  if (!process || busy(run)) return null;
+  const idx = process.ops.findIndex((o) => o.id === op.id);
+  const touched = process.ops.slice(Math.max(0, idx)).filter((o) => {
+    const r = recOf(run, piece, o.id);
+    return r !== undefined && r.status !== "pending" && !(run.cursor?.piece === piece && run.cursor.opId === o.id && ["ready", "blocked", "awaiting_human"].includes(r.status));
+  });
+  if (touched.length === 0) return null;
+  const go = () => {
+    send({ type: "opRedoFrom", runId: run.id, piece, opId: op.id });
+    onDone?.();
+  };
+  return (
+    <div className="rh-mark">
+      <span className="lbl">Do it again from here?</span>
+      <span className="rh-note faint">
+        Resets {touched.map((o) => o.label).join(", ")} on piece {piece} (the old results stay in the log), and the run goes on from {op.label}.
+      </span>
+      <div className="btnrow">
+        {sure ? (
+          <>
+            <button className="small primary" onClick={go}>
+              Reset {touched.length} step{touched.length === 1 ? "" : "s"}
+            </button>
+            <button className="small ghost" onClick={() => setSure(false)}>
+              Keep them
+            </button>
+          </>
+        ) : (
+          <button className="small" onClick={() => setSure(true)}>
+            Redo from here…
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -129,11 +219,13 @@ function MarkStep({ run, piece, op, onDone }: { run: Run; piece: number; op: Op;
   );
 }
 
-function ShortRun({ process, opIds, what, onDone }: { process: Process; opIds: string[]; what: string; onDone: () => void }) {
+function ShortRun({ process, opIds, what, onDone, startAt }: { process: Process; opIds: string[]; what: string; onDone: () => void; startAt?: Op | undefined }) {
   const [qty, setQty] = useState("1");
   const n = Math.floor(Number(qty));
   const ok = Number.isFinite(n) && n >= 1 && n <= 999;
   const multiSetup = new Set(process.ops.filter((o) => opIds.includes(o.id)).map((o) => o.setupId)).size > 1;
+  const before = startAt ? process.ops.findIndex((o) => o.id === startAt.id) : -1;
+  const fullOrder = process.setups.length >= 2 ? "setup_major" : "piece_major";
   return (
     <div className="rh-short">
       <p className="rh-note">No run is open. Start a short run with only {what}.</p>
@@ -154,6 +246,27 @@ function ShortRun({ process, opIds, what, onDone }: { process: Process; opIds: s
           Start a short run
         </button>
       </div>
+      {startAt && before > 0 && (
+        <div className="rh-mark">
+          <span className="lbl">Or the whole Part, from here</span>
+          <span className="rh-note faint">
+            A full run that begins at {startAt.label}: the {stepsWord(before)} are marked done on piece 1, and the later steps follow in order.
+          </span>
+          <div className="btnrow">
+            <button
+              className="small"
+              disabled={!ok}
+              onClick={() => {
+                send({ type: "runCreate", processId: process.id, quantity: n, order: fullOrder, name: undefined, startAt: { opId: startAt.id, earlier: "passed" } });
+                showPartSection("runs");
+                onDone();
+              }}
+            >
+              Start a full run here
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -169,7 +282,7 @@ export function RunStepButton({ op, process, disabled }: { op: Op; process: Proc
         ▶ Run
       </button>
       <Popover anchor={btn} open={open} onClose={() => setOpen(false)} label={`Run ${op.title}`} className="rhpop" align="end" arrow>
-        {run ? <PiecePick run={run} op={op} onDone={() => setOpen(false)} /> : <ShortRun process={process} opIds={[op.id]} what={`this step (${op.label} ${op.title})`} onDone={() => setOpen(false)} />}
+        {run ? <PiecePick run={run} op={op} onDone={() => setOpen(false)} /> : <ShortRun process={process} opIds={[op.id]} what={`this step (${op.label} ${op.title})`} onDone={() => setOpen(false)} startAt={op} />}
       </Popover>
     </>
   );

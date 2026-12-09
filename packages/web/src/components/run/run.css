@@ -283,3 +283,13 @@ button.rh-run { white-space: nowrap; }
   width: 100%;
   box-sizing: border-box;
 }
+
+/* Now bar: Set aside (pause what waits on Will, never the machine) */
+button.nb-aside { white-space: nowrap; flex: none; }
+.setaside { gap: 6px; }
+.setaside-list { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; }
+.setaside-stop { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line2); }
+
+/* Run lane: a step row opens its starter (start, Start here, mark, redo) */
+.pv-lrow.pick { cursor: pointer; }
+.pv-lrow.pick:hover, .pv-lrow.pick:focus-visible { background: var(--s2); }

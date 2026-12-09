@@ -1,5 +1,5 @@
 import { OpStockChips } from "../tools/StockChips.tsx";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Op, PartDetail, Process, Run, RunOrder, Traveler } from "@mc/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
@@ -14,6 +14,7 @@ import type { PartSection } from "./Overview.tsx";
 import { fmtNum, groupSteps, opDetail, requirementText, tolText } from "./stepModel.ts";
 import { partRuns } from "./usePart.ts";
 import { StepStarter } from "./RunHere.tsx";
+import { Popover } from "../shell/Popover.tsx";
 import "../run/run.css";
 
 /** The run this view follows: the person's pick, else the newest active, paused, then any. */
@@ -192,21 +193,13 @@ function StepLane({ run, process, go }: { run: Run; process: Process; go: (s: Pa
   const group = groups.find((g) => g.items.some((it) => it.op.id === curId)) ?? groups[0];
   const piece = pieceOf(run, run.cursor?.piece) ?? run.pieces.find((p) => p.status === "in_progress");
   const bench = process.ops.map((op, index) => ({ op, index })).filter(({ op }) => isBenchOp(op));
+  const live = run.status !== "done" && run.status !== "aborted";
   const row = ({ op, index }: { op: Op; index: number }) => {
     const rec = recordFor(piece, op.id);
     const isCur = op.id === curId;
     const st = stepState(rec, isCur, index === curIdx + 1);
     const info = actorInfo(op, cleanStreak(op.id, process.id, runList));
-    return (
-      <li key={op.id} className={`pv-lrow ${st.cls}`}>
-        <span className="pv-n mono">{index + 1}</span>
-        <span className="pv-lrow-t" title={opDetail(op)}>
-          {op.title}
-        </span>
-        <ActorChip op={op} info={info} />
-        <span className="pv-lrow-s mono">{st.text}</span>
-      </li>
-    );
+    return <LaneRow key={op.id} run={run} piece={piece?.pieceNo} op={op} index={index} st={st} info={info} live={live} />;
   };
   return (
     <section className="pv-lane" aria-label="Steps of this setup">
@@ -236,6 +229,47 @@ function StepLane({ run, process, go }: { run: Run; process: Process; go: (s: Pa
         </div>
       )}
     </section>
+  );
+}
+
+/** A step in the lane: click it to start it, jump the run to it ("Start here"), mark it, or redo from it. */
+function LaneRow({ run, piece, op, index, st, info, live }: { run: Run; piece: number | undefined; op: Op; index: number; st: { text: string; cls: string }; info: ReturnType<typeof actorInfo>; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLLIElement>(null);
+  const can = live && piece !== undefined && run.pieces.some((t) => t.pieceNo === piece && t.ops.some((r) => r.opId === op.id));
+  return (
+    <li
+      ref={ref}
+      className={`pv-lrow ${st.cls}${can ? " pick" : ""}`}
+      {...(can
+        ? {
+            role: "button",
+            tabIndex: 0,
+            title: `${op.title}: start it, jump the run here, mark it done, or redo from it`,
+            onClick: () => setOpen(!open),
+            onKeyDown: (e: React.KeyboardEvent) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setOpen(!open);
+              }
+            },
+          }
+        : {})}
+    >
+      <span className="pv-n mono">{index + 1}</span>
+      <span className="pv-lrow-t" title={opDetail(op)}>
+        {op.title}
+      </span>
+      <ActorChip op={op} info={info} />
+      <span className="pv-lrow-s mono">{st.text}</span>
+      {can && piece !== undefined && (
+        <Popover anchor={ref} open={open} onClose={() => setOpen(false)} label={`${op.label} ${op.title}`} className="rhpop" align="end" arrow>
+          <div className="rh" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <StepStarter run={run} piece={piece} op={op} onDone={() => setOpen(false)} />
+          </div>
+        </Popover>
+      )}
+    </li>
   );
 }
 
@@ -428,6 +462,11 @@ function RunControls({ run }: { run: Run }) {
   const live = run.status === "active" || run.status === "paused";
   return (
     <>
+      {(run.status === "done" || run.status === "aborted") && (
+        <button className="small" title="Bring this run back, paused: carry on where it stopped, or redo steps from the board" onClick={() => send({ type: "runReopen", runId: run.id })}>
+          Reopen run
+        </button>
+      )}
       {run.status === "draft" && (
         <button className="small primary" onClick={() => send({ type: "runStart", runId: run.id })}>
           Start run
@@ -555,6 +594,14 @@ export function Runs({ part, process, go }: { part: PartDetail; process: Process
         {run && (
           <span className={`pv-pill ${run.status}`}>
             {run.status === "active" ? "running" : run.status} · {run.pieces.filter((p) => p.status === "done").length}/{run.quantity}
+          </span>
+        )}
+        {run && runProcess && runProcess.version > run.processVersion && (run.status === "active" || run.status === "paused" || run.status === "draft") && (
+          <span className="pv-pill">
+            on v{run.processVersion}, steps are v{runProcess.version}{" "}
+            <button className="link small" title="Move the run to the latest steps; steps already done stay done" onClick={() => send({ type: "runAdoptProcess", runId: run.id, version: undefined })}>
+              use v{runProcess.version}
+            </button>
           </span>
         )}
         <span className="sp" />
