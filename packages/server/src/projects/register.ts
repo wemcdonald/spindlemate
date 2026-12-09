@@ -80,11 +80,8 @@ export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsW
       if (id === p.agents.openPart && p.parts.exists(id)) broadcast({ type: "part", part: await p.parts.detail(id) });
     }),
   );
-  p.parts.on("process", (proc) => {
-    broadcast({ type: "process", process: proc });
-    const behind = p.runs.open().filter((r) => r.processId === proc.id && r.processVersion < proc.version);
-    for (const r of behind) notify("info", `New process version ${proc.version} for ${proc.name}`, `Run "${r.name}" stays on v${r.processVersion} until you adopt the new version.`);
-  });
+  // open runs follow the new version themselves (RunEngine.followProcess) and say so
+  p.parts.on("process", (proc) => broadcast({ type: "process", process: proc }));
   p.runs.on("run", (run) => broadcast({ type: "run", run }));
   p.runs.on("requests", (requests) => broadcast({ type: "humanRequests", requests }));
   p.runs.on("notify", notify);
@@ -194,7 +191,24 @@ export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsW
         case "runCreate": {
           const run = p.runs.createRun({ processId: m.processId, quantity: m.quantity, order: m.order, name: m.name, scope: m.scope });
           reply({ type: "run", run });
-          if (m.start) await p.runs.startRun(run.id);
+          if (m.startAt) await p.runs.startFrom(run.id, 1, m.startAt.opId, m.startAt.earlier, "ui");
+          else if (m.start) await p.runs.startRun(run.id);
+          return true;
+        }
+        case "opStartFrom":
+          await p.runs.startFrom(m.runId, m.piece, m.opId, m.earlier, "ui");
+          return true;
+        case "opRedoFrom":
+          await p.runs.redoFrom(m.runId, m.piece, m.opId, "ui");
+          return true;
+        case "runReopen":
+          await p.runs.reopenRun(m.runId, "ui");
+          return true;
+        case "runSetAside": {
+          const r = await p.runs.setAside("ui");
+          const what = [r.paused.length ? `Paused ${r.paused.join(", ")}` : "", r.dropped ? `dropped ${r.dropped} waiting request${r.dropped === 1 ? "" : "s"}` : ""].filter(Boolean).join("; ");
+          const still = r.stillRunning.length ? ` A step is still running in ${r.stillRunning.join(", ")}: Stop halts the machine.` : "";
+          reply({ type: "notify", level: "info", title: "Set aside", body: `${what || "Nothing was waiting"}. The machine wasn't touched.${still} Resume a run from its Part.` });
           return true;
         }
         case "runFocus":

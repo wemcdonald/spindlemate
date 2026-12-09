@@ -375,7 +375,7 @@ async function updateProcess(p: Projects, partId: string, patch: ProcessPatch, b
       version: saved.version,
       unchanged: saved.version === cur.version,
       steps: saved.ops.length,
-      note: behind.length ? `Runs on older versions keep theirs until Will adopts v${saved.version}: ${behind.map((r) => `${r.name} (v${r.processVersion})`).join(", ")}.` : undefined,
+      note: behind.length ? `Open runs move to v${saved.version} (steps already done stay done; a run with a step running moves after it ends): ${behind.map((r) => `${r.name} (was v${r.processVersion})`).join(", ")}.` : undefined,
     };
   } catch (e) {
     if (e instanceof ProcessError) throw new Error(`Not saved. ${e.issues.join(" ")}`);
@@ -423,7 +423,7 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
     ),
     tool(
       "process_update",
-      `Change the open Part's saved process when Will asks: A probe step's built-in routine is one of ${ROUTINE_IDS.join(", ")} (centerXY finds a round boss or bore centre), checked when it saves. edit, add, remove or reorder steps, rename setups or change their work origin (WCS slot). Every value a step produces needs a human name: labels: { top_z: \"Bar top Z\" }. A cut whose file stores probe touches in work origin slots declares them: stores: { crown_x55: { label: \"Crown height at X55, A0°\", from: \"G59.Z\" } }; they are read back when the file ends. Saved at once as a new version (process.yaml committed on the controller branch, same checks as the Steps editor; a change that wouldn't load is refused with the problem). Runs keep their version until Will adopts the new one. Doesn't move the machine.`,
+      `Change the open Part's saved process when Will asks: A probe step's built-in routine is one of ${ROUTINE_IDS.join(", ")} (centerXY finds a round boss or bore centre), checked when it saves. edit, add, remove or reorder steps, rename setups or change their work origin (WCS slot). Every value a step produces needs a human name: labels: { top_z: \"Bar top Z\" }. A cut whose file stores probe touches in work origin slots declares them: stores: { crown_x55: { label: \"Crown height at X55, A0°\", from: \"G59.Z\" } }; they are read back when the file ends. Saved at once as a new version (process.yaml committed on the controller branch, same checks as the Steps editor; a change that wouldn't load is refused with the problem). Open runs of the process move to the new version, keeping the steps already done. Doesn't move the machine.`,
       z.object({ partId: z.string().optional(), ...processPatchFields }),
       async (i, conv) => {
         const id = i.partId ?? partFor(conv);
@@ -469,6 +469,40 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
         const r = await p.runs.mark(i.opId, i.status, i.reason, "copilot", { runId: i.runId, piece: i.piece });
         return r.marked ? { marked: r, note: `Recorded as ${i.status}; the run moved on.` } : { asked: r, note: "Waiting for Will to confirm in the Now bar." };
       },
+    ),
+    tool(
+      "run_start_from",
+      "Jump a run in at a step: every unfinished earlier step on the piece is recorded as done (or skipped) in one go, and the run moves to this step (a machine step still waits for Start). Use it when Will says the earlier steps are already done (\"we did 1-4, start at 5\"). Only works when Settings lets agents mark steps; otherwise it says so: then tell Will to open the step (Part → Steps → ▶ Run on it) and press \"Start here\". No open run? Will starts one there with the same button.",
+      z.object({
+        opId: z.string().min(1),
+        earlier: z.enum(["passed", "skipped"]).default("passed").describe("How to record the earlier steps: passed = done already; skipped = not needed"),
+        reason: z.string().max(300).optional().describe("What was done before (recorded on the earlier steps)"),
+        runId: z.string().optional(),
+        piece: z.number().int().min(1).optional(),
+      }),
+      async (i, conv) => {
+        const run = v.resolveRun(i.runId, partFor(conv));
+        const piece = i.piece ?? run.cursor?.piece ?? run.pieces.find((t) => t.status !== "done" && t.status !== "scrapped")?.pieceNo ?? 1;
+        const r = await p.runs.startFrom(run.id, piece, i.opId, i.earlier, "copilot", i.reason);
+        return { runId: run.id, piece, at: i.opId, markedEarlier: r.marked };
+      },
+    ),
+    tool(
+      "run_redo_from",
+      "Redo a run from a step: that step and every later one on the piece start over (old results stay in the log), and the run moves to it. Use it when Will scraps the work or says a step has to be done again (\"it cut too deep, redo from the probe\"). Reopens a finished or ended run. Doesn't move the machine.",
+      z.object({ opId: z.string().min(1), runId: z.string().optional(), piece: z.number().int().min(1).optional() }),
+      async (i, conv) => {
+        const run = v.resolveRun(i.runId, partFor(conv));
+        const piece = i.piece ?? run.cursor?.piece ?? 1;
+        const r = await p.runs.redoFrom(run.id, piece, i.opId, "copilot");
+        return { runId: run.id, piece, at: i.opId, reset: r.reset };
+      },
+    ),
+    tool(
+      "run_set_aside",
+      "Will is doing something else now (\"stop that\", \"forget the run for now\"): pause every active run where it is and drop your waiting run requests. Never moves or stops the machine; a step already running keeps going (a running plan is stopped with Stop, by Will). Resume is Will's, in the Part.",
+      z.object({}),
+      async () => p.runs.setAside("copilot"),
     ),
     tool(
       "run_next_op",

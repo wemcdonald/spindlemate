@@ -339,6 +339,8 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   /** Copilot's "this step was done / skip it" notes, waiting for Will (mark_op requests). */
   private marks = new Map<string, { status: "passed" | "skipped"; reason: string; by: Actor }>();
   private startedBy = new SavedMap<string, Actor>(() => this.saveInflight());
+  /** Runs to move to their process's latest version once their running step ends. */
+  private followPending = new Set<string>();
   /** The setup of the last machine step started (for "is that setup mounted?"). In memory only. */
   private lastMachineSetup: { processId: string; setupId: string; name: string } | undefined;
   /** Cuts whose setup's work origin read 0 when last checked: the warning text, by op key. */
@@ -480,7 +482,11 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   resolveStep(opId: string, runId?: string | undefined, piece?: number | undefined): { runId: string; piece: number } {
     const runs = runId ? [this.mustOpen(runId)] : this.open().filter((r) => (r.status === "active" || r.status === "paused") && this.processOf(r).ops.some((o) => o.id === opId)).sort((a, b) => b.updatedAt - a.updatedAt);
     const run = runs[0];
-    if (!run) throw new Error(`No open run has a step ${opId}`);
+    if (!run) {
+      const last = runId ? undefined : this.list(20).find((r) => this.deps.processes.get(r.processId, r.processVersion)?.ops.some((o) => o.id === opId));
+      const was = last ? ` The last run with it, "${last.name}", is ${last.status}.` : "";
+      throw new Error(`No open run has a step ${opId}.${was} Will can start a run at that step (Part → Steps → ▶ Run on the step → Start here), or reopen the last one.`);
+    }
     if (!this.processOf(run).ops.some((o) => o.id === opId)) throw new Error(`Run ${run.name} has no step ${opId}`);
     const p = piece ?? run.cursor?.piece ?? run.pieces.find((t) => t.status !== "done" && t.status !== "scrapped")?.pieceNo;
     if (p === undefined) throw new Error(`Run ${run.name} has no piece left`);
@@ -541,6 +547,143 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     });
   }
 
+  /**
+   * "Start here": the earlier steps on this piece were done before (or aren't needed). Every
+   * unfinished earlier step is recorded as done (or skipped) in one go, then the run moves to this
+   * step. Machine steps still wait for Start. An agent may only do this when Settings lets agents
+   * mark steps; otherwise Will does it in the UI.
+   */
+  startFrom(runId: string, piece: number, opId: string, earlier: "passed" | "skipped", by: Actor, note?: string | undefined): Promise<{ marked: string[] }> {
+    if (by !== "ui" && this.deps.aiMarksSteps?.() !== true)
+      return Promise.reject(new Error("Will starts a run part-way himself: on the step, ▶ Run → \"Start here\" (it marks the earlier steps done). Tell him which step to pick."));
+    return this.serial(runId, async () => {
+      const run = this.mustOpen(runId);
+      const proc = this.processOf(run);
+      const idx = proc.ops.findIndex((o) => o.id === opId);
+      if (idx < 0) throw new Error(`No step ${opId} in ${proc.name} v${proc.version}`);
+      const trav = run.pieces.find((t) => t.pieceNo === piece);
+      if (!trav) throw new Error(`No piece ${piece} in run ${run.name}`);
+      if (!trav.ops.some((r) => r.opId === opId)) throw new Error(`${proc.ops[idx]!.label} isn't in run ${run.name}`);
+      if (this.busy(run)) throw new Error("A step is running in this run; wait for it to finish (or stop it) first");
+      const why = note?.trim() || (earlier === "passed" ? `Done before the run started at ${proc.ops[idx]!.label}` : `Skipped: the run started at ${proc.ops[idx]!.label}`);
+      const marked: string[] = [];
+      const now = Date.now();
+      for (const o of proc.ops.slice(0, idx)) {
+        const rec = trav.ops.find((r) => r.opId === o.id);
+        if (!rec || FINISHED.has(rec.status)) continue;
+        const key = keyOf(runId, piece, o.id);
+        rec.status = earlier;
+        rec.note = why;
+        rec.startedAt ??= now;
+        rec.finishedAt = now;
+        this.marks.delete(key);
+        this.adhoc.delete(key);
+        this.adjusts.delete(key);
+        this.preflights.delete(key);
+        this.startedBy.delete(key);
+        marked.push(`${o.label} ${o.title}`);
+        this.log(earlier === "passed" ? "run.op.passed" : "run.op.skipped", { runId, piece, opId: o.id, by, marked: true, reason: why });
+      }
+      if (trav.status === "pending") trav.status = "in_progress";
+      this.log("run.started_from", { runId, piece, opId, earlier, marked: marked.length, by });
+      await this.moveTo(run, piece, opId, by);
+      return { marked };
+    });
+  }
+
+  /**
+   * "Redo from here": this step and every later one on the piece start over (a scrapped board, a
+   * cut that went wrong). Their old results are logged, the piece is live again, and the run moves
+   * to this step. A finished or ended run is reopened first.
+   */
+  redoFrom(runId: string, piece: number, opId: string, by: Actor): Promise<{ reset: string[] }> {
+    return this.serial(runId, async () => {
+      if (!this.runs.has(runId)) this.reopenNow(runId, by);
+      const run = this.mustOpen(runId);
+      const proc = this.processOf(run);
+      const idx = proc.ops.findIndex((o) => o.id === opId);
+      if (idx < 0) throw new Error(`No step ${opId} in ${proc.name} v${proc.version}`);
+      const trav = run.pieces.find((t) => t.pieceNo === piece);
+      if (!trav) throw new Error(`No piece ${piece} in run ${run.name}`);
+      if (this.busy(run)) throw new Error("A step is running in this run; wait for it to finish (or stop it) first");
+      const reset: string[] = [];
+      for (const o of proc.ops.slice(idx)) {
+        const rec = trav.ops.find((r) => r.opId === o.id);
+        if (!rec || rec.status === "pending") continue;
+        const key = keyOf(runId, piece, o.id);
+        this.log("run.op.reset", { runId, piece, opId: o.id, by, previous: rec.status, values: rec.values });
+        Object.assign(rec, freshRecord(o.id), { planIds: rec.planIds, offsetChanges: rec.offsetChanges });
+        this.preflights.delete(key);
+        this.adjusts.delete(key);
+        this.adhoc.delete(key);
+        this.marks.delete(key);
+        reset.push(`${o.label} ${o.title}`);
+      }
+      if (trav.status === "scrapped") trav.notes.push(`Back in the run: redone from ${proc.ops[idx]!.label}`);
+      if (trav.status !== "in_progress") trav.status = "in_progress";
+      // the cursor may sit on a step just reset to pending: moveTo starts it over either way
+      if (run.cursor && run.cursor.piece === piece && proc.ops.findIndex((o) => o.id === run.cursor!.opId) >= idx) run.cursor = undefined;
+      this.log("run.redo_from", { runId, piece, opId, reset: reset.length, by });
+      await this.moveTo(run, piece, opId, by);
+      return { reset };
+    });
+  }
+
+  /** Bring a done or ended run back, paused: to redo steps or carry on where it stopped. */
+  reopenRun(runId: string, by: Actor): Promise<Run> {
+    return this.serial(runId, async () => {
+      if (this.runs.has(runId)) return this.runs.get(runId)!;
+      return this.reopenNow(runId, by);
+    });
+  }
+
+  private reopenNow(runId: string, by: Actor): Run {
+    const run = this.get(runId);
+    if (!run) throw new Error(`No run ${runId}`);
+    if (run.status !== "done" && run.status !== "aborted") throw new Error(`Run ${run.name} is ${run.status}`);
+    this.processOf(run); // its process version must still be known
+    const was = run.status;
+    run.status = "paused";
+    run.cursor = undefined;
+    this.runs.set(run.id, run);
+    this.log("run.reopened", { runId, was, by });
+    this.touch(run);
+    return run;
+  }
+
+  /**
+   * "Set aside": Will is doing something else now. Every active run pauses where it is (its steps
+   * keep their state; Resume carries on) and the copilot's waiting run requests (mark this step,
+   * apply this adjustment) are dropped. Nothing touches the machine: a step already running keeps
+   * running, and Stop is what halts motion.
+   */
+  async setAside(by: Actor): Promise<{ paused: string[]; dropped: number; stillRunning: string[] }> {
+    const paused: string[] = [];
+    const stillRunning: string[] = [];
+    let dropped = 0;
+    for (const run of this.open()) {
+      await this.serial(run.id, async () => {
+        if (!this.runs.has(run.id)) return;
+        for (const m of [this.marks, this.adhoc] as Map<string, unknown>[])
+          for (const k of [...m.keys()])
+            if (k.startsWith(`${run.id}|`)) {
+              m.delete(k);
+              dropped++;
+            }
+        if (this.busy(run)) stillRunning.push(run.name);
+        if (run.status === "active") {
+          run.status = "paused";
+          paused.push(run.name);
+          this.log("run.paused", { runId: run.id, by, setAside: true });
+        }
+        this.touch(run);
+      });
+    }
+    this.log("run.set_aside", { by, paused, dropped, stillRunning });
+    this.refresh();
+    return { paused, dropped, stillRunning };
+  }
+
   /** Record a step as done (values and gates as if the run had done it) or skipped, then move the run on. */
   private async markOp(c: Ctx, status: "passed" | "skipped", note: string, values: Record<string, number>, planId: string | undefined, by: Actor): Promise<void> {
     if (planId && !c.rec.planIds.includes(planId)) c.rec.planIds.push(planId);
@@ -555,13 +698,16 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       else this.touch(c.run);
       return;
     }
-    if (c.run.status === "active") return this.finishOp(c, values);
-    // a paused run: record it without moving the cursor
+    // A plan's captures are checked like the run's own; a step marked done by hand has nothing to check.
+    if (c.run.status === "active" && (planId !== undefined || Object.keys(values).length > 0)) return this.finishOp(c, values);
     Object.assign(c.rec.values, values);
     c.rec.status = "passed";
     c.rec.finishedAt = Date.now();
-    this.log("run.op.passed", this.tag(c, { values: c.rec.values, by }));
-    this.touch(c.run);
+    this.startedBy.delete(c.key);
+    this.adjusts.delete(c.key);
+    this.log("run.op.passed", this.tag(c, { values: c.rec.values, by, marked: true }));
+    if (c.run.status === "active") await this.advance(c.run);
+    else this.touch(c.run); // a paused run: record it without moving the cursor
   }
 
   /** A plan that said which step it does ended cleanly: that step is done, with the plan's captures. */
@@ -683,6 +829,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       if (this.jobWatch?.runId === id) this.jobWatch = undefined;
       for (const k of [...this.adhoc.keys()]) if (k.startsWith(`${id}|`)) this.adhoc.delete(k);
       for (const k of [...this.marks.keys()]) if (k.startsWith(`${id}|`)) this.marks.delete(k);
+      this.followPending.delete(id);
       this.log("run.aborted", { runId: id });
       if (busy) this.emit("notify", "warning", "Run aborted", "A machine action was still running; it keeps going. Use Stop to halt the machine.");
       this.touch(run);
@@ -691,22 +838,61 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     });
   }
 
-  /** Move a run to a newer process version (the human chose to adopt it). */
+  /** Move a run to another process version (undefined = latest). Steps already done stay done. */
   adoptProcess(runId: string, version: number | undefined): Promise<Run> {
     return this.serial(runId, async () => {
       const run = this.mustOpen(runId);
       if (run.pieces.some((t) => t.ops.some((r) => r.status === "running"))) throw new Error("An op is running; adopt the new process version after it finishes");
       const next = version === undefined ? this.deps.processes.latest(run.processId) : this.deps.processes.get(run.processId, version);
       if (!next) throw new Error(`No process ${run.processId} v${version ?? "latest"}`);
-      if (next.version === run.processVersion) return run;
+      await this.adoptNow(run, next);
+      return run;
+    });
+  }
+
+  /**
+   * A new version of a process was saved (Steps editor, copilot, a pull): its open runs follow it,
+   * keeping the steps already done. A run with a step running follows once that step ends.
+   */
+  followProcess(next: Process): void {
+    for (const run of this.open()) {
+      if (run.processId !== next.id || run.processVersion >= next.version) continue;
+      if (this.busy(run)) {
+        this.followPending.add(run.id);
+        this.emit("notify", "info", `${run.name}: moves to v${next.version} after the running step`, "Steps already done stay done.");
+        continue;
+      }
+      void this.serial(run.id, () => this.followNow(run.id)).catch((e: unknown) => this.log("run.follow_failed", { runId: run.id, error: (e as Error).message }));
+    }
+  }
+
+  private busy(run: Run): boolean {
+    return run.pieces.some((t) => t.ops.some((r) => r.status === "running"));
+  }
+
+  private async followNow(runId: string): Promise<void> {
+    this.followPending.delete(runId);
+    const run = this.runs.get(runId);
+    const next = run ? this.deps.processes.latest(run.processId) : undefined;
+    if (!run || !next || next.version <= run.processVersion || this.busy(run)) return;
+    const from = run.processVersion;
+    await this.adoptNow(run, next);
+    this.emit("notify", "info", `${run.name} now follows v${next.version}`, `It was on v${from}. Steps already done stay done; the rest use the new steps.`);
+  }
+
+  private async adoptNow(run: Run, next: Process): Promise<void> {
+    const runId = run.id;
+    {
+      if (next.version === run.processVersion) return;
       const from = run.processVersion;
+      const inScope = (o: Op) => !run.scope || run.scope.includes(o.id);
       for (const t of run.pieces) {
         const byId = new Map(t.ops.map((r) => [r.opId, r]));
-        const kept = next.ops.map((o) => {
+        const kept = next.ops.filter(inScope).map((o) => {
           const r = byId.get(o.id);
           return r && (FINISHED.has(r.status) || t.status === "scrapped") ? r : (r ?? freshRecord(o.id));
         });
-        const history = t.ops.filter((r) => !next.ops.some((o) => o.id === r.opId) && FINISHED.has(r.status));
+        const history = t.ops.filter((r) => !next.ops.some((o) => o.id === r.opId && inScope(o)) && FINISHED.has(r.status));
         t.ops = [...kept, ...history];
         for (const r of t.ops) if (!FINISHED.has(r.status) && r.status !== "pending" && t.status !== "scrapped") Object.assign(r, freshRecord(r.opId));
       }
@@ -717,8 +903,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       this.log("run.adopted", { runId, from, to: next.version });
       await this.ensureCursor(run);
       this.touch(run);
-      return run;
-    });
+    }
   }
 
   // ---------- op actions (from the UI, copilot or MCP) ----------
@@ -1030,7 +1215,13 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   private async advance(run: Run): Promise<void> {
     const proc = this.processOf(run);
     for (const t of run.pieces) if (t.status !== "scrapped" && t.ops.every((r) => FINISHED.has(r.status))) t.status = "done";
+    const was = run.cursor;
     run.cursor = this.nextCursor(run, proc);
+    // a step marked done elsewhere moved the run: the step it was on goes back to waiting its turn
+    if (was && !(run.cursor && run.cursor.piece === was.piece && run.cursor.opId === was.opId)) {
+      const rec = run.pieces.find((t) => t.pieceNo === was.piece)?.ops.find((r) => r.opId === was.opId);
+      if (rec && proc.ops.some((o) => o.id === was.opId)) this.leave(this.ctx(run.id, was.piece, was.opId));
+    }
     if (!run.cursor) {
       this.complete(run);
       return;
@@ -1896,6 +2087,10 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     this.persist(run);
     this.emit("run", run);
     this.refresh();
+    if (this.followPending.has(run.id) && !this.busy(run)) {
+      this.followPending.delete(run.id);
+      void this.serial(run.id, () => this.followNow(run.id)).catch((e: unknown) => this.log("run.follow_failed", { runId: run.id, error: (e as Error).message }));
+    }
   }
 
   private persist(run: Run): void {

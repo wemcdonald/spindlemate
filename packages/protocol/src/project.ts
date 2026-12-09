@@ -476,7 +476,8 @@ export type ProjectClientMessage =
   | { type: "partPush"; partId: string }
   | { type: "partFact"; partId: string; text: string; tags: string[] }
   | { type: "processSave"; process: Process }
-  | { type: "runCreate"; processId: string; quantity: number; order: RunOrder; name: string | undefined; scope?: string[] | undefined; start?: boolean | undefined }
+  /** `startAt`: begin at this step, marking the earlier ones done (or skipped) on the first piece ("jump in at step 5"). */
+  | { type: "runCreate"; processId: string; quantity: number; order: RunOrder; name: string | undefined; scope?: string[] | undefined; start?: boolean | undefined; startAt?: { opId: string; earlier: "passed" | "skipped" } | undefined }
   /** Suggested next steps stay in this setup / these pieces until they're done ("Run setup"). */
   | { type: "runFocus"; runId: string; setupId: string | undefined; pieces: number[] | undefined }
   /** What starting this step now assumes: the server answers with an opCheck message. */
@@ -498,6 +499,14 @@ export type ProjectClientMessage =
   | { type: "opRetry"; runId: string; piece: number; opId: string }
   /** Will marks a step done or skipped by hand (`note`: what was done, optional). */
   | { type: "opMark"; runId: string; piece: number; opId: string; status: "passed" | "skipped"; note: string | undefined }
+  /** Start here: mark every unfinished earlier step on this piece done (or skipped), then move the run to this step. */
+  | { type: "opStartFrom"; runId: string; piece: number; opId: string; earlier: "passed" | "skipped" }
+  /** Redo from here: reset this step and every later one on this piece, then move the run to it (reopens a finished run). */
+  | { type: "opRedoFrom"; runId: string; piece: number; opId: string }
+  /** Set aside: pause every active run and drop the copilot's waiting run requests. Never moves or stops the machine. */
+  | { type: "runSetAside" }
+  /** Bring a finished or ended run back (paused), to redo or carry on with it. */
+  | { type: "runReopen"; runId: string }
   /** Answer a copilot's mark_op request. */
   | { type: "opMarkAnswer"; runId: string; piece: number; opId: string; ok: boolean }
   | { type: "pieceScrap"; runId: string; piece: number; reason: string }

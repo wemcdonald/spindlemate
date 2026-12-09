@@ -561,19 +561,119 @@ describe("RunEngine", () => {
     await expect(t.projects.runs.proposeAdjustment(run.id, [{ target: "G54.Z", delta: 80, label: "silly" }], "x", "copilot")).rejects.toThrow(/implausibly large/);
   });
 
-  it("adopting a new process version resets the remaining ops only", async () => {
+  it("an open run follows a new process version, resetting the remaining ops only", async () => {
     const t = await setup({ process: "name: V\nops:\n  - { id: op10, title: A, kind: manual, checklist: [a] }\n  - { id: op20, title: B, kind: manual, checklist: [b] }\n" });
     const run = t.projects.runs.createRun({ processId: t.processId, quantity: 2, order: "piece_major", name: undefined });
     await t.projects.runs.startRun(run.id);
     await t.projects.runs.checklistDone(run.id, 1, "op10");
-    await t.projects.parts.commitFiles(t.partId, { "process.yaml": "name: V\nops:\n  - { id: op10, title: A, kind: manual, checklist: [a] }\n  - { id: op15, title: New, kind: manual, checklist: [n] }\n  - { id: op20, title: B, kind: manual, checklist: [b2] }\n" }, "v2");
     const v1 = run.processVersion;
+    await t.projects.parts.commitFiles(t.partId, { "process.yaml": "name: V\nops:\n  - { id: op10, title: A, kind: manual, checklist: [a] }\n  - { id: op15, title: New, kind: manual, checklist: [n] }\n  - { id: op20, title: B, kind: manual, checklist: [b2] }\n" }, "v2");
     expect(t.projects.processes.latest(t.processId)?.version).toBe(v1 + 1);
-    expect(t.projects.runs.get(run.id)!.processVersion).toBe(v1); // stays until adopted
-    await t.projects.runs.adoptProcess(run.id, undefined);
+    // the open run follows the new version by itself
+    await t.projects.runs.idle(run.id);
     const after = t.projects.runs.get(run.id)!;
     expect(after.processVersion).toBe(v1 + 1);
     expect(after.pieces[0]!.ops.map((o) => `${o.opId}:${o.status}`)).toEqual(["op10:passed", "op15:awaiting_human", "op20:pending"]);
     expect(after.cursor).toEqual({ piece: 1, opId: "op15" });
+  });
+
+  it("a scoped (short) run that follows a new version keeps only its own steps", async () => {
+    const yaml = (extra: string) => `name: V\nops:\n  - { id: op10, title: A, kind: manual, checklist: [a] }\n  - { id: op20, title: B, kind: manual, checklist: [b${extra}] }\n  - { id: op30, title: C, kind: manual, checklist: [c] }\n`;
+    const t = await setup({ process: yaml("") });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined, scope: ["op20"] });
+    await t.projects.runs.startRun(run.id);
+    const v1 = run.processVersion;
+    await t.projects.parts.commitFiles(t.partId, { "process.yaml": yaml(", b2") }, "v2");
+    await t.projects.runs.idle(run.id);
+    const after = t.projects.runs.get(run.id)!;
+    expect(after.processVersion).toBe(v1 + 1);
+    expect(after.pieces[0]!.ops.map((o) => o.opId)).toEqual(["op20"]);
+  });
+
+  it("Start here: the earlier steps are marked done in one go, and the run moves to the step", async () => {
+    const t = await setup();
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    // an agent can't, unless Settings lets agents mark steps
+    await expect(t.projects.runs.startFrom(run.id, 1, "op40", "passed", "copilot")).rejects.toThrow(/Start here/);
+    const r = await t.projects.runs.startFrom(run.id, 1, "op40", "passed", "ui");
+    expect(r.marked).toEqual(["Op 10 Chuck the bar", "Op 20 Chuck it straight", "Op 30 Probe the top"]);
+    const got = t.projects.runs.get(run.id)!;
+    expect(got.status).toBe("active");
+    expect(got.cursor).toEqual({ piece: 1, opId: "op40" });
+    expect(got.pieces[0]!.ops.map((o) => `${o.opId}:${o.status}`).slice(0, 4)).toEqual(["op10:passed", "op20:passed", "op30:passed", "op40:awaiting_human"]);
+    expect(got.pieces[0]!.ops[0]!.note).toMatch(/Done before the run started at Op 40/);
+    expect(req(t, run.id)).toMatchObject({ kind: "measure", opId: "op40" });
+    // skipping instead, further on: only the unfinished ones change
+    await t.projects.runs.startFrom(run.id, 1, "op60", "skipped", "ui");
+    const again = t.projects.runs.get(run.id)!.pieces[0]!.ops;
+    expect(again.map((o) => `${o.opId}:${o.status}`).slice(0, 6)).toEqual(["op10:passed", "op20:passed", "op30:passed", "op40:skipped", "op50:skipped", "op60:awaiting_human"]);
+  });
+
+  it("Mark done by hand records the step without checking its gates (nothing measured it)", async () => {
+    const t = await setup();
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    await t.projects.runs.checklistDone(run.id, 1, "op10");
+    // op20 has passIf "magnitude <= 0.05": a hand mark has no magnitude, and must not fail on it
+    await t.projects.runs.mark("op20", "passed", "Dialled in by hand", "ui", { runId: run.id, piece: 1 });
+    const got = t.projects.runs.get(run.id)!;
+    expect(got.pieces[0]!.ops.find((o) => o.opId === "op20")).toMatchObject({ status: "passed", note: "Dialled in by hand" });
+    expect(got.cursor?.opId).toBe("op30");
+  });
+
+  it("marking a later step done while the run waits on another puts the waiting step back to pending", async () => {
+    const t = await setup({ process: "name: V\nops:\n  - { id: op10, title: A, kind: manual, checklist: [a] }\n  - { id: op20, title: B, kind: manual, checklist: [b] }\n" });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    await t.projects.runs.gotoOp(run.id, 1, "op20", "ui", { acknowledge: true });
+    expect(t.projects.runs.get(run.id)!.pieces[0]!.ops.map((o) => o.status)).toEqual(["pending", "awaiting_human"]);
+    await t.projects.runs.mark("op20", "passed", "", "ui", { runId: run.id, piece: 1 });
+    const got = t.projects.runs.get(run.id)!;
+    expect(got.cursor?.opId).toBe("op10");
+    expect(got.pieces[0]!.ops.map((o) => o.status)).toEqual(["awaiting_human", "passed"]);
+  });
+
+  it("Redo from here: that step and the later ones start over; a finished or ended run reopens", async () => {
+    const t = await setup({ process: "name: V\nops:\n  - { id: op10, title: A, kind: manual, checklist: [a] }\n  - { id: op20, title: B, kind: manual, checklist: [b] }\n  - { id: op30, title: Good?, kind: check, question: Is it good? }\n" });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    await t.projects.runs.checklistDone(run.id, 1, "op10");
+    await t.projects.runs.checklistDone(run.id, 1, "op20");
+    await t.projects.runs.checkAnswer(run.id, 1, "op30", false); // "This is scrap"
+    expect(t.projects.runs.get(run.id)!.pieces[0]!.ops[2]!.status).toBe("failed");
+    const r = await t.projects.runs.redoFrom(run.id, 1, "op10", "ui");
+    expect(r.reset).toEqual(["Op 10 A", "Op 20 B", "Op 30 Good?"]);
+    let got = t.projects.runs.get(run.id)!;
+    expect(got.cursor).toEqual({ piece: 1, opId: "op10" });
+    expect(got.pieces[0]!.ops.map((o) => o.status)).toEqual(["awaiting_human", "pending", "pending"]);
+    // ended runs come back too
+    await t.projects.runs.abortRun(run.id);
+    await t.projects.runs.redoFrom(run.id, 1, "op20", "copilot");
+    got = t.projects.runs.get(run.id)!;
+    expect(got.status).toBe("active");
+    expect(got.cursor).toEqual({ piece: 1, opId: "op20" });
+    expect(t.projects.runs.open().map((x) => x.id)).toContain(run.id);
+  });
+
+  it("Set aside: active runs pause where they are and the copilot's waiting requests go; Resume carries on", async () => {
+    const t = await setup();
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    t.projects.runs.requestMark("op20", "skipped", "Probed by hand", "copilot");
+    expect(t.projects.runs.requests().length).toBe(2); // the checklist + the mark request
+    const r = await t.projects.runs.setAside("ui");
+    expect(r).toMatchObject({ paused: [run.name], dropped: 1, stillRunning: [] });
+    expect(t.projects.runs.get(run.id)!.status).toBe("paused");
+    expect(t.projects.runs.requests()).toEqual([]);
+    await t.projects.runs.startRun(run.id);
+    expect(t.projects.runs.get(run.id)!.cursor).toEqual({ piece: 1, opId: "op10" });
+    expect(req(t, run.id)).toMatchObject({ kind: "checklist", opId: "op10" });
+  });
+
+  it("no open run: marking a step says how to start one there", async () => {
+    const t = await setup();
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: "Board 1" });
+    await t.projects.runs.abortRun(run.id);
+    expect(() => t.projects.runs.requestMark("op20", "passed", "done", "copilot")).toThrow(/"Board 1", is aborted.*Start here/);
   });
 });

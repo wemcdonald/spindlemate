@@ -2,7 +2,7 @@
  * Parts / Process / Run module wiring. `createProjects` builds the stores, the run engine, the AI
  * lock and the per-part agents; main.ts plugs the result into the copilot, MCP and the WS app.
  */
-import type { Plan } from "@mc/protocol";
+import type { Plan, Process } from "@mc/protocol";
 import type { Store } from "../store.js";
 import { AiLockService, sameHolder, type AiHolder } from "./aiLock.js";
 import { PartAgents } from "./agents.js";
@@ -57,6 +57,9 @@ export function createProjects(d: ProjectsDeps): Projects {
     ...(d.aiMarksSteps ? { aiMarksSteps: d.aiMarksSteps } : {}),
     ...(d.onStatus ? { onStatus: d.onStatus } : {}),
   });
+  // open runs follow a new version of their process (steps already done stay done)
+  const engine = runs;
+  parts.on("process", (proc: Process) => engine.followProcess(proc));
   let agents: PartAgents | undefined;
   /** The holder still has a plan proposed, running or paused: the lock must not expire under it. */
   const busy = (h: AiHolder): boolean =>
