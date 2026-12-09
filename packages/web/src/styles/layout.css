@@ -342,6 +342,10 @@ body.resizing-y * {
   align-items: center;
   gap: 10px;
 }
+/* the Part menu sits beside the file it would turn into a Part, and never shrinks away */
+.nb-now.idle > .part-menu-btn {
+  flex: none;
+}
 .nb-title {
   font-size: 14px;
   display: -webkit-box;
