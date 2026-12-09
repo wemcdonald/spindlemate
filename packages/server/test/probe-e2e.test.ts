@@ -79,7 +79,7 @@ describe("probing routines end-to-end (fake-z1 + real classifier + executor)", (
     expect(verdicts[0]).toBe("Requirement::auto");
     expect(verdicts[1]).toBe("Retract:auto");
     expect(verdicts[2]).toBe("Move:auto");
-    expect(verdicts[3]).toBe("Rapid:confirm");
+    expect(verdicts[3]).toBe("Lower:confirm");
     expect(verdicts[4]).toBe("Probe:confirm");
     expect(p.steps.map((s) => s.gcode.join(";"))).toContain("G10 L20 P0 Z0");
     expect(p.steps.some((s) => s.gcode.some((g) => /G10 L20 P[1-9]/.test(g)))).toBe(false);

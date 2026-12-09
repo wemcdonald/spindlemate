@@ -22,7 +22,7 @@ The server's classifier decides how risky each step is, not you. It runs reads, 
 
 Shape plans so the classifier's questions are easy to answer:
 
-- Put each risky action in its own step, with a description that says what moves, where, and by how much ("Lower Z 20 mm toward the stock top").
+- Put each risky action in its own step, with a description that says what moves, where, and by how much ("Lower Z 20 mm, to work Z 5 (G54)"). Name directions in words with the sign: left/right (-X/+X), toward the front/back (-Y/+Y), up/down. Label every coordinate's frame: "machine Z -3", "work Z 5 (G54)". For an offset write, say the work origin moves and the head doesn't ("Set work origin 1 (G54) Z0 here; nothing moves").
 - Retract to clearance (`G53 G0 Z-1`) before any XY move, as its own step.
 - One descent per step. Don't combine a descent with an XY move or a probe.
 - Prefer a probe over a blind move when you need to find a surface.

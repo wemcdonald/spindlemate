@@ -619,7 +619,7 @@ export function FeaturesSection({ settings }: { settings: PublicSettings }) {
           on={settings.ai.hasApiKey}
         />
         <FeatureRow name="Parts and runs" what="Keep a job's files, setups and steps so you can make it again, with a piece count and a traveler per piece." status={parts > 0 ? `${parts} Part${parts === 1 ? "" : "s"}` : "no Parts yet"} on={parts > 0} />
-        <FeatureRow name="Camera" what="Watch the bed through the Z1's built-in camera (More → Camera)." status="Z1 camera" on={true} />
+        <FeatureRow name="Camera" what="Watch the bed through the Z1's built-in camera (the Camera tab)." status="Z1 camera" on={true} />
         <FeatureRow name="MCP access" what="Let outside AI agents read the machine and propose plans, each with its own token (see MCP access below)." status={tokens > 0 ? `${tokens} token${tokens === 1 ? "" : "s"}` : "no tokens"} on={tokens > 0} />
         <FeatureRow name="Notifications" what="An alert on your phone when a run needs you." status="not yet" on={undefined} />
       </ul>

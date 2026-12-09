@@ -22,6 +22,13 @@ import type { PlanInput, StepInput } from "@mc/protocol";
 
 const f3 = (n: number) => Number(n.toFixed(3)).toString();
 
+/** "right (+X)", "toward the front (-Y)": the Z1's axes as Will sees them from the front. */
+function dirWord(axis: string, sign: number): string {
+  if (axis === "X") return sign > 0 ? "right (+X)" : "left (-X)";
+  if (axis === "Y") return sign > 0 ? "toward the back (+Y)" : "toward the front (-Y)";
+  return sign > 0 ? `up (+${axis})` : `down (-${axis})`;
+}
+
 export interface ClearanceOpts {
   /** Machine Z for safe XY travel. Default -1 (top of travel). */
   clearanceZ?: number;
@@ -34,7 +41,7 @@ const retract = (clearanceZ: number): StepInput => ({
 });
 
 const travelXY = (x: number, y: number): StepInput => ({
-  description: `Move to X${f3(x)} Y${f3(y)} (machine) at clearance`,
+  description: `Move at safe height to machine X${f3(x)} Y${f3(y)}`,
   gcode: [`G90 G53 G0 X${f3(x)} Y${f3(y)}`],
   risk: "low",
 });
@@ -91,7 +98,7 @@ export function probeZ(o: ProbeZOpts): PlanInput {
   if (o.x !== undefined && o.y !== undefined) steps.push(travelXY(o.x, o.y));
   if (o.rapidDown && o.rapidDown > 0) {
     steps.push({
-      description: `Rapid down ${f3(o.rapidDown)} mm toward the stock`,
+      description: `Lower quickly ${f3(o.rapidDown)} mm, to machine Z ${f3(cz - o.rapidDown)}`,
       gcode: [`G90 G53 G0 Z${f3(cz - o.rapidDown)}`],
       expect: "Probe tip still above the stock",
       risk: "high",
@@ -105,7 +112,7 @@ export function probeZ(o: ProbeZOpts): PlanInput {
     risk: "high",
   });
   if (o.zeroWcs) steps.push(...zeroSteps(o.zeroWcs, { Z: 0 }, "at the contact point"));
-  steps.push({ description: "Back off 2 mm", gcode: ["G91 G0 Z2", "G90"], risk: "low" });
+  steps.push({ description: "Back off 2 mm up", gcode: ["G91 G0 Z2", "G90"], risk: "low" });
   steps.push(retract(cz));
   return {
     title: `Probe Z${o.zeroWcs ? ` and zero ${o.zeroWcs}` : ""}`,
@@ -162,13 +169,13 @@ export function cornerXY(o: CornerOpts): PlanInput {
     retract(cz),
     travelXY(o.cornerX - so, yMid),
     { description: `Lower beside the left face to Z${f3(zProbe)} (machine)`, gcode: [`G90 G53 G0 Z${f3(zProbe)}`], risk: "high", expect: "Probe is left of the stock, below its top" },
-    { description: `Probe +X up to ${f3(max)} mm`, gcode: [`G38.2 X${f3(max)} F${feed}`], capture: { kind: "probe", name: "leftX", axis: "x" }, risk: "high" },
-    { description: "Back off 2 mm in X", gcode: ["G91 G0 X-2", "G90"], risk: "low" },
+    { description: `Probe right (+X) up to ${f3(max)} mm`, gcode: [`G38.2 X${f3(max)} F${feed}`], capture: { kind: "probe", name: "leftX", axis: "x" }, risk: "high" },
+    { description: "Back off 2 mm left (-X)", gcode: ["G91 G0 X-2", "G90"], risk: "low" },
     retract(cz),
     travelXY(xMid, o.cornerY - so),
     { description: `Lower in front of the front face to Z${f3(zProbe)} (machine)`, gcode: [`G90 G53 G0 Z${f3(zProbe)}`], risk: "high", expect: "Probe is in front of the stock, below its top" },
-    { description: `Probe +Y up to ${f3(max)} mm`, gcode: [`G38.2 Y${f3(max)} F${feed}`], capture: { kind: "probe", name: "frontY", axis: "y" }, risk: "high" },
-    { description: "Back off 2 mm in Y", gcode: ["G91 G0 Y-2", "G90"], risk: "low" },
+    { description: `Probe toward the back (+Y) up to ${f3(max)} mm`, gcode: [`G38.2 Y${f3(max)} F${feed}`], capture: { kind: "probe", name: "frontY", axis: "y" }, risk: "high" },
+    { description: "Back off 2 mm toward the front (-Y)", gcode: ["G91 G0 Y-2", "G90"], risk: "low" },
     retract(cz),
   ];
   return {
@@ -203,7 +210,7 @@ export function rotaryRunout(o: RotaryRunoutOpts): PlanInput {
   for (const a of angles) {
     steps.push({ description: `Rotate A to ${f3(a)}° (Z at clearance)`, gcode: [`G0 A${f3(a)}`], risk: "medium", expect: "Bar turns; nothing near the probe" });
     if (o.rapidDown && o.rapidDown > 0) {
-      steps.push({ description: `Rapid down ${f3(o.rapidDown)} mm toward the bar`, gcode: [`G90 G53 G0 Z${f3(cz - o.rapidDown)}`], expect: "Probe tip still above the bar", risk: "high" });
+      steps.push({ description: `Lower quickly ${f3(o.rapidDown)} mm, to machine Z ${f3(cz - o.rapidDown)}`, gcode: [`G90 G53 G0 Z${f3(cz - o.rapidDown)}`], expect: "Probe tip still above the bar", risk: "high" });
     }
     steps.push({ description: `Probe down up to ${f3(o.maxDepth)} mm at A${f3(a)}°`, gcode: [`G38.2 Z-${f3(o.maxDepth)} F${feed}`], capture: { kind: "probe", name: `h${f3(a).replace(/[^\d]/g, "_")}`, axis: "z" }, risk: "high" });
     steps.push(retract(cz));
@@ -278,12 +285,12 @@ export function centerXY(o: CenterOpts): PlanInput {
       expect: boss ? `Probe is ${f3(so)} mm outside the ${sd.label}, below the top` : "Probe is inside the bore, clear of the wall",
     });
     steps.push({
-      description: `Probe ${toward > 0 ? "+" : "−"}${sd.axis} up to ${f3(travel)} mm to the ${sd.label}`,
+      description: `Probe ${dirWord(sd.axis, toward)} up to ${f3(travel)} mm to the ${sd.label}`,
       gcode: [`G38.2 ${sd.axis}${f3(toward * travel)} F${feed}`],
       capture: { kind: "probe", name: sd.name, axis: sd.axis === "X" ? "x" : "y" },
       risk: "high",
     });
-    steps.push({ description: `Back off 2 mm in ${sd.axis}`, gcode: [`G91 G0 ${sd.axis}${f3(-toward * 2)}`, "G90"], risk: "low" });
+    steps.push({ description: `Back off 2 mm ${dirWord(sd.axis, -toward)}`, gcode: [`G91 G0 ${sd.axis}${f3(-toward * 2)}`, "G90"], risk: "low" });
     steps.push(retract(cz));
   }
   const what = boss ? "boss" : "bore";

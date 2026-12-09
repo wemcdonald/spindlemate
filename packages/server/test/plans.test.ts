@@ -437,7 +437,7 @@ describe("PlanService", () => {
     await until(() => p.status === "paused");
     expect(p.steps[0]!.status).toBe("done"); // read-only step ran while stale
     expect(p.pause).toMatchObject({ kind: "link_lost", step: 1 });
-    expect(p.pause?.kind === "link_lost" && p.pause.message).toMatch(/^stale: last status 4\.\d+s ago/);
+    expect(p.pause?.kind === "link_lost" && p.pause.message).toMatch(/^The machine stopped reporting \(last status 4\.\d+s ago\)/);
     expect(driver.sent).not.toContain("G53 G0 Z-1");
     svc.continue(p.id); // still stale: pauses again, nothing sent
     await until(() => p.status === "paused");
