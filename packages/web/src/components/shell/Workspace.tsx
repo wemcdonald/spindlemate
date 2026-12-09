@@ -7,12 +7,13 @@ import { BedControls } from "../bed/BedControls.tsx";
 import { CopilotBody, CopilotHeader } from "../copilot/CopilotPanel.tsx";
 import { InstrumentBody } from "../instrument/Instrument.tsx";
 import { PartDrawer } from "../job/JobStrip.tsx";
-import { OtherBody, OtherTabsHeader, OtherTools, SPLIT_MIN, useShownTabs } from "../other/OtherPane.tsx";
+import { OtherBody, OtherTabsHeader, OtherTools, RailTabs, SPLIT_MIN } from "../other/OtherPane.tsx";
+import { isPlanPending } from "../../plans.ts";
+import { Icon } from "./icons.tsx";
 import { SheetHost } from "./Overlays.tsx";
 import { Pane } from "./Pane.tsx";
 import { Splitter } from "./Splitter.tsx";
 import type { ViewportMode } from "./useViewport.ts";
-import { TAB_LABEL } from "../../ui.ts";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -20,24 +21,46 @@ function InstrumentRail() {
   const z = useStore((s) => s.status?.wpos.z);
   const st = useStore((s) => s.status?.state);
   return (
-    <>
+    <span className="rstat">
       Z {fmt3(z)} · {st?.toUpperCase() ?? "---"}
-    </>
+    </span>
   );
 }
 
 function BedRail() {
   const w = useStore((s) => s.status?.wpos);
-  return <>X {fmt3(w?.x)} Y {fmt3(w?.y)}</>;
+  return (
+    <span className="rstat">
+      X {fmt3(w?.x)} Y {fmt3(w?.y)}
+    </span>
+  );
 }
 
-function CopilotRail() {
+/** Copilot's one-line status when collapsed: thinking, a plan waiting, or the last thing said. */
+function CopilotRail({ short }: { short?: boolean }) {
   const unread = useUi((s) => s.copilotUnread);
   const running = useStore((s) => s.turnRunning);
+  const waiting = useStore((s) => Object.values(s.plans).some((p) => p.status === "proposed"));
+  const active = useStore((s) => Object.values(s.plans).some((p) => p.status !== "proposed" && isPlanPending(p)));
+  const count = useStore((s) => s.messages.filter((m) => m.role === "user" || m.role === "assistant").length);
+  const last = useStore((s) => {
+    for (let i = s.messages.length - 1; i >= 0; i--) {
+      const m = s.messages[i];
+      if (m && (m.role === "assistant" || m.role === "user")) return `${m.role === "user" ? "You: " : ""}${m.text.replace(/\s+/g, " ").trim()}`;
+    }
+    return undefined;
+  });
+  const state = running ? "thinking…" : waiting ? "plan waiting for you" : active ? "plan running" : unread ? "new message" : undefined;
+  let text: string;
+  if (short) text = state ?? (count > 0 ? `${count} msg` : "");
+  else {
+    const parts = [count > 0 ? `${count} message${count === 1 ? "" : "s"}` : "No messages yet", state ?? last];
+    text = parts.filter(Boolean).join(" · ");
+  }
   return (
     <>
-      {unread && <span className="unread" aria-label="unread messages" />}
-      {running ? "thinking…" : unread ? "new message" : ""}
+      {(unread || waiting) && <span className="unread" aria-label={waiting ? "plan waiting" : "unread messages"} />}
+      <span className="rstat">{text}</span>
     </>
   );
 }
@@ -82,7 +105,6 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
   // while a draft sheet covers Instrument + Bed, ignore focus (it would turn them into rails)
   const focus = useUi((s) => (sheet ? undefined : s.focus));
   const tabletOpen = useUi((s) => s.tabletInstrumentOpen);
-  const { tab } = useShownTabs();
   const ws = useRef<HTMLElement>(null);
   const right = useRef<HTMLDivElement>(null);
   const [wsWidth, setWsWidth] = useState(1400);
@@ -169,16 +191,16 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
 
   let rightCol: ReactNode;
   if (e.railRight) {
+    // the whole right column collapsed (Instrument or Bed focused): Copilot above the tool group
     rightCol = (
-      <section className="pane rail rail-v pane-right" aria-label="Copilot and tools (collapsed)">
-        <button className="railbtn" onClick={unfocus} aria-label="Open Copilot" title="Open Copilot">
-          <span className="rt">COPILOT</span>
-          <span className="rmini"><CopilotRail /></span>
-        </button>
-        <button className="railbtn" onClick={unfocus} aria-label={`Open ${TAB_LABEL[tab]}`} title={`Open ${TAB_LABEL[tab]}`}>
-          <span className="rt">{TAB_LABEL[tab].toUpperCase()}</span>
-        </button>
-      </section>
+      <div className="right-rail">
+        <Pane id="copilot" title="Copilot" icon={<Icon.chat />} rail="v" railContent={<CopilotRail short />} onOpenRail={unfocus}>
+          {null}
+        </Pane>
+        <Pane id="other" title="Tools" rail="v" railItems={<RailTabs />} onOpenRail={unfocus}>
+          {null}
+        </Pane>
+      </div>
     );
   } else {
     rightCol = (
@@ -186,12 +208,14 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
         <Pane
           id="copilot"
           title="Copilot"
+          icon={<Icon.chat />}
           extra={<CopilotHeader />}
           rail={e.railCopilot ? "h" : undefined}
           railContent={<CopilotRail />}
+          expandIcon="down"
           onOpenRail={() => (focus ? unfocus() : patchLayout({ peekCopilot: false }))}
           onCollapse={focus === undefined && !e.railOther ? () => patchLayout({ peekCopilot: true }) : undefined}
-          collapseIcon="down"
+          collapseIcon="up"
           bodyClass="copilot-body"
         >
           <CopilotBody />
@@ -212,11 +236,12 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
         )}
         <Pane
           id="other"
-          title={TAB_LABEL[tab]}
+          title="Tools"
           extra={<OtherTabsHeader wide={wr >= SPLIT_MIN || focus === "other"} />}
           tools={<OtherTools wide={wr >= SPLIT_MIN || focus === "other"} />}
           rail={e.railOther ? "h" : undefined}
-          railContent={null}
+          railItems={<RailTabs />}
+          expandIcon="up"
           onOpenRail={() => (focus ? unfocus() : patchLayout({ peekOther: false }))}
           onCollapse={focus === undefined && !e.railCopilot ? () => patchLayout({ peekOther: true }) : undefined}
           collapseIcon="down"
@@ -233,6 +258,7 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
       <Pane
         id="instrument"
         title="Instrument"
+        icon={<Icon.machine />}
         rail={e.railI ? "v" : undefined}
         railContent={<InstrumentRail />}
         onOpenRail={openI}
@@ -243,7 +269,7 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
       </Pane>
       {canDragI ? splitterI : <div className="split-gap" />}
       {e.railBed ? (
-        <Pane id="bed" title="Bed" rail="v" railContent={<BedRail />} onOpenRail={unfocus}>
+        <Pane id="bed" title="Bed" icon={<Icon.bed />} rail="v" railContent={<BedRail />} onOpenRail={unfocus}>
           {null}
         </Pane>
       ) : (

@@ -121,7 +121,7 @@ export function PhoneMain() {
         {m === "more" && (
           <section className="pane pane-other" aria-label="Tools">
             <div className="pane-h">
-              <OtherTabsHeader wide={false} all />
+              <OtherTabsHeader wide={false} />
             </div>
             <div className="body other-body">
               <OtherBody forceSingle />

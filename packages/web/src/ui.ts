@@ -16,12 +16,10 @@ export type ThemeChoice = "light" | "dark" | "system";
 export type BedView = "top" | "front" | "3d";
 export type LayerId = "stock" | "plan" | "toolpath" | "origins" | "probe" | "limits" | "model";
 
-/** Side tabs always on the strip. */
-export const CORE_TABS: readonly OtherTab[] = ["files", "console", "journal", "tools"];
-/** Side tabs under "More". */
-export const MORE_TABS: readonly OtherTab[] = ["probe", "camera"];
-/** Every side tab. "part" only shows while a Part is open. */
-export const OTHER_TABS: readonly OtherTab[] = [...CORE_TABS, "part", ...MORE_TABS];
+/** Side tabs, in strip order. All of them sit on the strip (no "More" menu since 2026-12-08). */
+export const CORE_TABS: readonly OtherTab[] = ["files", "console", "journal", "tools", "probe", "camera"];
+/** Every side tab. "part" only shows while a Part is open, and then it comes first. */
+export const OTHER_TABS: readonly OtherTab[] = ["part", ...CORE_TABS];
 export const TAB_LABEL: Record<OtherTab, string> = {
   files: "Files",
   console: "Console",
@@ -32,14 +30,17 @@ export const TAB_LABEL: Record<OtherTab, string> = {
   part: "Part",
 };
 
-/** Tabs the strip shows: the core ones, plus Part while one is open. */
+/**
+ * Tabs the strip shows: every tool, with Part first while one is open (first, so a narrow column
+ * never scrolls it out of sight).
+ */
 export function stripTabs(partOpen: boolean): OtherTab[] {
-  return partOpen ? [...CORE_TABS, "part"] : [...CORE_TABS];
+  return partOpen ? ["part", ...CORE_TABS] : [...CORE_TABS];
 }
 
-/** Every tab that can be shown right now (phone More lists them all). */
+/** Every tab that can be shown right now. Same as the strip. */
 export function availableTabs(partOpen: boolean): OtherTab[] {
-  return [...stripTabs(partOpen), ...MORE_TABS];
+  return stripTabs(partOpen);
 }
 
 /** The tab actually shown: a saved "part" tab falls back to Files while no Part is open. */

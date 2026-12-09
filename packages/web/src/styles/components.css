@@ -867,22 +867,49 @@
   color: var(--text);
   border-bottom-color: var(--line2);
 }
-.tab .caret {
-  margin-left: 5px;
-  font-size: 10px;
-  color: var(--faint);
-}
-.more-tab {
-  flex: none;
-  margin-right: 2px;
-}
-.tab.part-tab::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--run);
+.tab .ico {
+  width: 14px;
+  height: 14px;
   margin-right: 6px;
+  color: var(--dim);
+}
+.tab.on .ico {
+  color: var(--accent);
+}
+.tab.part-tab {
+  flex: none;
+}
+.tab.part-tab .ico {
+  color: var(--run);
+}
+/* a narrow column: the tabs you aren't on shrink to their icons (names stay for screen readers),
+   so all seven fit and Part, first, is never scrolled out of sight */
+.pane-other .pane-h {
+  container-type: inline-size;
+}
+@container (max-width: 680px) {
+  .tab:not(.on) .tab-l {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tab:not(.on) .ico {
+    margin-right: 0;
+  }
+  .tab:not(.on) .tab-badge {
+    margin-left: 3px;
+  }
+  .tab {
+    padding: 0 9px;
+  }
+}
+@container (max-width: 380px) {
+  .tab {
+    padding: 0 7px;
+  }
 }
 .other-body {
   display: flex;

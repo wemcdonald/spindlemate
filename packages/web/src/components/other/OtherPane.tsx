@@ -1,11 +1,10 @@
 import { useCuttingTools } from "../../cuttingTools.ts";
 import { ToolList } from "../tools/ToolList.tsx";
-import { useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useProjectStore } from "../../projectStore.ts";
-import { availableTabs, MORE_TABS, patchLayout, stripTabs, TAB_LABEL, useUi, visibleTab, type OtherTab } from "../../ui.ts";
+import { availableTabs, openTab, patchLayout, stripTabs, TAB_LABEL, useUi, visibleTab, type OtherTab } from "../../ui.ts";
 import { PartView } from "../part/PartView.tsx";
 import { Icon } from "../shell/icons.tsx";
-import { Popover } from "../shell/Popover.tsx";
 import { CameraPanel } from "./CameraPanel.tsx";
 import { FilesPanel } from "./FilesPanel.tsx";
 import { Journal } from "./Journal.tsx";
@@ -53,57 +52,29 @@ function choose(t: OtherTab, tab: OtherTab, split: OtherTab | undefined): void {
   patchLayout(split === t ? { split: tab, tab: t } : { tab: t });
 }
 
-function MoreMenu({ current, split }: { current: OtherTab; split: OtherTab | undefined }) {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const inMore = MORE_TABS.includes(current);
-  const label = inMore ? TAB_LABEL[current] : "More";
-  return (
-    <>
-      <button
-        ref={btn}
-        className={`tab more-tab ${inMore ? "on" : ""} ${split !== undefined && MORE_TABS.includes(split) ? "on2" : ""}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Probe, Camera and Settings"
-        onClick={() => setOpen(!open)}
-      >
-        {label}
-        <span className="caret" aria-hidden="true">▾</span>
-      </button>
-      <Popover anchor={btn} open={open} onClose={() => setOpen(false)} role="menu" label="More tools" className="menu">
-        {MORE_TABS.map((t) => (
-          <button
-            key={t}
-            role="menuitemradio"
-            aria-checked={current === t}
-            className={`menu-item ${current === t ? "cur" : ""}`}
-            onClick={() => {
-              choose(t, current, split);
-              setOpen(false);
-            }}
-          >
-            <span>{TAB_LABEL[t]}</span>
-            {split === t && <span className="faint small">split</span>}
-          </button>
-        ))}
-      </Popover>
-    </>
-  );
-}
+/** Each side tab's icon: on the strip, and alone on the collapsed strip and narrow columns. */
+export const TAB_ICON: Record<OtherTab, () => JSX.Element> = {
+  part: Icon.part,
+  files: Icon.file,
+  console: Icon.terminal,
+  journal: Icon.journal,
+  tools: Icon.cutter,
+  probe: Icon.probe,
+  camera: Icon.camera,
+};
 
 /**
- * Tab strip for the Other pane header: Files, Console, Journal (and Part while one is open), with
- * Probe and Camera under More. `all` lists every tab inline (phone).
+ * Tab strip for the Other pane header: Part first while one is open, then Files, Console, Journal,
+ * Tools, Probe and Camera. In a narrow column the tabs you aren't on shrink to their icons.
  */
-export function OtherTabsHeader({ wide, all }: { wide: boolean; all?: boolean }) {
+export function OtherTabsHeader({ wide }: { wide: boolean }) {
   const { tab, split: split0, partOpen } = useShownTabs();
   const split = wide ? split0 : undefined;
-  const tabs = all ? availableTabs(partOpen) : stripTabs(partOpen);
   return (
-    <>
-      <div className="tabs" role="tablist" aria-label="Tools">
-        {tabs.map((t) => (
+    <div className="tabs" role="tablist" aria-label="Tools">
+      {stripTabs(partOpen).map((t) => {
+        const Ico = TAB_ICON[t];
+        return (
           <button
             key={t}
             role="tab"
@@ -112,12 +83,34 @@ export function OtherTabsHeader({ wide, all }: { wide: boolean; all?: boolean })
             className={`tab ${tab === t ? "on" : ""} ${split === t ? "on2" : ""} ${t === "part" ? "part-tab" : ""}`}
             onClick={() => choose(t, tab, split)}
           >
-            {TAB_LABEL[t]}
+            <Ico />
+            <span className="tab-l">{TAB_LABEL[t]}</span>
             {t === "tools" && <ToolsOut />}
           </button>
-        ))}
-      </div>
-      {!all && <MoreMenu current={tab} split={split} />}
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The collapsed Other pane: every tab as a button (icon and name), so the strip reads as the
+ * whole tool group, not just the tab that was showing. A click opens the pane on that tab.
+ */
+export function RailTabs() {
+  const { tab, partOpen } = useShownTabs();
+  return (
+    <>
+      {stripTabs(partOpen).map((t) => {
+        const Ico = TAB_ICON[t];
+        return (
+          <button key={t} className={`rtab ${tab === t ? "on" : ""} ${t === "part" ? "part-tab" : ""}`} onClick={() => openTab(t)} title={`Open ${TAB_LABEL[t]}`}>
+            <Ico />
+            <span className="rtab-l">{TAB_LABEL[t]}</span>
+            {t === "tools" && <ToolsOut />}
+          </button>
+        );
+      })}
     </>
   );
 }

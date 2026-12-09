@@ -90,11 +90,9 @@ test("Copilot section: provider, models (the known ones offline), thinking, key 
   }
 });
 
-test("plan approval sits under Safety, for every plan; the More menu no longer has Settings", async ({ page }) => {
+test("plan approval sits under Safety, for every plan; the side tabs don't hold Settings", async ({ page }) => {
   await open(page, "light");
-  await page.getByRole("button", { name: /^More/ }).click();
-  await expect(page.getByRole("menu", { name: "More tools" }).getByRole("menuitemradio")).toHaveText(["Probe", "Camera"]);
-  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools", "Probe", "Camera"]);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("main", { name: "Settings" });
   await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Safety/ }).click();

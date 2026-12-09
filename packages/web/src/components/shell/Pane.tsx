@@ -4,11 +4,15 @@ import { Icon } from "./icons.tsx";
 
 /**
  * A workspace region: header (title, extra controls, focus ⤢) + scrolling body. Double-click the
- * header to focus. When `rail` is set the pane is drawn as a live peek rail instead.
+ * header to focus. When `rail` is set the pane is drawn collapsed: a strip that says what it is
+ * (icon and name), how it is doing (`railContent`, one line), any shortcuts into it (`railItems`)
+ * and an explicit expand button. Every pane collapses the same way.
  */
 export function Pane(props: {
   id: PaneId;
   title: string;
+  /** icon for the collapsed strip */
+  icon?: ReactNode;
   /** subtitle next to the title */
   sub?: ReactNode;
   /** controls in the header (tabs, view toggles) */
@@ -17,10 +21,15 @@ export function Pane(props: {
   tools?: ReactNode;
   /** optional collapse-to-rail control */
   onCollapse?: (() => void) | undefined;
-  collapseIcon?: "left" | "down";
+  collapseIcon?: "left" | "down" | "up";
   /** draw as a rail: "v" vertical strip, "h" horizontal header strip */
   rail?: "v" | "h" | undefined;
+  /** one-line status shown on the collapsed strip */
   railContent?: ReactNode;
+  /** buttons shown on the collapsed strip after the status (e.g. a pane's tabs) */
+  railItems?: ReactNode;
+  /** which way the strip opens: "down" (strip at the top), "up" (at the bottom), "right" (vertical) */
+  expandIcon?: "down" | "up" | "right";
   onOpenRail?: () => void;
   bodyClass?: string;
   noFocus?: boolean;
@@ -29,13 +38,24 @@ export function Pane(props: {
   const focus = useUi((s) => s.focus);
   const focused = focus === props.id;
   if (props.rail) {
+    const dir = props.expandIcon ?? (props.rail === "v" ? "right" : "down");
+    const chev = dir === "right" ? <Icon.expandRight /> : dir === "up" ? <Icon.expandUp /> : <Icon.collapseDown />;
+    const label = `Expand ${props.title}`;
     return (
       <section className={`pane rail rail-${props.rail} pane-${props.id}`} aria-label={`${props.title} (collapsed)`}>
-        <button className="railbtn" onClick={props.onOpenRail} aria-label={`Open ${props.title}`} title={`Open ${props.title}`}>
-          {props.rail === "v" ? <Icon.expandRight /> : <Icon.collapseDown />}
+        <button className="railbtn" onClick={props.onOpenRail} title={label}>
+          {props.rail === "v" && <span className="rchev">{chev}</span>}
+          {props.icon !== undefined && <span className="ricon">{props.icon}</span>}
           <span className="rt">{props.title}</span>
-          <span className="rmini">{props.railContent}</span>
+          {props.railContent !== undefined && props.railContent !== null && <span className="rmini">{props.railContent}</span>}
         </button>
+        {props.railItems !== undefined && <div className="ritems">{props.railItems}</div>}
+        {props.rail === "h" && (
+          <button className="rexp" onClick={props.onOpenRail} aria-label={label} title={label}>
+            {chev}
+            <span>Show</span>
+          </button>
+        )}
       </section>
     );
   }
@@ -57,7 +77,7 @@ export function Pane(props: {
           {props.tools}
           {props.onCollapse && (
             <button onClick={props.onCollapse} aria-label={`Collapse ${props.title}`} title="Collapse">
-              {props.collapseIcon === "down" ? <Icon.collapseDown /> : <Icon.collapseLeft />}
+              {props.collapseIcon === "down" ? <Icon.collapseDown /> : props.collapseIcon === "up" ? <Icon.expandUp /> : <Icon.collapseLeft />}
             </button>
           )}
           {!props.noFocus && (

@@ -55,9 +55,9 @@ describe("saved layout migration (z1.ui.v1)", () => {
 });
 
 describe("side tabs", () => {
-  it("shows Files, Console, Journal, Tools, plus Part only while a Part is open", () => {
-    expect(stripTabs(false)).toEqual(["files", "console", "journal", "tools"]);
-    expect(stripTabs(true)).toEqual(["files", "console", "journal", "tools", "part"]);
+  it("shows every tool, with Part first only while a Part is open", () => {
+    expect(stripTabs(false)).toEqual(["files", "console", "journal", "tools", "probe", "camera"]);
+    expect(stripTabs(true)).toEqual(["part", "files", "console", "journal", "tools", "probe", "camera"]);
   });
 
   it("a saved Part tab falls back to Files when no Part is open", () => {

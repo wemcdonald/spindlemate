@@ -156,22 +156,38 @@ test("a layout saved with the old presets opens as it was; it is saved as the on
   expect(saved["layouts"]).toBeUndefined();
 });
 
-test("side tabs: Files, Console, Journal, Tools, and Probe / Camera under More", async ({ page }) => {
+test("side tabs: every tool on the strip (no More menu); narrow columns shrink the others to icons", async ({ page }) => {
   await open(page, { theme: "dark" });
   const tabs = page.getByRole("tablist", { name: "Tools" });
-  await expect(tabs.getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools"]);
-  await page.getByRole("button", { name: /^More/ }).click();
-  const menu = page.getByRole("menu", { name: "More tools" });
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["Probe", "Camera"]);
-  await page.screenshot({ path: `${OUT}desktop-more-menu-dark.png`, animations: "disabled" });
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-  // Escape closed the menu; it must not have sent a feed hold
-  await expect(page.locator(".stateband")).toContainText(/IDLE/);
-  await page.getByRole("button", { name: /^More/ }).click();
-  await menu.getByRole("menuitemradio", { name: "Probe" }).click();
-  await expect(page.locator(".more-tab")).toHaveText(/Probe/);
-  await expect(page.locator(".more-tab")).toHaveClass(/\bon\b/);
+  await expect(tabs.getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools", "Probe", "Camera"]);
+  await expect(page.getByRole("button", { name: /^More/ })).toHaveCount(0);
+  await tabs.getByRole("tab", { name: "Probe" }).click();
+  await expect(tabs.getByRole("tab", { name: "Probe" })).toHaveAttribute("aria-selected", "true");
+  // every tab fits the default column: none is scrolled out of sight
+  const fits = await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+  expect(fits).toBe(true);
+  await page.screenshot({ path: `${OUT}desktop-side-tabs-dark.png`, animations: "disabled" });
+});
+
+test("collapsed panes say what they are: Copilot's status, every tool in the Tools strip", async ({ page }) => {
+  await open(page, { theme: "dark", ui: { layout: { wi: 330, wr: 420, rc: 0.64, peekInstrument: true, peekCopilot: false, peekOther: true, tab: "files" } } });
+  const rail = page.getByRole("region", { name: "Tools (collapsed)" });
+  await expect(rail.getByRole("button", { name: "Camera" })).toBeVisible();
+  await expect(rail.getByRole("button", { name: "Files" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Instrument (collapsed)" })).toContainText(/Z /);
+  // every tool's name fits the strip at the default column width
+  expect(await rail.locator(".ritems").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: `${OUT}desktop-rails-dark.png`, animations: "disabled" });
+  // a tool's button opens the pane on that tab
+  await rail.getByRole("button", { name: "Camera" }).click();
+  await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab", { name: "Camera" })).toHaveAttribute("aria-selected", "true");
+  // Copilot collapsed: icon, name and a one-line status, with an explicit expand button
+  await page.getByRole("button", { name: "Collapse Copilot" }).click();
+  const cp = page.getByRole("region", { name: "Copilot (collapsed)" });
+  await expect(cp).toContainText(/messages|No messages yet/);
+  await page.screenshot({ path: `${OUT}desktop-rail-copilot-dark.png`, animations: "disabled" });
+  await cp.getByRole("button", { name: "Expand Copilot" }).last().click();
+  await expect(page.getByRole("region", { name: "Copilot (collapsed)" })).toHaveCount(0);
 });
 
 test("desktop 3D bed (operate, light)", async ({ page }) => {
@@ -566,6 +582,14 @@ test("job strip: Part mode (no run), drawer, Part tab, close", async ({ page }) 
   await expect(ps).toContainText("No run yet");
   // the Part tab appears among the side tabs while a Part is open
   await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab", { name: "Part" })).toBeVisible();
+  // first, so a narrow column never scrolls it away; and first on the collapsed strip, all names fitting
+  await expect(page.getByRole("tablist", { name: "Tools" }).getByRole("tab").first()).toHaveText("Part");
+  await page.getByRole("button", { name: "Collapse Tools" }).click();
+  const rail = page.getByRole("region", { name: "Tools (collapsed)" });
+  await expect(rail.locator(".rtab").first()).toHaveText("Part");
+  expect(await rail.locator(".ritems").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: `${OUT}desktop-rail-tools-part-dark.png`, animations: "disabled" });
+  await rail.getByRole("button", { name: "Expand Tools" }).click();
   await ps.getByRole("button", { name: "Expand the Part view" }).click();
   const drawer = page.getByRole("region", { name: "Part view" });
   await expect(drawer).toBeVisible();
