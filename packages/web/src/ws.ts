@@ -3,7 +3,7 @@ import { handleProjectMessage } from "./projectStore.ts";
 import { setCuttingTools } from "./cuttingTools.ts";
 import { setLeveling } from "./leveling.ts";
 import { addOffsetChange, addToast, appendConsole, IDLE_JOB, useStore } from "./store.ts";
-import { shownDraftId } from "./ui.ts";
+import { shownDraftId, useUi } from "./ui.ts";
 
 function desktopNotify(title: string, body: string | undefined): void {
   try {
@@ -101,6 +101,12 @@ function handleCore(msg: ServerMessage): void {
       break;
     case "library":
       set({ library: msg.files });
+      break;
+    case "loadFile":
+      // An agent loaded a file: show it in the job strip and draw its toolpath, like Show on bed.
+      set({ previewId: msg.id });
+      useUi.setState((s) => ({ layers: { ...s.layers, toolpath: true } }));
+      addToast({ level: "info", title: "File loaded", body: msg.name });
       break;
     case "homed":
       set({ homed: msg.homed, homedRestored: msg.restored });

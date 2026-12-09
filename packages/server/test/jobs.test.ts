@@ -94,6 +94,19 @@ describe("JobService vs fake-z1", () => {
     expect(fake.readFile("/sd/gcodes/my part.nc")).toBeDefined();
   });
 
+  it("a file a plan plays (a raw play line) keeps its name and library file", async () => {
+    const { driver, library, jobs, phases, fake } = await setup();
+    await driver.home("ui");
+    await until(() => fake.homed && driver.lastStatus?.state === "Idle");
+    const f = library.add("plate one.nc", GCODE);
+    await driver.upload("/sd/gcodes/plate_one.nc", library.bytes(f.id));
+    await driver.command("play /sd/gcodes/plate_one.nc", "copilot", { expectReply: false });
+    await until(() => jobs.state.phase === "running");
+    expect(jobs.state).toMatchObject({ path: "/sd/gcodes/plate_one.nc", libraryId: f.id, message: undefined });
+    await until(() => jobs.state.phase === "done");
+    expect(phases).toEqual(["running", "done"]);
+  });
+
   it("fails clearly when play is ignored (not homed)", async () => {
     const { library, jobs } = await setup();
     const f = library.add("a.nc", GCODE);

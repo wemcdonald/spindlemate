@@ -12,6 +12,8 @@ import { CuttingTools, DEFAULT_MAKERA_LIBRARY, MakeraCatalog } from "./cuttingTo
 import { copilotCuttingTools, mcpCuttingTools, registerCuttingTools } from "./cuttingToolsPlugin.js";
 import { LevelingService } from "./leveling.js";
 import { copilotLevelingTools, mcpLevelingTools, registerLeveling } from "./levelingPlugin.js";
+import { JobFiles } from "./jobFiles.js";
+import { copilotJobFileTools, mcpJobFileTools, registerJobFiles } from "./jobFilesPlugin.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
 import { escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
@@ -103,6 +105,15 @@ const toolDeps: ToolDeps = {
   machineState,
   readCommand: (line) => driver.command(line, "server"),
 };
+// --- files and runs for agents: save, SD upload, load in the job strip, prepare a play step ---
+const jobFiles = new JobFiles({
+  driver,
+  library,
+  busy: () => (jobs.active ? `A job is ${jobs.state.phase}` : plans.active?.status === "running" ? `Plan "${plans.active.title}" is running` : undefined),
+  listSd: async (dir) => parseFileList((await driver.command(`ls -s ${escapePath(dir)}`, "server")).join("\n")),
+  inventory: () => cuttingTools.list(),
+  leveling: () => leveling.state,
+});
 // --- parts / processes / runs (projects/) ---
 const readWcs = async (wcs: WcsSlot) => {
   const o = await driver.readOffsets("server");
@@ -153,7 +164,7 @@ const copilot = new Copilot({
   approvalMode: () => settings.get("approvalMode"),
   // the open draft sheet (if any) rides along in each turn's context; its tools edit the draft
   agent: withDraftContext(copilotAgentHooks(projects, projectViews), onboarding),
-  extraTools: [...copilotProjectTools(projects, projectViews), ...copilotDraftTools(onboarding), ...copilotCuttingTools(cuttingTools), ...copilotLevelingTools(leveling)],
+  extraTools: [...copilotProjectTools(projects, projectViews), ...copilotDraftTools(onboarding), ...copilotCuttingTools(cuttingTools), ...copilotLevelingTools(leveling), ...copilotJobFileTools(jobFiles)],
   cuttingTools: () => cuttingTools.summary(),
   jobs,
   machineState: () => {
@@ -191,7 +202,7 @@ const app = await buildApp({
         tokens: () => settings.get("mcpTokens"),
         log: (src, type, p) => store.log(src, type, p),
         aiLock: (who) => projects.lock.require(mcpHolder(who)),
-        extraTools: [...mcpProjectTools(projects, projectViews), ...mcpCuttingTools(cuttingTools), ...mcpLevelingTools(leveling)],
+        extraTools: [...mcpProjectTools(projects, projectViews), ...mcpCuttingTools(cuttingTools), ...mcpLevelingTools(leveling), ...mcpJobFileTools(jobFiles)],
       });
       // MCP token management (session-authenticated like the rest of /api). Plaintext is shown once.
       a.post<{ Body: { name?: unknown } }>("/api/mcp-tokens", async (req, reply) => {
@@ -215,6 +226,7 @@ const app = await buildApp({
     onboarding.plugin,
     async (a, { broadcast }) => registerCuttingTools(a, cuttingTools, broadcast),
     async (a, { broadcast }) => registerLeveling(a, leveling, broadcast),
+    async (_a, { broadcast }) => registerJobFiles(jobFiles, library, broadcast),
   ],
 });
 

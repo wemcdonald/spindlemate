@@ -30,6 +30,8 @@ export class JobService extends EventEmitter<JobEvents> {
   private startTimer: NodeJS.Timeout | undefined;
   /** The job that was active when the server last stopped, until the first status shows what became of it. */
   private before: JobState | undefined;
+  /** A `play` someone else sent (a plan step, the console), so the job it starts keeps its file name. */
+  private sentPlay: { path: string; at: number } | undefined;
 
   constructor(
     private driver: MachineDriver,
@@ -41,6 +43,10 @@ export class JobService extends EventEmitter<JobEvents> {
     const saved = memory?.load();
     if (saved && ACTIVE.has(saved.phase)) this.before = saved;
     driver.on("status", (st) => this.onStatus(st));
+    driver.on("sent", (line) => {
+      const m = /^play\s+(\S.*)$/i.exec(line.trim());
+      if (m && !this.busy()) this.sentPlay = { path: unescapePath(m[1]!.trim()), at: Date.now() };
+    });
   }
 
   get state(): JobState {
@@ -130,6 +136,16 @@ export class JobService extends EventEmitter<JobEvents> {
     }
   }
 
+  /** The newest library file that uploads to this SD path (same name, or the same with _ for spaces). */
+  private libraryIdFor(path: string): string | undefined {
+    if (!path.startsWith(`${SD_GCODE_DIR}/`)) return undefined;
+    const name = path.slice(SD_GCODE_DIR.length + 1);
+    return this.library
+      .list()
+      .filter((f) => f.name === name || f.name.replace(/[ ?&!~]/g, "_") === name)
+      .sort((a, b) => b.addedAt - a.addedAt)[0]?.id;
+  }
+
   private fail(message: string): void {
     clearTimeout(this.startTimer);
     this.set({ phase: "failed", message, endedAt: Date.now() });
@@ -145,7 +161,14 @@ export class JobService extends EventEmitter<JobEvents> {
       this.before = undefined;
       if (st.progress && (st.state === "Run" || st.state === "Hold" || st.state === "Pause" || st.state === "Tool")) {
         const startedAt = Date.now() - st.progress.elapsedSec * 1000;
-        this.s = before && before.phase !== "uploading" ? { ...before, phase: phaseFor(st.state), upload: undefined, message: undefined } : { ...IDLE, phase: phaseFor(st.state), startedAt, message: "Job started outside this server" };
+        const sent = this.sentPlay && Date.now() - this.sentPlay.at < SENT_PLAY_MS ? this.sentPlay : undefined;
+        this.sentPlay = undefined;
+        this.s =
+          before && before.phase !== "uploading"
+            ? { ...before, phase: phaseFor(st.state), upload: undefined, message: undefined }
+            : sent
+              ? { ...IDLE, phase: phaseFor(st.state), path: sent.path, libraryId: this.libraryIdFor(sent.path), startedAt }
+              : { ...IDLE, phase: phaseFor(st.state), startedAt, message: "Job started outside this server" };
         this.changed();
       } else if (before) {
         const name = before.path?.split("/").pop() ?? "The job";
@@ -178,6 +201,14 @@ export class JobService extends EventEmitter<JobEvents> {
       }
     }
   }
+}
+
+/** How long after a `play` line a job that starts is taken to be that file's. */
+const SENT_PLAY_MS = 30_000;
+
+/** The firmware's path escapes (escapePath) back to characters. */
+function unescapePath(p: string): string {
+  return p.replace(/\x01/g, " ").replace(/\x02/g, "?").replace(/\x03/g, "&").replace(/\x04/g, "!").replace(/\x05/g, "~");
 }
 
 function phaseFor(state: MachineStatus["state"]): JobState["phase"] {

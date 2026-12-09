@@ -90,6 +90,8 @@ export type ServerMessage =
   | { type: "console"; line: ConsoleLine }
   | { type: "files"; dir: string; entries: FileEntry[] }
   | { type: "library"; files: LibraryFile[] }
+  /** An agent loaded this library file in the job strip (jobFiles.ts load_job / run_prepare). */
+  | { type: "loadFile"; id: string; name: string }
   | { type: "job"; job: JobState }
   | { type: "notify"; level: "info" | "success" | "warning" | "error"; title: string; body: string | undefined }
   | { type: "error"; message: string }
