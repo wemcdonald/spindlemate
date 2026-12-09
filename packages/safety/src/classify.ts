@@ -172,6 +172,52 @@ export function fmtDist(v: number): string {
 }
 const code = (t: string): string => "`" + (t.length > 80 ? t.slice(0, 77) + "..." : t) + "`";
 
+/*
+ * Wording rules for reasons and prompts (Will reads these at the machine):
+ *  - say the direction in words, with the axis sign after it: the Z1 seen from the front has +X to
+ *    the right, +Y toward the back (away from you), +Z up;
+ *  - name the frame of every coordinate: "machine Z -3.0", "work Z 5.0 (G54)";
+ *  - an offset change says it moves the work origin and that the head does not move;
+ *  - lead with what happens, numbers after.
+ */
+const DIR_WORDS = { x: ["left", "right"], y: ["toward the front", "toward the back"], z: ["down", "up"] } as const;
+
+/** "right (+X)", "toward the front (-Y)", "down (-Z)". */
+function dirWord(ax: "x" | "y" | "z", d: number): string {
+  return `${DIR_WORDS[ax][d < 0 ? 0 : 1]} (${d < 0 ? "-" : "+"}${ax.toUpperCase()})`;
+}
+
+/** "6 mm right (+X) and 2 mm toward the back (+Y)"; "" when there is no XY motion. */
+function xyMoveText(dx: number, dy: number): string {
+  const parts: string[] = [];
+  if (Math.abs(dx) > EPS) parts.push(`${fmtDist(dx)} mm ${dirWord("x", dx)}`);
+  if (Math.abs(dy) > EPS) parts.push(`${fmtDist(dy)} mm ${dirWord("y", dy)}`);
+  return parts.join(" and ");
+}
+
+/** "X, Y and Z" for an axis mask. */
+function axesList(mask: AxisMask): string {
+  const a = (["x", "y", "z"] as const).filter((ax) => mask & AXIS_BIT[ax]).map((ax) => ax.toUpperCase());
+  return a.length <= 1 ? (a[0] ?? "") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]!}`;
+}
+
+/** The work frame a move runs in, when its offset is known (else work coordinates are not shown). */
+interface Frame {
+  wcs: WcsName;
+  offset: Vec4;
+}
+
+/** " (work Z 5.0, G54)" for a machine value, or "" without a known frame. */
+function workNote(frame: Frame | undefined, axes: readonly ("x" | "y" | "z")[], p: Vec4): string {
+  if (frame === undefined) return "";
+  return ` (work ${axes.map((a) => `${a.toUpperCase()} ${fmtPos(p[a] - frame.offset[a])}`).join(" ")}, ${frame.wcs})`;
+}
+
+const wcsLabel = (w: WcsName): string => {
+  const n = (WCS_NAMES as readonly string[]).indexOf(w);
+  return n >= 0 ? `work origin ${n + 1} (${w})` : w;
+};
+
 // ------------------------------------------------------------------ world setup
 
 function makeWorld(snapshot: SafetySnapshot): World {
@@ -411,6 +457,66 @@ interface LineCtx {
   text: string;
 }
 
+/** Machine coordinate of a work origin's zero on one axis (work = machine - WCS - G92 - tool length). */
+const zeroAt = (st: MachineState, wcs: WcsName, ax: "x" | "y" | "z"): number => st.wcsOffsets[wcs][ax] + st.g92Offset[ax] + st.toolOffset[ax];
+
+/** "2 mm higher", "3.5 mm left": how far a work origin's zero moved on one axis. */
+function shiftWord(ax: "x" | "y" | "z", d: number): string {
+  const word = ax === "z" ? (d < 0 ? "lower" : "higher") : DIR_WORDS[ax][d < 0 ? 0 : 1];
+  return `${fmtDist(d)} mm ${word}`;
+}
+
+/**
+ * What an offset write does, in words: which work origin, where its zero moves (machine coordinates,
+ * when every world agrees), and that the head stays put. `befores`/`afters`: primary, shadow and
+ * probe-bound states (the bound one undefined when no bound is active).
+ */
+function offsetText(
+  t: string,
+  parsed: ParsedLine,
+  codes: Set<string>,
+  r: StepResult,
+  befores: [MachineState, MachineState, MachineState | undefined],
+  afters: [MachineState, MachineState, MachineState | undefined],
+): string {
+  const still = "; the head doesn't move";
+  if (codes.has("G281") || codes.has("G301")) {
+    return `Stores the current position as the ${codes.has("G281") ? "G28" : "G30"} return point (${code(t)})${still}`;
+  }
+  const ev = r.events.find((e) => e.type === "offsetChange");
+  const after = afters[0];
+  const wcs: WcsName = ev?.type === "offsetChange" && ev.wcs !== undefined ? ev.wcs : after.activeWcs;
+  const label = wcsLabel(wcs);
+  const vals = (["x", "y", "z"] as const).flatMap((ax) => {
+    const v = parsed.kind === "gcode" ? parsed.words.find((wd) => wd.letter === ax.toUpperCase())?.value : undefined;
+    return v === undefined ? [] : [`${ax.toUpperCase()} ${fmtNum(v)}`];
+  });
+  let head: string;
+  if (codes.has("G921") || codes.has("G922")) head = `Clears the G92 shift, so work coordinates go back to ${label} as stored`;
+  else if (codes.has("G923")) head = `Restores the saved G92 shift on ${label}`;
+  else if (codes.has("G920")) head = `Shifts ${label} with G92 (temporary) so the current position reads ${vals.length > 0 ? vals.join(" ") : "as given"}`;
+  else if (ev?.type === "offsetChange" && ev.command === "G10 L20") head = `Sets ${label} so the current position reads ${vals.length > 0 ? vals.join(" ") : "as given"}`;
+  else head = `Sets ${label} to ${vals.length > 0 ? vals.join(" ") : "new values"} (${code(t)})`;
+  // Where each axis's zero moves. Known only where the primary, shadow and bound worlds agree.
+  const moves: string[] = [];
+  for (const ax of ["x", "y", "z"] as const) {
+    const bit = AXIS_BIT[ax];
+    const old = befores.filter((st): st is MachineState => st !== undefined).map((st) => zeroAt(st, wcs, ax));
+    const now = afters.filter((st): st is MachineState => st !== undefined).map((st) => zeroAt(st, wcs, ax));
+    if (Math.abs(now[0]! - old[0]!) <= EPS && now.every((v) => Math.abs(v - now[0]!) <= EPS) && old.every((v) => Math.abs(v - old[0]!) <= EPS)) continue;
+    const A = ax.toUpperCase();
+    const oldKnown = old.every((v) => Math.abs(v - old[0]!) <= EPS);
+    const unc = (after.uncertain.wcs[wcs] | after.uncertain.g92 | after.uncertain.toolOffset) & bit;
+    const pAndS = Math.abs(now[0]! - now[1]!) <= EPS;
+    const nowKnown = unc === 0 && now.every((v) => Math.abs(v - now[0]!) <= EPS);
+    if (nowKnown && oldKnown) moves.push(`${A}0 moves ${shiftWord(ax, now[0]! - old[0]!)}, from machine ${A} ${fmtPos(old[0]!)} to ${fmtPos(now[0]!)}`);
+    else if (nowKnown) moves.push(`${A}0 moves to machine ${A} ${fmtPos(now[0]!)}`);
+    else if (pAndS && afters[2] !== undefined && unc === 0) moves.push(`${A}0 moves to where the probe touched`);
+    else moves.push(`${A}0 moves by an amount the checker can't tell (the position isn't known here)`);
+  }
+  return `${head}${moves.length > 0 ? ` (${moves.join("; ")})` : " (no change)"}${still}`;
+}
+
 function runLine(ctx: LineCtx, line: string): void {
   const { w, cfg, out } = ctx;
   const n0 = out.length;
@@ -439,7 +545,7 @@ function runLine(ctx: LineCtx, line: string): void {
       out.push({
         verdict: "confirm",
         category: "job_start",
-        reason: `Start the job ${parsed.args === "" ? "(no file given)" : parsed.args}${w.leveling === "queued" ? ", after the queued auto-leveling" : ""}`,
+        reason: `Starts the job ${parsed.args === "" ? "(no file given)" : parsed.args}${w.leveling === "queued" ? ", after the queued auto-leveling" : ""}`,
       });
       if (w.leveling === "stale") {
         out.push({
@@ -465,7 +571,7 @@ function runLine(ctx: LineCtx, line: string): void {
     } else if (isReadOnlyCommand(t)) {
       out.push({ verdict: "auto", category: "read", reason: `Read-only command ${code(t)}` });
     } else {
-      out.push({ verdict: "confirm", category: "raw", reason: `Run console command ${code(t)}` });
+      out.push({ verdict: "confirm", category: "raw", reason: `Runs console command ${code(t)}` });
       loseTrack(w);
     }
     // Keep the interpreters' line counters in step; they ignore shell lines.
@@ -496,6 +602,8 @@ function runLine(ctx: LineCtx, line: string): void {
   }
 
   const before: MachineState = w.p.snapshot();
+  const sBefore: MachineState = w.s.snapshot();
+  const qBefore: MachineState | undefined = w.q?.snapshot();
   const r: StepResult = w.p.step(interpLine);
   const rs: StepResult = w.s.step(interpLine);
   const rq: StepResult | undefined = w.q?.step(interpLine);
@@ -508,13 +616,13 @@ function runLine(ctx: LineCtx, line: string): void {
         out.push({ verdict: "auto", category: "read", reason: `Reads ${ev.command}` });
         break;
       case "unlock":
-        out.push({ verdict: "confirm", category: "raw", reason: "Clear the alarm lock ($X)" });
+        out.push({ verdict: "confirm", category: "raw", reason: "Clears the alarm lock ($X)" });
         break;
       case "homing":
         out.push({
           verdict: "confirm",
           category: "homing",
-          reason: `Home the machine (${parsed.kind === "dollar" ? "$H" : "G28.2"}): Z rises to the top, then X and Y move to home`,
+          reason: `Homes the machine (${parsed.kind === "dollar" ? "$H" : "G28.2"}): the head rises to the top, then X and Y move to home`,
         });
         break;
       case "spindle":
@@ -524,7 +632,7 @@ function runLine(ctx: LineCtx, line: string): void {
           out.push({
             verdict: "confirm",
             category: "spindle",
-            reason: ev.speed > 0 ? `Turn spindle on${dir} at ${fmtDist(ev.speed)} rpm` : `Turn spindle on${dir} (no speed set)`,
+            reason: ev.speed > 0 ? `Starts the spindle${dir} at ${fmtDist(ev.speed)} rpm` : `Starts the spindle${dir} (no speed set)`,
           });
         }
         break;
@@ -532,7 +640,7 @@ function runLine(ctx: LineCtx, line: string): void {
         out.push({
           verdict: "confirm",
           category: "tool_change",
-          reason: `Change tool${ev.tool === null ? "" : ` to T${ev.tool}`} (M6; the Z1 then measures the tool length)`,
+          reason: `Changes the tool${ev.tool === null ? "" : ` to T${ev.tool}`} (M6), then the Z1 measures its length`,
         });
         break;
       default:
@@ -540,10 +648,7 @@ function runLine(ctx: LineCtx, line: string): void {
     }
   }
   if ([...codes].some((c) => OFFSET_CODES.has(c))) {
-    const ev = r.events.find((e) => e.type === "offsetChange");
-    const target = ev?.type === "offsetChange" && ev.wcs !== undefined ? ` (${ev.wcs})` : "";
-    const verb = codes.has("G281") || codes.has("G301") ? "Store a reference position" : "Write work offsets";
-    out.push({ verdict: "confirm", category: "offset_write", reason: `${verb}: ${code(t)}${target}` });
+    out.push({ verdict: "confirm", category: "offset_write", reason: offsetText(t, parsed, codes, r, [before, sBefore, qBefore], [r.state, rs.state, rq?.state]) });
   }
   for (const z of z1) {
     if (z.kind === "accessory" || z.kind === "state") {
@@ -560,7 +665,7 @@ function runLine(ctx: LineCtx, line: string): void {
     }
     if (z.kind === "probe") probeGate(ctx, z.changesToProbe === true);
     out.push({ verdict: "confirm", category: z.kind, reason: z.text });
-    if (z.setsZero === true) out.push({ verdict: "confirm", category: "offset_write", reason: "Sets the active work origin's Z zero at the grid's first corner (M495 O)" });
+    if (z.setsZero === true) out.push({ verdict: "confirm", category: "offset_write", reason: "Also moves the active work origin's Z0 to the surface height the grid finds at its first point (M495 O)" });
     if (z.leveling !== undefined) w.leveling = z.leveling === "on" ? "fresh" : "off";
     if (z.changesToProbe === true && w.tool !== 0 && w.tool !== 9999) {
       // M495 swaps a cutter for the probe (manual change, measure, M493.2 T0) before it probes.
@@ -893,11 +998,12 @@ function travelFinding(cfg: SafetyConfig, pts: Vec4[], mask: AxisMask, t: string
       if (mask & AXIS_BIT[ax]) continue;
       if (!insideTravel(cfg, p[ax], ax)) {
         const lo = cfg.travel?.min?.[ax], hi = cfg.travel?.max?.[ax];
-        const where = midPath ? "mid-path" : "at the end of the move";
+        const A = ax.toUpperCase();
+        const where = midPath ? "passes machine " + A + " " + fmtPos(p[ax]) + " mid-path" : "ends at machine " + A + " " + fmtPos(p[ax]);
         return {
           verdict: "blocked",
           category: "out_of_travel",
-          reason: `${code(t)} reaches ${ax.toUpperCase()} ${fmtPos(p[ax])} (machine) ${where}, outside machine travel (${ax.toUpperCase()} ${String(lo)} to ${String(hi)})`,
+          reason: `${code(t)} would go past the machine's ${A} limit: it ${where}, but ${A} travel is ${String(lo)} to ${String(hi)} (machine)`,
         };
       }
     }
@@ -932,9 +1038,9 @@ function boundedTravel(cfg: SafetyConfig, p: Vec4, q: Vec4 | undefined, mask: Ax
     verdict: "confirm",
     category: "uncertain_position",
     reason:
-      `${code(t)} may reach ${A} ${fmtPos(maybe.v)} (machine), outside machine travel (${A} ${String(cfg.travel?.min?.[maybe.ax])} to ` +
-      `${String(cfg.travel?.max?.[maybe.ax])}), depending on where the earlier probe stopped`,
-    prompt: `Move from a position that depends on where the probe stopped: ${code(t)} may leave machine travel`,
+      `${code(t)} may go past the machine's ${A} limit, depending on where the earlier probe stopped: it may reach machine ${A} ${fmtPos(maybe.v)}, ` +
+      `but ${A} travel is ${String(cfg.travel?.min?.[maybe.ax])} to ${String(cfg.travel?.max?.[maybe.ax])} (machine)`,
+    prompt: `${code(t)} may go past the machine's ${A} limit, depending on where the earlier probe stopped`,
   };
 }
 
@@ -955,9 +1061,6 @@ interface MovesResult {
 
 /** Moves the probe bound covers: straight segments, so their checks are worst at one of the two ends. */
 const BOUNDABLE = new Set<Move["kind"]>(["rapid", "feed", "jog", "probe", "home"]);
-
-const axesText = (mask: AxisMask): string =>
-  ["x", "y", "z"].filter((a) => mask & AXIS_BIT[a as "x"]).map((a) => a.toUpperCase()).join("");
 
 function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResult, rs: StepResult, rq: StepResult | undefined): MovesResult {
   const { w, cfg, out } = ctx;
@@ -1047,7 +1150,7 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
         out.push({
           verdict: "confirm",
           category: "uncertain_position",
-          reason: `The probe in ${code(t)} starts from an unknown position, so its path cannot be checked`,
+          reason: `The probe in ${code(t)} starts where the machine position isn't known, so its path can't be checked`,
           prompt: "",
         });
       } else if (
@@ -1087,14 +1190,14 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
         out.push({
           verdict: "auto",
           category: "z_up",
-          reason: `Raises Z to ${fmtPos(qm ? Math.min(m.to.z, qm.to.z) : m.to.z)} (machine, at/above clearance) from an unknown height`,
+          reason: `Raises the head to machine Z ${fmtPos(qm ? Math.min(m.to.z, qm.to.z) : m.to.z)} (at or above the safe travel height) from an unknown height`,
         });
       } else {
         out.push({
           verdict: "confirm",
           category: "uncertain_position",
-          reason: `${code(t)} starts or ends at an unknown position (${axesText(unc)}), so it cannot be checked against clearance or travel`,
-          prompt: `Move from or to an unknown position: ${code(t)} (it cannot be checked against clearance or travel)`,
+          reason: `Can't check ${code(t)}: the machine's ${axesList(unc)} position isn't known here, so where it goes and what it passes over can't be checked`,
+          prompt: `${code(t)} runs unchecked: the machine's ${axesList(unc)} position isn't known here`,
         });
       }
     } else if (!boundOk) {
@@ -1103,14 +1206,17 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
       out.push({
         verdict: "confirm",
         category: "uncertain_position",
-        reason: `${code(t)} starts or ends at an unknown position (${axesText(bnd)}, after a probe), so it cannot be checked against clearance or travel`,
-        prompt: `Move from or to an unknown position: ${code(t)} (it cannot be checked against clearance or travel)`,
+        reason: `Can't check ${code(t)}: its ${axesList(bnd)} position depends on where the earlier probe stopped, so where it goes and what it passes over can't be checked`,
+        prompt: `${code(t)} runs unchecked: its ${axesList(bnd)} position depends on where the earlier probe stopped`,
       });
     } else {
-      if (bnd !== 0 && qm !== undefined) boundedGeometry(ctx, m, qm, clr);
+      // Work coordinates are shown only when the offset is the same in every world.
+      const frameKnown = offUnc === 0 && sm !== undefined && diffMask(m.offset, sm.offset) === 0 && (qm === undefined || diffMask(m.offset, qm.offset) === 0);
+      const frame: Frame | undefined = frameKnown ? { wcs: st.activeWcs, offset: m.offset } : undefined;
+      if (bnd !== 0 && qm !== undefined) boundedGeometry(ctx, m, qm, clr, frame);
       else {
         const g: Finding[] = [];
-        geometry({ ...ctx, out: g }, m, clr);
+        geometry({ ...ctx, out: g }, m, clr, frame);
         out.push(...(!w.noPosException && !m.uncertain && spindleOff(before, r) ? aboveSurface(ctx, m, g) : g));
       }
       if (m.uncertain) {
@@ -1131,11 +1237,11 @@ function analyzeMoves(ctx: LineCtx, t: string, before: MachineState, r: StepResu
  * combination, so Z-down, XY motion and the minimum Z are worst at one end (see "Probe bounds"). Uses
  * the worse end's findings, plus any category only the other end raises.
  */
-function boundedGeometry(ctx: LineCtx, m: Move, qm: Move, clr: number): void {
+function boundedGeometry(ctx: LineCtx, m: Move, qm: Move, clr: number, frame: Frame | undefined): void {
   const a: Finding[] = [];
   const b: Finding[] = [];
-  geometry({ ...ctx, out: a }, m, clr);
-  geometry({ ...ctx, out: b }, qm, clr);
+  geometry({ ...ctx, out: a }, m, clr, frame);
+  geometry({ ...ctx, out: b }, qm, clr, frame);
   const score = (fs: Finding[]): number => {
     let s = 0;
     for (const f of fs) s = Math.max(s, RANK[f.verdict] * 100 + (f.verdict === "auto" ? 0 : fs.length));
@@ -1161,13 +1267,12 @@ function probeText(m: Move, known = false): string {
   const d = { x: m.to.x - m.from.x, y: m.to.y - m.from.y, z: m.to.z - m.from.z };
   const dist = Math.hypot(d.x, d.y, d.z);
   const moved = (["x", "y", "z"] as const).filter((a) => Math.abs(d[a]) > EPS);
-  let dir: string;
-  if (moved.length === 1 && moved[0] === "z") dir = d.z < 0 ? "DOWN" : "UP";
-  else if (moved.length === 0) dir = "in place";
-  else dir = "toward " + moved.map((a) => (d[a] < 0 ? "-" : "+") + a.toUpperCase()).join(" ");
+  // "down", "left (-X)", "right (+X) and toward the back (+Y)": Z alone needs no sign.
+  const dir =
+    moved.length === 0 ? "in place" : moved.length === 1 && moved[0] === "z" ? (d.z < 0 ? "down" : "up") : moved.map((a) => dirWord(a, d[a])).join(" and ");
   const feed = m.feed !== null && m.feed > 0 ? ` at ${fmtDist(m.feed)} mm/min` : "";
   const span = known && moved.length > 0 ? ` (machine ${moved.map((a) => `${a.toUpperCase()} ${fmtPos(m.from[a])} → ${fmtPos(m.to[a])}`).join(", ")})` : "";
-  return `Probe ${dir} up to ${fmtDist(dist)} mm${feed}${span}`;
+  return `Probes ${dir} up to ${fmtDist(dist)} mm${feed}${span}`;
 }
 
 /** The words a step uses about itself, to check a probe's direction against. */
@@ -1269,7 +1374,7 @@ function aboveSurface(ctx: LineCtx, m: Move, g: Finding[]): Finding[] {
   if (top === undefined) return g;
   const above = Math.min(m.from.z, m.to.z) - top.point.z;
   if (above < knob(ctx.cfg, "surfaceClearance") - EPS) return g;
-  const why = `safe: ${above.toFixed(1)} mm above ${topText(top)}`;
+  const why = `safe: it stays ${above.toFixed(1)} mm above ${topText(top)}`;
   return g.map((f) => (asks(f) ? { verdict: "auto", category: f.category, reason: `${f.reason}; ${why}`, prompt: "" } : f));
 }
 
@@ -1316,7 +1421,7 @@ function rotation(ctx: LineCtx, m: Move, t: string, before: MachineState, r: Ste
   };
 }
 
-function geometry(ctx: LineCtx, m: Move, clr: number): void {
+function geometry(ctx: LineCtx, m: Move, clr: number, frame: Frame | undefined): void {
   const { out } = ctx;
   const pts = [m.from, ...pathPoints(m), m.to];
   let minZ = Infinity;
@@ -1326,36 +1431,48 @@ function geometry(ctx: LineCtx, m: Move, clr: number): void {
     maxXY = Math.max(maxXY, Math.hypot(p.x - m.from.x, p.y - m.from.y));
   }
   const down = m.from.z - minZ;
-  const xy = Math.hypot(m.to.x - m.from.x, m.to.y - m.from.y);
+  const dx = m.to.x - m.from.x, dy = m.to.y - m.from.y;
+  const xy = Math.hypot(dx, dy);
   const movesXY = maxXY > EPS;
-  const zRange = `Z ${fmtPos(m.from.z)} → ${fmtPos(m.to.z)} machine`;
-  const xyText = xy > EPS ? `${fmtDist(xy)} mm in XY` : "around an arc in XY";
+  const arc = m.kind === "arc" || m.path !== undefined;
+  const xyText = !arc
+    ? xyMoveText(dx, dy)
+    : xy > EPS
+      ? `along an arc, ending ${xyMoveText(dx, dy)}`
+      : `around a circle up to ${fmtDist(maxXY)} mm across`;
+  const at = (z: number): Vec4 => ({ ...m.to, z });
   if (down > EPS) {
+    const span = `from machine Z ${fmtPos(m.from.z)} to ${fmtPos(minZ)}${workNote(frame, ["z"], at(minZ))}`;
     out.push({
       verdict: "confirm",
       category: "z_down",
-      reason: movesXY
-        ? `Now moving down ${fmtDist(down)} mm while moving ${xyText} (${zRange})`
-        : `Now moving down ${fmtDist(down)} mm toward the stock (${zRange})`,
+      reason: movesXY ? `Lowers the head ${fmtDist(down)} mm while moving ${xyText}, ${span}` : `Lowers the head ${fmtDist(down)} mm, ${span}`,
     });
   }
   if (movesXY) {
     if (!(minZ >= clr)) {
+      const zMoves = Math.abs(m.to.z - m.from.z) > EPS || down > EPS;
       out.push({
         verdict: "confirm",
         category: "xy_below_clearance",
-        reason: `Moving ${xyText} with Z down to ${fmtPos(minZ)}, below the clearance height (${fmtPos(ctx.cfg.clearanceZ)})`,
+        reason:
+          `Moves ${xyText} below the safe travel height, with the head ${zMoves ? "going down to" : "at"} machine Z ${fmtPos(minZ)}` +
+          `${workNote(frame, ["z"], at(minZ))}; safe travel is machine Z ${fmtPos(ctx.cfg.clearanceZ)} or higher`,
         ...(down > EPS ? { prompt: "" } : {}),
       });
     } else {
       out.push({
         verdict: "auto",
         category: "xy_at_clearance",
-        reason: `Moves ${xyText} at clearance (Z ${fmtPos(minZ)} machine) to X ${fmtPos(m.to.x)} Y ${fmtPos(m.to.y)}`,
+        reason: `Moves ${xyText} at safe travel height (machine Z ${fmtPos(minZ)}), to machine X ${fmtPos(m.to.x)} Y ${fmtPos(m.to.y)}${workNote(frame, ["x", "y"], m.to)}`,
       });
     }
   } else if (down <= EPS && m.to.z - m.from.z > EPS) {
-    out.push({ verdict: "auto", category: "z_up", reason: `Raises Z ${fmtDist(m.to.z - m.from.z)} mm (${zRange})` });
+    out.push({
+      verdict: "auto",
+      category: "z_up",
+      reason: `Raises the head ${fmtDist(m.to.z - m.from.z)} mm, from machine Z ${fmtPos(m.from.z)} to ${fmtPos(m.to.z)}${workNote(frame, ["z"], m.to)}`,
+    });
   }
 }
 
@@ -1473,7 +1590,8 @@ export function classifyPlan(snapshot: SafetySnapshot, steps: StepInput[], confi
 const cap = (s: string): string => (s.length === 0 ? s : s[0]!.toUpperCase() + s.slice(1));
 
 function joinFragments(frags: string[]): string {
-  const shown = frags.slice(0, 3).map((f, i) => (i === 0 ? cap(f) : f));
+  // Later fragments continue the sentence: "Starts the spindle…; lowers the head…" (but not "M6", "G54").
+  const shown = frags.slice(0, 3).map((f, i) => (i === 0 ? cap(f) : /^[A-Z][a-z]/.test(f) ? f[0]!.toLowerCase() + f.slice(1) : f));
   let s = shown.join("; ");
   if (frags.length > 3) s += `; and ${frags.length - 3} more`;
   return `${s}. Correct?`;

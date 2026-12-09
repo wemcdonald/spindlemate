@@ -58,9 +58,9 @@ const cases: Case[] = [
   { name: "XY at clearance", lines: ["G53 G0 X-100 Y-80"], verdict: "auto", cats: ["xy_at_clearance"], end: { x: -100, y: -80, z: -1 } },
   { name: "XY within clearance tolerance", lines: ["G53 G0 X-100 Y-80"], snap: { mpos: { x: -1, y: -1, z: -1.04 } }, verdict: "auto", cats: ["xy_at_clearance"] },
   { name: "XY just outside tolerance", lines: ["G53 G0 X-100 Y-80"], snap: { mpos: { x: -1, y: -1, z: -1.06 } }, verdict: "confirm", cats: ["xy_below_clearance"] },
-  { name: "G91 Z-20 descends", lines: ["G91 G0 Z-20"], verdict: "confirm", cats: ["z_down"], reason: /down 20 mm.*Z -1\.0 → -21\.0 machine/, end: { z: -21 } },
-  { name: "G38.2 probe", lines: ["G91 G38.2 Z-30 F100"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe"], reason: /Probe DOWN up to 30 mm at 100 mm\/min \(machine Z -21\.0 → -51\.0\)/, end: null },
-  { name: "G38.3 probe X", lines: ["G91 G38.3 X-10 F50"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe"], reason: /Probe toward -X up to 10 mm at 50 mm\/min/ },
+  { name: "G91 Z-20 descends", lines: ["G91 G0 Z-20"], verdict: "confirm", cats: ["z_down"], reason: /^Lowers the head 20 mm, from machine Z -1\.0 to -21\.0 \(work Z 59\.0, G54\)$/, end: { z: -21 } },
+  { name: "G38.2 probe", lines: ["G91 G38.2 Z-30 F100"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe"], reason: /Probes down up to 30 mm at 100 mm\/min \(machine Z -21\.0 → -51\.0\)/, end: null },
+  { name: "G38.3 probe X", lines: ["G91 G38.3 X-10 F50"], snap: { mpos: { x: -100, y: -80, z: -21 } }, verdict: "confirm", cats: ["probe"], reason: /Probes left \(-X\) up to 10 mm at 50 mm\/min \(machine X -100\.0 → -110\.0\)/ },
   { name: "probe target out of travel", lines: ["G53 G38.2 Z-200 F100"], verdict: "blocked", cats: ["probe", "out_of_travel"] },
   { name: "G91 Z2 after known probe contact", lines: ["G91 G0 Z2"], snap: { mpos: { x: -100, y: -80, z: -45.3 } }, verdict: "auto", cats: ["z_up"], end: { z: -43.3 } },
   // The probe stops between Z -21 and -51, so the back-off ends between -19 and -49: checkable, but not predictable.
@@ -69,7 +69,7 @@ const cases: Case[] = [
 
   // ---- Z moves
   { name: "absolute work Z up", lines: ["G0 Z75"], snap: LOW, verdict: "auto", cats: ["z_up"], end: { z: -5 } },
-  { name: "absolute work Z down", lines: ["G0 Z5"], verdict: "confirm", cats: ["z_down"], reason: /down 74 mm/ },
+  { name: "absolute work Z down", lines: ["G0 Z5"], verdict: "confirm", cats: ["z_down"], reason: /Lowers the head 74 mm.*\(work Z 5\.0, G54\)/ },
   { name: "G1 Z down", lines: ["G1 Z-5 F300"], verdict: "confirm", cats: ["z_down"] },
   { name: "Z down tiny", lines: ["G91 G0 Z-0.01"], verdict: "confirm", cats: ["z_down"] },
   { name: "Z above travel blocked", lines: ["G53 G0 Z5"], verdict: "blocked", cats: ["out_of_travel"], reason: /Z 5\.0/ },
@@ -77,7 +77,7 @@ const cases: Case[] = [
   { name: "relative Z up past top blocked", lines: ["G91 G0 Z3"], verdict: "blocked", cats: ["out_of_travel"] },
 
   // ---- XY moves
-  { name: "XY below clearance", lines: ["G0 X10 Y10"], snap: LOW, verdict: "confirm", cats: ["xy_below_clearance"], reason: /below the clearance/ },
+  { name: "XY below clearance", lines: ["G0 X10 Y10"], snap: LOW, verdict: "confirm", cats: ["xy_below_clearance"], reason: /^Moves 40 mm left \(-X\) and 40 mm toward the front \(-Y\) below the safe travel height, with the head at machine Z -60\.0 \(work Z 20\.0, G54\); safe travel is machine Z -1\.0 or higher$/ },
   { name: "G1 XY below clearance", lines: ["G1 X10 F500"], snap: LOW, verdict: "confirm", cats: ["xy_below_clearance"] },
   { name: "XY at clearance work coords", lines: ["G0 X50 Y50"], verdict: "auto", cats: ["xy_at_clearance"], end: { x: -150, y: -100, z: -1 } },
   { name: "XY at clearance G55", lines: ["G55 G0 X-10 Y-10"], verdict: "auto", cats: ["xy_at_clearance"], end: { x: -110, y: -110 } },
@@ -97,7 +97,7 @@ const cases: Case[] = [
   { name: "bad arc radius", lines: ["G2 X10 Y0 R1 F100"], snap: LOW, verdict: "confirm", cats: ["unknown"] },
 
   // ---- jogs
-  { name: "$J relative Z down", lines: ["$J=G91 Z-5 F500"], verdict: "confirm", cats: ["z_down"], reason: /down 5 mm/ },
+  { name: "$J relative Z down", lines: ["$J=G91 Z-5 F500"], verdict: "confirm", cats: ["z_down"], reason: /Lowers the head 5 mm/ },
   { name: "$J default relative X at clearance", lines: ["$J X-10 F1000"], verdict: "auto", cats: ["xy_at_clearance"], end: { x: -11 } },
   { name: "$J G53 Z up", lines: ["$J=G53 Z-1 F1000"], snap: LOW, verdict: "auto", cats: ["z_up"] },
   { name: "$J XY below clearance", lines: ["$J=G91 X5 F500"], snap: LOW, verdict: "confirm", cats: ["xy_below_clearance"] },
@@ -106,7 +106,7 @@ const cases: Case[] = [
   { name: "$J inch", lines: ["$J=G20 G91 Z-1 F10"], verdict: "confirm", cats: ["z_down"], reason: /25\.4 mm/ },
 
   // ---- units
-  { name: "G20 inch Z down", lines: ["G20 G91 G0 Z-1"], verdict: "confirm", cats: ["z_down"], reason: /down 25\.4 mm/, end: { z: -26.4 } },
+  { name: "G20 inch Z down", lines: ["G20 G91 G0 Z-1"], verdict: "confirm", cats: ["z_down"], reason: /Lowers the head 25\.4 mm/, end: { z: -26.4 } },
   { name: "G20 inch XY at clearance", lines: ["G20 G91 G0 X-2"], verdict: "auto", cats: ["xy_at_clearance"], end: { x: -51.8 } },
   { name: "G20 inch out of travel", lines: ["G20 G53 G0 X-20"], verdict: "blocked", cats: ["out_of_travel"] },
 
@@ -144,7 +144,7 @@ const cases: Case[] = [
   { name: "after play, XY uncertain", lines: ["play /sd/a.nc", "G53 G0 X-10"], verdict: "confirm", cats: ["job_start", "uncertain_position"] },
 
   // ---- spindle / laser
-  { name: "M3 S10000", lines: ["M3 S10000"], verdict: "confirm", cats: ["spindle"], reason: /Turn spindle on at 10000 rpm/ },
+  { name: "M3 S10000", lines: ["M3 S10000"], verdict: "confirm", cats: ["spindle"], reason: /Starts the spindle at 10000 rpm/ },
   { name: "M4", lines: ["M4 S8000"], verdict: "confirm", cats: ["spindle"], reason: /counter-clockwise/ },
   { name: "M5 auto", lines: ["M5"], verdict: "auto" },
   { name: "S change while on", lines: ["M3 S5000", "S9000"], verdict: "confirm", cats: ["spindle"] },
@@ -190,7 +190,7 @@ const cases: Case[] = [
     (m): Case => ({ name: `accessory ${m} auto`, lines: [m], verdict: "auto", not: ["unknown"], end: { x: -1, y: -1, z: -1 } }),
   ),
   { name: "accessory with a move on the same line", lines: ["M821 G53 G0 Z-1"], snap: LOW, verdict: "auto", cats: ["z_up"] },
-  { name: "accessory with a plunge still asks", lines: ["M801 G91 G1 Z-2.5 F200"], verdict: "confirm", cats: ["z_down"], reason: /down 2\.5 mm/ },
+  { name: "accessory with a plunge still asks", lines: ["M801 G91 G1 Z-2.5 F200"], verdict: "confirm", cats: ["z_down"], reason: /Lowers the head 2\.5 mm/ },
   { name: "real Z1 envelope: G53 Z-1 at home in travel", lines: ["G53 G0 Z-1"], cfg: { travel: { min: { x: -206, y: -206, z: -102 }, max: { x: -1, y: -1, z: -1 } } }, verdict: "auto" },
   { name: "real Z1 envelope: Z-102.5 out", lines: ["G53 G0 Z-102.5"], cfg: { travel: { min: { x: -206, y: -206, z: -102 }, max: { x: -1, y: -1, z: -1 } } }, verdict: "blocked", cats: ["out_of_travel"] },
   // ---- uncertain position: snapshot mpos unknown
@@ -374,12 +374,12 @@ describe("Z probe flow plan", () => {
   });
   it("descent prompt mentions 20 mm", () => {
     expect(defaultConfirmPrompt(steps[2]!, plan.steps[2]!, { x: -100, y: -80, z: -1 })).toBe(
-      "Now moving down 20 mm toward the stock (Z -1.0 → -21.0 machine). Correct?",
+      "Lowers the head 20 mm, from machine Z -1.0 to -21.0 (work Z 59.0, G54). Correct?",
     );
   });
   it("probe prompt", () => {
     // G91 is still modal from the previous step, so Z-30 is relative.
-    expect(defaultConfirmPrompt(steps[3]!, plan.steps[3]!, undefined)).toBe("Probe DOWN up to 30 mm at 100 mm/min (machine Z -21.0 → -51.0). Correct?");
+    expect(defaultConfirmPrompt(steps[3]!, plan.steps[3]!, undefined)).toBe("Probes down up to 30 mm at 100 mm/min (machine Z -21.0 → -51.0). Correct?");
   });
   it("live re-classify of the back-off after the probe is auto", () => {
     const v = classifyStep(snap({ mpos: { x: -100, y: -80, z: -44.2 } }), steps[4]!, CFG);
@@ -447,15 +447,15 @@ describe("defaultConfirmPrompt", () => {
     const st = step(lines);
     return defaultConfirmPrompt(st, classifyStep(snap(s), st, CFG), undefined);
   };
-  it("spindle", () => expect(ask(["M3 S10000"])).toBe("Turn spindle on at 10000 rpm. Correct?"));
-  it("job", () => expect(ask(["play /sd/gcodes/a.nc"])).toBe("Start the job /sd/gcodes/a.nc. Correct?"));
-  it("diagonal plunge is one fragment", () => expect(ask(["G91 G0 X-10 Z-10"])).toMatch(/^Now moving down 10 mm while moving 10 mm in XY \(Z -1\.0 → -11\.0 machine\)\. Correct\?$/));
-  it("several fragments", () => expect(ask(["M3 S1000", "G91 G0 Z-5"])).toMatch(/spindle.*; now moving down 5 mm.*Correct\?$/i));
+  it("spindle", () => expect(ask(["M3 S10000"])).toBe("Starts the spindle at 10000 rpm. Correct?"));
+  it("job", () => expect(ask(["play /sd/gcodes/a.nc"])).toBe("Starts the job /sd/gcodes/a.nc. Correct?"));
+  it("diagonal plunge is one fragment", () => expect(ask(["G91 G0 X-10 Z-10"])).toMatch(/^Lowers the head 10 mm while moving 10 mm left \(-X\), from machine Z -1\.0 to -11\.0 \(work Z 69\.0, G54\)\. Correct\?$/));
+  it("several fragments", () => expect(ask(["M3 S1000", "G91 G0 Z-5"])).toMatch(/^Starts the spindle.*; lowers the head 5 mm.*Correct\?$/));
   it("caps at 3 fragments", () => expect(ask(["M3 S1", "G91 G0 Z-1", "G92 X0", "M777", "T1 M6"])).toMatch(/and \d more\. Correct\?$/));
   it("foreign verdict re-derived from start", () => {
     const st = step(["G91 G0 Z-20"]);
     const v = { verdict: "confirm" as const, categories: ["z_down" as const], reasons: ["x"], predictedEnd: undefined };
-    expect(defaultConfirmPrompt(st, v, { x: 0, y: 0, z: -1 })).toBe("Now moving down 20 mm toward the stock (Z -1.0 → -21.0 machine). Correct?");
+    expect(defaultConfirmPrompt(st, v, { x: 0, y: 0, z: -1 })).toBe("Lowers the head 20 mm, from machine Z -1.0 to -21.0. Correct?");
   });
   it("foreign verdict without start uses reasons", () => {
     const v = { verdict: "confirm" as const, categories: [], reasons: ["do the thing"], predictedEnd: undefined };
@@ -615,7 +615,7 @@ describe("probe bounds", () => {
     expect(x.steps[1]!.verdict).toBe("confirm");
     expect(x.steps[1]!.categories).toContain("uncertain_position");
     expect(x.steps[1]!.categories).not.toContain("out_of_travel");
-    expect(x.steps[1]!.reasons.join(" ")).toMatch(/may reach X -405\.0.*depending on where the earlier probe stopped/);
+    expect(x.steps[1]!.reasons.join(" ")).toMatch(/may go past the machine's X limit, depending on where the earlier probe stopped: it may reach machine X -405\.0/);
     expect(x.steps[2]!.categories).toContain("uncertain_position");
     // Z+22 ends in -29..1; Z-10 after a deep probe ends in -151..-31 (out only at the target end).
     for (const [d, back] of [["Z-30", "Z22"], ["Z-120", "Z-10"]]) {
@@ -758,7 +758,7 @@ describe("probe direction (G38 words are a distance from where the probe is)", (
   it("down with the right sign is a normal confirm, and the prompt shows the machine Z it runs between", () => {
     const v = classifyStep(at, { description: "Probe down up to 10 mm onto the bar top", gcode: ["G38.2 Z-10 F60"] }, cfg());
     expect(v.verdict).toBe("confirm");
-    expect(v.reasons).toContain("Probe DOWN up to 10 mm at 60 mm/min (machine Z -23.5 → -33.5)");
+    expect(v.reasons).toContain("Probes down up to 10 mm at 60 mm/min (machine Z -23.5 → -33.5)");
   });
   it("up only when the step says so; 'up to', 'set up' and 'back up' don't count", () => {
     expect(classifyStep(at, step(["G38.2 Z5 F60"], "Probe up to the underside of the clamp"), cfg()).verdict).toBe("confirm");
@@ -786,7 +786,7 @@ describe("known surfaces", () => {
     const v = down(["G53 G0 Z-37"]);
     expect(v.verdict).toBe("auto");
     expect(v.categories).toContain("z_down");
-    expect(v.reasons.join(" ")).toMatch(/Now moving down 36 mm .*; safe: 3\.0 mm above the top measured \d\d:\d\d \(machine Z -40\.0\)/);
+    expect(v.reasons.join(" ")).toMatch(/Lowers the head 36 mm, .*; safe: it stays 3\.0 mm above the top measured \d\d:\d\d \(machine Z -40\.0\)/);
     expect(v.predictedEnd).toEqual({ x: -100, y: -80, z: -37 });
   });
   it("relative, work-coordinate and G1 descents use the same position modelling", () => {
@@ -855,7 +855,7 @@ describe("known surfaces", () => {
       const v = probe("G38.2 Z-5 F100");
       expect(v.verdict).toBe("auto");
       expect(v.categories).toContain("probe");
-      expect(v.reasons.join(" ")).toMatch(/Probe DOWN up to 5 mm at 100 mm\/min \(machine Z -37\.0 → -42\.0\); safe: ends 2\.0 mm past the top measured \d\d:\d\d \(machine Z -40\.0\), within the 3 mm overtravel/);
+      expect(v.reasons.join(" ")).toMatch(/Probes down up to 5 mm at 100 mm\/min \(machine Z -37\.0 → -42\.0\); safe: ends 2\.0 mm past the top measured \d\d:\d\d \(machine Z -40\.0\), within the 3 mm overtravel/);
       expect(v.predictedEnd).toBeUndefined();
     });
     it("ending 6 mm past asks", () => expect(probe("G38.2 Z-9 F100").verdict).toBe("confirm"));
@@ -1012,5 +1012,53 @@ describe("a file that lowers Z before moving over the work", () => {
     expect(v.verdict).toBe("confirm");
     expect(v.reasons.join(" ")).toMatch(/Line 9 \(G0 Z5.000\) lowers Z right after a tool change\. Move it there first/);
     expect(one(["play /sd/gcodes/other.nc"], { fileEntries: { "/sd/gcodes/mask.nc": "x" } }).reasons.join(" ")).not.toMatch(/Move it there first/);
+  });
+});
+
+describe("plain wording: direction, frame, offset changes", () => {
+  const reasons = (lines: string[], s: Partial<SafetySnapshot> = {}): string => classifyStep(snap(s), step(lines), CFG).reasons.join(" | ");
+
+  it("names the direction of an XY move in words (+X right, +Y toward the back)", () => {
+    expect(reasons(["G91 G0 X6"], LOW)).toMatch(/^Moves 6 mm right \(\+X\) below the safe travel height/);
+    expect(reasons(["G91 G0 Y-2.5"], LOW)).toMatch(/^Moves 2\.5 mm toward the front \(-Y\)/);
+    expect(reasons(["G91 G0 X-3 Y4"], LOW)).toMatch(/^Moves 3 mm left \(-X\) and 4 mm toward the back \(\+Y\)/);
+  });
+
+  it("says which frame each Z is in", () => {
+    // Will's case: a 6 mm XY move with the head low. Both the machine Z and the work Z show.
+    expect(reasons(["G91 G0 X6"], { mpos: { x: -150, y: -100, z: -75 } })).toBe(
+      "Moves 6 mm right (+X) below the safe travel height, with the head at machine Z -75.0 (work Z 5.0, G54); safe travel is machine Z -1.0 or higher",
+    );
+    expect(reasons(["G53 G0 X-100 Y-80"])).toBe("Moves 99 mm left (-X) and 79 mm toward the front (-Y) at safe travel height (machine Z -1.0), to machine X -100.0 Y -80.0 (work X 100.0 Y 70.0, G54)");
+    expect(reasons(["G53 G0 Z-1"], LOW)).toBe("Raises the head 59 mm, from machine Z -60.0 to -1.0 (work Z 79.0, G54)");
+  });
+
+  it("leaves the work frame out when the offset isn't known", () => {
+    expect(reasons(["G91 G0 Z-20"], { wcsOffsets: {} as SafetySnapshot["wcsOffsets"] })).toBe("Lowers the head 20 mm, from machine Z -1.0 to -21.0");
+  });
+
+  it("an offset write says it moves the work origin, not the head", () => {
+    // At machine Z -60 with G54 Z at -80, G10 L20 P1 Z0 moves G54's Z0 up 20 mm.
+    expect(reasons(["G10 L20 P1 Z0"], LOW)).toBe(
+      "Sets work origin 1 (G54) so the current position reads Z 0 (Z0 moves 20 mm higher, from machine Z -80.0 to -60.0); the head doesn't move",
+    );
+    expect(reasons(["G10 L20 P0 X0 Y5"], LOW)).toBe(
+      "Sets work origin 1 (G54) so the current position reads X 0 Y 5 (X0 moves 50 mm right, from machine X -200.0 to -150.0; Y0 moves 45 mm toward the back, from machine Y -150.0 to -105.0); the head doesn't move",
+    );
+    expect(reasons(["G92 Z2"], LOW)).toMatch(/^Shifts work origin 1 \(G54\) with G92 \(temporary\) so the current position reads Z 2 \(Z0 moves 18 mm higher.*the head doesn't move$/);
+    expect(reasons(["G28.1"])).toMatch(/^Stores the current position as the G28 return point.*the head doesn't move$/);
+  });
+
+  it("an offset set after a probe says it lands where the probe touched", () => {
+    const plan = classifyPlan(snap({ mpos: { x: -100, y: -80, z: -20 } }), [step(["G91 G38.2 Z-10 F100"], "probe down"), step(["G10 L20 P0 Z0"])], CFG);
+    expect(plan.steps[1]!.reasons.join(" ")).toBe("Sets work origin 1 (G54) so the current position reads Z 0 (Z0 moves to where the probe touched); the head doesn't move");
+  });
+
+  it("an unknown position says what isn't known, in words", () => {
+    expect(reasons(["G0 X2"], { mpos: undefined })).toMatch(/^Can't check `G0 X2`: the machine's X, Y and Z position isn't known here/);
+  });
+
+  it("out of travel names the machine frame and the limit", () => {
+    expect(reasons(["G53 G0 X-450"])).toMatch(/^`G53 G0 X-450` would go past the machine's X limit: it ends at machine X -450\.0, but X travel is -400 to 0 \(machine\)/);
   });
 });
