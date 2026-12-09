@@ -135,8 +135,6 @@ function Idle({ partId }: { partId: string | undefined }) {
               or drop G-code there
             </span>
           </span>
-        </div>
-        <div className="nb-acts">
           <PartMenu className="ghost" />
         </div>
       </>
@@ -152,9 +150,9 @@ function Idle({ partId }: { partId: string | undefined }) {
           </b>
           {loaded.file && <FileChips file={loaded.file} />}
         </span>
+        {hasParts && <PartMenu label="Parts" className="ghost" />}
       </div>
       <div className="nb-acts">
-        {hasParts && <PartMenu label="Parts" className="ghost" />}
         {loaded.file && <RunFileButton file={loaded.file} label="Run ▶" className="job-run" />}
       </div>
     </>
