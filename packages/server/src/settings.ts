@@ -56,7 +56,7 @@ const DEFAULTS: { [K in SettingKey]: () => SettingsMap[K] } = {
   mcpTokens: () => [],
   camera: () => ({ source: "z1" }),
   homed: () => undefined,
-  features: () => ({ suggestions: true, neverSuggest: [], aiMarksSteps: false, showGcode: false, aiCodes: true }),
+  features: () => ({ suggestions: true, neverSuggest: [], aiMarksSteps: false, showGcode: false, aiCodes: true, codePush: "controller", codeNetwork: true, codeAsk: "never" }),
 };
 
 export class ValidationError extends Error {}
@@ -334,5 +334,11 @@ function validateFeatures(v: unknown): FeatureSettings {
   if (typeof showGcode !== "boolean") throw new ValidationError("features.showGcode must be true or false");
   const aiCodes = v["aiCodes"] ?? true;
   if (typeof aiCodes !== "boolean") throw new ValidationError("features.aiCodes must be true or false");
-  return { suggestions, neverSuggest: never as string[], aiMarksSteps: marks, showGcode, aiCodes };
+  const codePush = v["codePush"] ?? "controller";
+  if (codePush !== "off" && codePush !== "controller" && codePush !== "upstream") throw new ValidationError("features.codePush must be off, controller or upstream");
+  const codeNetwork = v["codeNetwork"] ?? true;
+  if (typeof codeNetwork !== "boolean") throw new ValidationError("features.codeNetwork must be true or false");
+  const codeAsk = v["codeAsk"] ?? "never";
+  if (codeAsk !== "never" && codeAsk !== "unlisted" && codeAsk !== "always") throw new ValidationError("features.codeAsk must be never, unlisted or always");
+  return { suggestions, neverSuggest: never as string[], aiMarksSteps: marks, showGcode, aiCodes, codePush, codeNetwork, codeAsk };
 }

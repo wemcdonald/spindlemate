@@ -159,6 +159,13 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     this.controllers.get(conversationId)?.abort();
   }
 
+  /** Abort every in-flight reply (Will set everything aside). Returns the conversations stopped. */
+  cancelAll(): string[] {
+    const ids = [...this.controllers.keys()];
+    for (const id of ids) this.controllers.get(id)?.abort();
+    return ids;
+  }
+
   isBusy(conversationId: string): boolean {
     return this.chains.has(conversationId);
   }

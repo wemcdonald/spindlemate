@@ -178,3 +178,13 @@ export function runTrends(run: Run): Trend[] {
 export function stockSummary(kind: string | undefined): string {
   return kind ?? "none";
 }
+
+/** How long "Updated to vN" stays on a run after it follows a process edit. */
+const UPDATED_SHOWN_MS = 24 * 3600_000;
+
+/** "Updated to v4 (was v3) at 14:05 …" while the run's last version move is recent; undefined otherwise. */
+export function updatedNote(run: Run, now = Date.now()): string | undefined {
+  const f = run.followed;
+  if (!f || now - f.at > UPDATED_SHOWN_MS || run.status === "done" || run.status === "aborted") return undefined;
+  return `Updated to v${run.processVersion} (was v${f.from}) at ${fmtTime(f.at)}: the steps were edited. Steps already done stay done; the rest use the new steps.`;
+}

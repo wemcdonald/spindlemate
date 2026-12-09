@@ -545,6 +545,69 @@ function FeatureRow(props: { name: string; what: string; status: string; on: boo
   );
 }
 
+/**
+ * Settings → Safety → Copilot: what the copilot may do with a Part's code. Saved with the features
+ * (each change saves at once, like Features).
+ */
+export function CopilotCodeSection({ settings }: { settings: PublicSettings }) {
+  const [pending, setPending] = useState<PublicSettings["features"] | undefined>(undefined);
+  const f = pending ?? settings.features;
+  const busy = pending !== undefined;
+  const put = async (next: PublicSettings["features"]) => {
+    setPending(next);
+    await save("features", next, "Copilot code settings");
+    setPending(undefined);
+  };
+  const on = f.aiCodes !== false;
+  const radio = <K extends "codePush" | "codeAsk">(key: K, label: string, opts: readonly (readonly [PublicSettings["features"][K], string, string])[]) => (
+    <div className="checks" role="radiogroup" aria-label={label}>
+      <div className="dim small">{label}</div>
+      {opts.map(([v, name, hint]) => (
+        <label key={v} className="feat-toggle">
+          <input type="radio" name={key} checked={(f[key] ?? opts[0]![0]) === v} disabled={busy || !on} onChange={() => void put({ ...f, [key]: v })} />
+          <span>
+            <b>{name}</b>
+            <span className="dim small">{hint}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+  return (
+    <fieldset className="settings-section features" aria-labelledby="copilot-code-legend">
+      <legend id="copilot-code-legend">Copilot</legend>
+      <p className="dim small">What the copilot may do with a Part's files and code. None of this moves the machine: that is always a plan you approve.</p>
+      <label className="feat-toggle">
+        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void put({ ...f, aiCodes: e.target.checked })} />
+        <span>
+          <b>Edits and runs code in Parts</b>
+          <span className="dim small">
+            The copilot can edit files in the open Part, run its scripts (Python, uv) in a sandbox that can only write inside the Part's folder and can't read your keys or the
+            controller's data, and commit. Off: it can still read the Part, and tells you what it would change.
+          </span>
+        </span>
+      </label>
+      {radio("codeAsk", "Ask before running a command", [
+        ["never", "Never", "Commands run in the sandbox without asking. You see each one in the chat."],
+        ["unlisted", "Unless it's a usual one", "uv run, python, pytest, git status/diff/log and simple reads (ls, cat, grep) run straight away; anything else waits for your OK in the Now bar."],
+        ["always", "Always", "Every command waits for your OK in the Now bar."],
+      ] as const)}
+      <label className="feat-toggle">
+        <input type="checkbox" checked={f.codeNetwork !== false} disabled={busy || !on} onChange={(e) => void put({ ...f, codeNetwork: e.target.checked })} />
+        <span>
+          <b>Code can use the network</b>
+          <span className="dim small">Lets uv and pip install packages. A script could also send the Part's own files somewhere. Off: no network in the sandbox; scripts that only use what's installed still work.</span>
+        </span>
+      </label>
+      {radio("codePush", "Pushing commits", [
+        ["off", "Don't push", "The copilot commits on the controller branch; you push."],
+        ["controller", "To the controller branch", "It pushes the controller branch to origin/controller. Merging into main stays your call."],
+        ["upstream", "To the controller branch and main", "It also moves main (the Part's upstream branch) up to the controller branch, only when that's a fast-forward. Never forced."],
+      ] as const)}
+    </fieldset>
+  );
+}
+
 /** Settings → Features: the opt-in helpers, what each does, and whether it's on. */
 export function FeaturesSection({ settings }: { settings: PublicSettings }) {
   const parts = useProjectStore((s) => s.parts.length);
@@ -583,13 +646,9 @@ export function FeaturesSection({ settings }: { settings: PublicSettings }) {
           <span className="dim small">Plan cards and step details show each step's G-code. Off: it stays folded under "G-code" until you open it.</span>
         </span>
       </label>
-      <label className="feat-toggle">
-        <input type="checkbox" checked={f.aiCodes !== false} disabled={busy} onChange={(e) => void put({ ...f, aiCodes: e.target.checked })} />
-        <span>
-          <b>Copilot edits and runs code in Parts</b>
-          <span className="dim small">The copilot can edit files in the open Part, run its scripts (Python, uv) in a sandbox that can only write inside the Part's folder, and commit, pull and push. It never moves the machine this way.</span>
-        </span>
-      </label>
+      <p className="dim small">
+        The copilot editing and running code in Parts, and where it may push, are under Safety → Copilot.
+      </p>
       {f.neverSuggest.length > 0 && (
         <div className="never">
           <div className="lbl">Not suggested again</div>

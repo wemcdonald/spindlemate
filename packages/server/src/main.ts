@@ -14,7 +14,7 @@ import { LevelingService } from "./leveling.js";
 import { copilotLevelingTools, mcpLevelingTools, registerLeveling } from "./levelingPlugin.js";
 import { entryWarnings, JobFiles } from "./jobFiles.js";
 import { dirname } from "node:path";
-import { copilotCodeTools } from "./projects/codeTools.js";
+import { CodeAsks, copilotCodeTools, registerCodeAsks } from "./projects/codeTools.js";
 import { copilotJobFileTools, mcpJobFileTools, registerJobFiles } from "./jobFilesPlugin.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
@@ -161,6 +161,8 @@ const aiSettings = () => effectiveAiSettings(settings.get("ai"));
 // Drafts and suggestions; the copilot pass on repo drafts runs only when an AI key is configured.
 const refineProvider = providerFromSettings(aiSettings);
 const onboarding = createOnboarding({ store, settings, library, jobs, projects, provider: () => (aiSettings().apiKey || env["ANTHROPIC_API_KEY"] || env["ANTHROPIC_AUTH_TOKEN"] ? refineProvider() : undefined) });
+// part_run commands waiting for Will's OK in the Now bar (Settings → Safety → Copilot)
+const codeAsks = new CodeAsks();
 const copilot = new Copilot({
   store,
   plans,
@@ -170,7 +172,16 @@ const copilot = new Copilot({
   // the open draft sheet (if any) rides along in each turn's context; its tools edit the draft
   agent: withDraftContext(copilotAgentHooks(projects, projectViews), onboarding),
   extraTools: [...copilotProjectTools(projects, projectViews), ...copilotDraftTools(onboarding), ...copilotCuttingTools(cuttingTools), ...copilotLevelingTools(leveling), ...copilotJobFileTools(jobFiles),
-    ...copilotCodeTools({ projects, enabled: () => settings.get("features").aiCodes, dataDir: dirname(partsDir), log: (src, type, payload) => store.log(src, type, payload) }),
+    ...copilotCodeTools({
+      projects,
+      enabled: () => settings.get("features").aiCodes,
+      push: () => settings.get("features").codePush,
+      network: () => settings.get("features").codeNetwork,
+      ask: () => settings.get("features").codeAsk,
+      asks: codeAsks,
+      dataDir: dirname(partsDir),
+      log: (src, type, payload) => store.log(src, type, payload),
+    }),
   ],
   cuttingTools: () => cuttingTools.summary(),
   jobs,
@@ -201,6 +212,22 @@ const app = await buildApp({
     manualLock: () => (plans.active?.status === "running" ? `Plan "${plans.active.title}" is running` : undefined),
   }),
   plugins: [
+    // before the copilot's and the projects' handlers: it also sees copilotCancel and runSetAside
+    async (_a, { broadcast }) => {
+      const ext = registerCodeAsks(codeAsks, broadcast, (src, type, p) => store.log(src, type, p));
+      return {
+        ...ext,
+        async handle(m, reply) {
+          // Set aside (Will, from the Now bar) also stops the copilot's reply, so it doesn't propose
+          // a plan or a request for what he just set aside. The copilot's own run_set_aside doesn't.
+          if (m.type === "runSetAside") {
+            const stopped = copilot.cancelAll();
+            if (stopped.length) store.log("ui", "copilot.stopped_by_set_aside", { conversations: stopped });
+          }
+          return ext.handle(m, reply);
+        },
+      };
+    },
     async (a, { broadcast }) => registerMachineState(a, { broadcast, state: machineState, plans, log: (src, type, p) => store.log(src, type, p) }),
     async (a, { broadcast }) => {
       registerMcp(a, {

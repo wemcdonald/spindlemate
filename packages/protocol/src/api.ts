@@ -243,6 +243,26 @@ export interface FeatureSettings {
   showGcode: boolean;
   /** The copilot edits files, runs code (sandboxed to the Part's folder) and commits in the open Part's repo. */
   aiCodes: boolean;
+  /** Where the copilot may push a Part's commits: nowhere (Will pushes), the controller branch, or also fast-forward the Part's upstream branch (main). Never forced. */
+  codePush: CodePush;
+  /** Code the copilot runs can reach the network (uv/pip installs). Off: no network inside the sandbox. */
+  codeNetwork: boolean;
+  /** When part_run waits for Will's OK in the Now bar: never, for commands outside the usual list (uv run, python, git status…), or always. */
+  codeAsk: CodeAsk;
+}
+
+export type CodePush = "off" | "controller" | "upstream";
+export type CodeAsk = "never" | "unlisted" | "always";
+
+/** A command the copilot wants to run in a Part, waiting for Will's OK (Settings → Safety → Copilot). */
+export interface CodeRunAsk {
+  id: string;
+  conversationId: string;
+  partId: string;
+  command: string;
+  createdAt: number;
+  /** Declined automatically after this. */
+  expiresAt: number;
 }
 
 /** Body for `PUT /api/settings/ai`. `apiKey`: omit to keep the stored key, "" to clear it. */
@@ -315,7 +335,8 @@ export type CopilotServerMessage =
   | { type: "conversation"; conversation: CopilotConversationSummary; messages: CopilotDisplayMessage[] }
   | { type: "conversations"; conversations: CopilotConversationSummary[] }
   | { type: "plan"; plan: Plan }
-  | { type: "plans"; plans: Plan[] };
+  | { type: "plans"; plans: Plan[] }
+  | { type: "codeAsks"; asks: CodeRunAsk[] };
 
 export type CopilotClientMessage =
   | { type: "copilotSend"; conversationId: string | undefined; text: string }
@@ -332,7 +353,9 @@ export type CopilotClientMessage =
   /** End a plan at a confirm prompt without touching the machine (else behaves like stop). */
   | { type: "planCancel"; id: string }
   /** Build a built-in probing routine as a plan and propose it (source "ui"). */
-  | { type: "routineSubmit"; routine: RoutineRequest };
+  | { type: "routineSubmit"; routine: RoutineRequest }
+  /** Will's answer to a copilot command waiting in the Now bar. */
+  | { type: "codeAnswer"; id: string; run: boolean };
 
 export type RoutineRequest =
   | { routine: "probeZ"; opts: { x?: number; y?: number; rapidDown?: number; maxDepth: number; feed?: number; zeroWcs?: string; clearanceZ?: number } }

@@ -274,6 +274,23 @@ export function attentionItems(s: UiState): AttentionItem[] {
     out.push({ key: "jobfailed", level: "bad", fromRun: false, title: `${jobName ?? "Job"} failed`, detail: job.message, progress: undefined, actions: [{ label: "Dismiss", kind: "plain", run: () => useStore.setState({ job: { ...job, phase: "idle" } }) }] });
   }
   s.humanRequests.forEach((r, i) => out.push(humanItem(r, i)));
+  for (const a of s.codeAsks) {
+    const part = useProjectStore.getState().parts.find((x) => x.id === a.partId)?.name ?? a.partId;
+    out.push({
+      key: `code-${a.id}`,
+      level: "warn",
+      fromRun: false,
+      read: true,
+      title: "Run this in the Part?",
+      detail: `${a.command}\nThe copilot asks first (Settings → Safety → Copilot). It runs in ${part}'s sandbox: it can only write inside the Part's folder, and nothing here moves the machine.`,
+      progress: undefined,
+      actions: [
+        { label: "Run it", kind: "primary", run: () => send({ type: "codeAnswer", id: a.id, run: true }) },
+        { label: "Don't run", kind: "plain", run: () => send({ type: "codeAnswer", id: a.id, run: false }) },
+        { label: "Chat", kind: "plain", run: () => revealPane("copilot") },
+      ],
+    });
+  }
   for (const p of plans.filter((x) => x.status === "proposed")) {
     const age = Date.now() - p.createdAt;
     out.push({

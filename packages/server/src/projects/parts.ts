@@ -411,10 +411,14 @@ export class PartStore extends EventEmitter<PartStoreEvents> {
     });
   }
 
-  /** Push the controller branch to origin/controller. Never forced. */
-  push(id: string): Promise<{ pushed: number }> {
+  /**
+   * Push the controller branch to origin/controller. Never forced. `upstream`: also fast-forward the
+   * Part's upstream branch (usually main) to it; refused when upstream has commits the controller
+   * branch lacks (pull first).
+   */
+  push(id: string, opts: { upstream?: boolean } = {}): Promise<{ pushed: number; upstream?: string }> {
     return this.serial(id, async () => {
-      await this.mustGitOrigin(id);
+      const o = await this.mustGitOrigin(id);
       const before = (await this.summary(id)).ahead;
       try {
         await git(this.path(id), ["push", "-q", "origin", `refs/heads/${CONTROLLER_BRANCH}:refs/heads/${CONTROLLER_BRANCH}`], { timeoutMs: 300_000 });
@@ -422,9 +426,19 @@ export class PartStore extends EventEmitter<PartStoreEvents> {
         throw new Error(`Push of the ${CONTROLLER_BRANCH} branch was refused (it is never forced): ${(e as Error).message}`);
       }
       await gitMaybe(this.path(id), ["fetch", "-q", "origin", CONTROLLER_BRANCH]);
-      this.o.log?.("server", "part.pushed", { id, commits: before });
+      let upstream: string | undefined;
+      if (opts.upstream && o.branch !== CONTROLLER_BRANCH) {
+        try {
+          await git(this.path(id), ["push", "-q", "origin", `refs/heads/${CONTROLLER_BRANCH}:refs/heads/${o.branch}`], { timeoutMs: 300_000 });
+        } catch (e) {
+          throw new Error(`Pushed ${CONTROLLER_BRANCH}, but ${o.branch} wasn't updated: it has commits ${CONTROLLER_BRANCH} doesn't (pull first; never forced). ${(e as Error).message}`);
+        }
+        await gitMaybe(this.path(id), ["fetch", "-q", "origin", o.branch]);
+        upstream = o.branch;
+      }
+      this.o.log?.("server", "part.pushed", { id, commits: before, upstream });
       this.emit("changed", id);
-      return { pushed: before };
+      return upstream ? { pushed: before, upstream } : { pushed: before };
     });
   }
 

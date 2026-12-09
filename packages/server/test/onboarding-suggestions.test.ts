@@ -136,7 +136,7 @@ describe("suggestions: rules", () => {
 
   it("nothing while features.suggestions is off; the list is empty", () => {
     const r = rig();
-    r.settings.set("features", { suggestions: false, neverSuggest: [], aiMarksSteps: false, showGcode: false, aiCodes: true });
+    r.settings.set("features", { suggestions: false, neverSuggest: [], aiMarksSteps: false, showGcode: false, aiCodes: true, codePush: "controller", codeNetwork: true, codeAsk: "never" });
     r.feed(twoPlays(r.library));
     expect(r.engine.list()).toEqual([]);
     expect(r.changes).toEqual([]);

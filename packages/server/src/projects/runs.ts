@@ -897,6 +897,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
         for (const r of t.ops) if (!FINISHED.has(r.status) && r.status !== "pending" && t.status !== "scrapped") Object.assign(r, freshRecord(r.opId));
       }
       run.processVersion = next.version;
+      run.followed = { from, at: Date.now() };
       for (const k of [...this.preflights.keys()]) if (k.startsWith(`${runId}|`)) this.preflights.delete(k);
       for (const k of [...this.adjusts.keys()]) if (k.startsWith(`${runId}|`)) this.adjusts.delete(k);
       run.cursor = undefined;

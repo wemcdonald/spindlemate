@@ -5,6 +5,7 @@ import type {
   ConnectionState,
   CopilotConversationSummary,
   CopilotDisplayMessage,
+  CodeRunAsk,
   ConsoleLine,
   Diagnose,
   FileEntry,
@@ -66,6 +67,8 @@ export interface UiState {
   streaming: string;
   /** a copilot turn is in flight */
   turnRunning: boolean;
+  /** commands the copilot wants to run in a Part, waiting for Will's OK */
+  codeAsks: CodeRunAsk[];
   /** tool calls of the running turn that have no result yet */
   liveTools: { id: string; name: string }[];
 
@@ -132,6 +135,7 @@ export const useStore = create<UiState>(() => ({
   conversationId: undefined,
   messages: [],
   streaming: "",
+  codeAsks: [],
   turnRunning: false,
   liveTools: [],
   toolState: undefined,

@@ -5,7 +5,7 @@ import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { send } from "../../ws.ts";
 import { RequestCard, requestForRun, requestLabel } from "../run/RequestCard.tsx";
-import { fmtDur, fmtEta, keyValue, recordFor, toneOf } from "../run/runUtil.ts";
+import { fmtDur, fmtEta, keyValue, recordFor, toneOf, updatedNote } from "../run/runUtil.ts";
 import { TravelerView } from "../run/TravelerView.tsx";
 import { TrendChart } from "../run/TrendChart.tsx";
 import { actorInfo, actorOf, cleanStreak, isBenchOp } from "./actor.ts";
@@ -596,6 +596,7 @@ export function Runs({ part, process, go }: { part: PartDetail; process: Process
             {run.status === "active" ? "running" : run.status} · {run.pieces.filter((p) => p.status === "done").length}/{run.quantity}
           </span>
         )}
+        {run && <UpdatedPill run={run} />}
         {run && runProcess && runProcess.version > run.processVersion && (run.status === "active" || run.status === "paused" || run.status === "draft") && (
           <span className="pv-pill">
             on v{run.processVersion}, steps are v{runProcess.version}{" "}
@@ -656,5 +657,16 @@ export function Runs({ part, process, go }: { part: PartDetail; process: Process
         </>
       )}
     </div>
+  );
+}
+
+/** "Updated to v4" for a day after the run follows an edit of its steps. */
+function UpdatedPill({ run }: { run: Run }) {
+  const note = updatedNote(run);
+  if (!note) return null;
+  return (
+    <span className="pv-pill" title={note}>
+      Updated to v{run.processVersion}
+    </span>
   );
 }

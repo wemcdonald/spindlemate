@@ -358,6 +358,8 @@ export interface Run {
   updatedAt: number;
   /** Per-op median duration so far, ms (for ETA). */
   opDurations: Record<string, number>;
+  /** The run last moved to a newer process version: from which, and when ("Updated to v4"). */
+  followed?: { from: number; at: number } | undefined;
 }
 
 /** What the UI's attention strip / process bar should ask right now. */

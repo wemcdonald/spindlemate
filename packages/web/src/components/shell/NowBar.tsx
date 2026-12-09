@@ -240,12 +240,15 @@ function useSetAside() {
   const quiet: Plan[] = all.filter((p) => p.status === "proposed" || (p.status === "paused" && (p.pause?.kind === "confirm" || p.pause?.kind === "restarted")));
   const loud = all.filter((p) => p.status === "running" || (p.status === "paused" && !quiet.includes(p)));
   const jobBusy = job !== "idle" && job !== "done" && job !== "failed" && job !== "aborted";
-  return { active, asks, quiet, loud, jobBusy, count: active.length + asks + quiet.length };
+  const thinking = useStore((x) => x.turnRunning);
+  const codeAsks = useStore((x) => x.codeAsks.length);
+  return { active, asks, quiet, loud, jobBusy, thinking, codeAsks, count: active.length + asks + quiet.length + codeAsks + (thinking ? 1 : 0) };
 }
 
 /**
  * "Set aside": Will is doing something else now. One press pauses the active runs where they are,
- * drops the copilot's waiting run requests, and ends plans that only wait on Will (proposed, or
+ * drops the copilot's waiting run requests and commands, stops its reply (so it doesn't propose
+ * the next thing for what was just set aside), and ends plans that only wait on Will (proposed, or
  * paused at a confirm). It never moves or stops the machine: what is moving gets its own Stop here.
  */
 function SetAside() {
@@ -261,6 +264,8 @@ function SetAside() {
   const lines = [
     ...sa.active.map((r) => `Pause "${r.name}" where it is (Resume carries on)`),
     ...(sa.asks ? [`Drop ${sa.asks} copilot request${sa.asks === 1 ? "" : "s"} to mark steps`] : []),
+    ...(sa.codeAsks ? [`Don't run the ${sa.codeAsks === 1 ? "command" : `${sa.codeAsks} commands`} the copilot asked about`] : []),
+    ...(sa.thinking ? ["Stop the copilot's reply (it can pick up when you ask)"] : []),
     ...sa.quiet.map((p) => (p.status === "proposed" ? `Discard plan "${p.title}" (not started)` : `Cancel plan "${p.title}" (paused, nothing moving)`)),
   ];
   return (

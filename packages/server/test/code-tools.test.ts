@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { clip, copilotCodeTools, repoPath, runSandboxed } from "../src/projects/codeTools.js";
+import { clip, CodeAsks, copilotCodeTools, listedCommand, repoPath, runSandboxed } from "../src/projects/codeTools.js";
+import type { CodeAsk, CodePush } from "@mc/protocol";
 import { git } from "../src/projects/git.js";
 import { PartStore } from "../src/projects/parts.js";
 import { ProcessVersions } from "../src/projects/process.js";
@@ -14,7 +15,7 @@ afterEach(() => {
   for (const c of cleanups.splice(0)) c();
 });
 
-async function rig(opts: { enabled?: boolean; running?: string } = {}) {
+async function rig(opts: { enabled?: boolean; running?: string; ask?: CodeAsk; push?: CodePush; network?: boolean } = {}) {
   const data = realpathSync(mkdtempSync(join(tmpdir(), "mc-code-")));
   const store = new Store(":memory:");
   const parts = new PartStore({ dir: join(data, "parts"), processes: new ProcessVersions(store.db) });
@@ -25,13 +26,14 @@ async function rig(opts: { enabled?: boolean; running?: string } = {}) {
     agents: { partOf: () => part.id, openPart: part.id },
     runs: { activeFiles: () => (opts.running ? [{ runId: "r", opId: "op20", path: opts.running, running: true }] : []) },
   } as unknown as Projects;
-  const tools = copilotCodeTools({ projects, enabled: () => opts.enabled ?? true, dataDir: data });
+  const asks = new CodeAsks();
+  const tools = copilotCodeTools({ projects, enabled: () => opts.enabled ?? true, ask: () => opts.ask ?? "never", push: () => opts.push ?? "controller", network: () => opts.network ?? true, asks, dataDir: data });
   const call = async (name: string, input: unknown) => tools.find((t) => t.name === name)!.call(input, { conversationId: "c" });
   cleanups.push(() => {
     store.close();
     rmSync(data, { recursive: true, force: true });
   });
-  return { data, root: parts.path(part.id), call, parts, id: part.id };
+  return { data, root: parts.path(part.id), call, parts, id: part.id, asks };
 }
 
 describe("copilot code tools", () => {
@@ -82,5 +84,56 @@ describe("copilot code tools", () => {
     cleanups.push(() => rmSync(d, { recursive: true, force: true }));
     const r = await runSandboxed(join(d, "part"), d, join(d, "data"), "sleep 5", 1);
     expect(r.timedOut).toBe(true);
+  });
+
+  it("the usual commands run without asking; anything compound or unusual is not on the list", () => {
+    expect(listedCommand("uv run python hardware/generate_gcode.py")).toBe(true);
+    expect(listedCommand(".venv/bin/python gen.py")).toBe(true);
+    expect(listedCommand("git status")).toBe(true);
+    expect(listedCommand("git push")).toBe(false);
+    expect(listedCommand("rm -rf build")).toBe(false);
+    expect(listedCommand("python gen.py && rm x")).toBe(false);
+    expect(listedCommand("cat a > b")).toBe(false);
+    expect(listedCommand("echo $(id)")).toBe(false);
+  });
+
+  it.runIf(process.platform === "darwin")("ask mode: part_run waits for Will; declined doesn't run, approved does, a stopped turn withdraws it", async () => {
+    const r = await rig({ ask: "unlisted" });
+    // listed: runs straight away
+    expect(await r.call("part_run", { command: "ls" })).toMatchObject({ ok: true });
+    expect(r.asks.list()).toHaveLength(0);
+    // unlisted: waits; declined
+    const p1 = r.call("part_run", { command: "echo one > one.txt" });
+    await new Promise((res) => setTimeout(res, 20));
+    expect(r.asks.list()).toMatchObject([{ command: "echo one > one.txt", conversationId: "c" }]);
+    r.asks.answer(r.asks.list()[0]!.id, false);
+    expect(await p1).toMatchObject({ ok: false, error: expect.stringMatching(/said not to run it/) });
+    expect(existsSync(join(r.root, "one.txt"))).toBe(false);
+    // approved
+    const p2 = r.call("part_run", { command: "echo two > two.txt" });
+    await new Promise((res) => setTimeout(res, 20));
+    r.asks.answer(r.asks.list()[0]!.id, true);
+    expect(await p2).toMatchObject({ ok: true, result: { approvedByWill: true } });
+    expect(existsSync(join(r.root, "two.txt"))).toBe(true);
+    // withdrawn when the turn is stopped
+    const p3 = r.call("part_run", { command: "echo three > three.txt" });
+    await new Promise((res) => setTimeout(res, 20));
+    expect(r.asks.cancelConversation("c")).toBe(1);
+    expect(await p3).toMatchObject({ ok: false, error: expect.stringMatching(/withdrawn/) });
+  });
+
+  it("push follows the setting: off refuses", async () => {
+    const r = await rig({ push: "off" });
+    expect(await r.call("part_git", { action: "push" })).toMatchObject({ ok: false, error: expect.stringMatching(/turned pushing off/) });
+  });
+
+  it.runIf(process.platform === "darwin")("network off: the sandbox can't connect out", async () => {
+    const d = realpathSync(mkdtempSync(join(tmpdir(), "mc-net-")));
+    mkdirSync(join(d, "part"));
+    cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+    const cmd = `python3 -c "import socket; s=socket.create_connection(('1.1.1.1', 53), timeout=3); print('CONNECTED')" || echo BLOCKED`;
+    const off = await runSandboxed(join(d, "part"), d, join(d, "data"), cmd, 20, false);
+    expect(off.output).toMatch(/BLOCKED/);
+    expect(off.output).not.toMatch(/^CONNECTED$/m);
   });
 });

@@ -162,6 +162,9 @@ function handleCore(msg: ServerMessage): void {
     case "plans":
       set((s) => ({ plans: { ...s.plans, ...Object.fromEntries(msg.plans.map((p) => [p.id, p])) } }));
       break;
+    case "codeAsks":
+      set({ codeAsks: msg.asks });
+      break;
     case "toolState":
       set({ toolState: msg.tool, probeState: msg.probe });
       break;

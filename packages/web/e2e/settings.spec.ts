@@ -151,3 +151,23 @@ test("Camera: the stream size is read from the Z1's config.txt and saved back to
   await expect(settings).toContainText("Back to 800×600 (SVGA).");
   await expect(settings.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
 });
+
+test("Safety → Copilot: ask before running, network and push are saved at once", async ({ page }) => {
+  await open(page, "dark");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("main", { name: "Settings" });
+  await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Safety/ }).click();
+  const sec = settings.getByRole("group", { name: "Copilot" });
+  await expect(sec.getByRole("checkbox", { name: /Edits and runs code in Parts/ })).toBeChecked();
+  const features = async () => ((await (await page.request.get(`${base()}/api/settings`)).json()) as PublicSettings).features;
+  const before = await features();
+  await sec.getByRole("radiogroup", { name: "Ask before running a command" }).getByRole("radio", { name: /^Always/ }).check();
+  await expect.poll(async () => (await features()).codeAsk).toBe("always");
+  await sec.getByRole("checkbox", { name: /Code can use the network/ }).uncheck();
+  await expect.poll(async () => (await features()).codeNetwork).toBe(false);
+  await sec.getByRole("radiogroup", { name: "Pushing commits" }).getByRole("radio", { name: /^Don't push/ }).check();
+  await expect.poll(async () => (await features()).codePush).toBe("off");
+  await sec.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}settings-safety-copilot-dark.png` });
+  await page.request.put(`${base()}/api/settings/features`, { data: before });
+});

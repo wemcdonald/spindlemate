@@ -5,17 +5,23 @@
  *
  * The sandbox (macOS sandbox-exec, or bubblewrap on Linux) lets a command write only inside the
  * Part's folder and a per-Part scratch folder, and hides credentials (~/.ssh, cloud and gh
- * config, the controller's own data such as its database and secrets). Network stays open so uv
- * and pip can fetch packages. git push goes through part_git, outside the sandbox, so the sandbox
- * never needs SSH keys. Nothing here talks to the machine.
+ * config, the controller's own data such as its database and secrets). Network is open (uv and
+ * pip installs) unless Settings turn it off. git push goes through part_git, outside the sandbox,
+ * so the sandbox never needs SSH keys. Nothing here talks to the machine.
  *
- * Off when Settings → Features "Copilot edits and runs code in Parts" (aiCodes) is off.
+ * Settings → Safety → Copilot: aiCodes (all writes off), codeNetwork, codeAsk (part_run waits for
+ * Will's OK in the Now bar: never, unlisted commands, or always) and codePush (off, the controller
+ * branch, or also fast-forward the upstream branch).
  */
+import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, resolve, sep } from "node:path";
 import { z } from "zod";
+import type { CodeAsk, CodePush, CodeRunAsk, ServerMessage } from "@mc/protocol";
+import type { AppExtension } from "../app.js";
 import type { CopilotTool } from "../copilot/copilot.js";
 import type { ToolOutcome } from "../copilot/tools.js";
 import { git } from "./git.js";
@@ -23,8 +29,16 @@ import type { Projects } from "./index.js";
 
 export interface CodeToolsDeps {
   projects: Projects;
-  /** Settings → Features aiCodes. */
+  /** Settings aiCodes. */
   enabled: () => boolean;
+  /** Settings codePush; default "controller". */
+  push?: () => CodePush;
+  /** Settings codeNetwork; default true. */
+  network?: () => boolean;
+  /** Settings codeAsk; default "never". */
+  ask?: () => CodeAsk;
+  /** Where part_run waits for Will's OK. Required unless ask() is always "never". */
+  asks?: CodeAsks;
   /** Controller data directory (holds parts/, the database, secrets). Hidden from the sandbox except the Part and its scratch folder. */
   dataDir: string;
   log?: (source: string, type: string, payload: unknown) => void;
@@ -72,7 +86,7 @@ function hiddenPaths(dataDir: string): string[] {
 }
 
 /** macOS sandbox profile: write only in the Part and its scratch folder; hide credentials and controller data. Last matching rule wins. */
-export function macProfile(part: string, scratch: string, dataDir: string): string {
+export function macProfile(part: string, scratch: string, dataDir: string, network = true): string {
   const real = (p: string) => (existsSync(p) ? realpathSync(p) : p);
   const hidden = hiddenPaths(real(dataDir)).map(real);
   return [
@@ -82,21 +96,22 @@ export function macProfile(part: string, scratch: string, dataDir: string): stri
     `(allow file-write* (subpath ${sbString(real(part))}) (subpath ${sbString(real(scratch))}) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))`,
     `(deny file-read* ${hidden.map((p) => `(subpath ${sbString(p)})`).join(" ")})`,
     `(allow file-read* (subpath ${sbString(real(part))}) (subpath ${sbString(real(scratch))}))`,
+    ...(network ? [] : ["(deny network*)", "(allow network* (remote unix-socket))"]),
   ].join("\n");
 }
 
 type Sandbox = { kind: "sandbox-exec" | "bwrap"; argv: (cmd: string) => string[] } | { kind: "none"; why: string };
 
-function findSandbox(part: string, scratch: string, dataDir: string): Sandbox {
+function findSandbox(part: string, scratch: string, dataDir: string, network: boolean): Sandbox {
   if (process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec")) {
-    const profile = macProfile(part, scratch, dataDir);
+    const profile = macProfile(part, scratch, dataDir, network);
     return { kind: "sandbox-exec", argv: (cmd) => ["/usr/bin/sandbox-exec", "-p", profile, "/bin/zsh", "-c", cmd] };
   }
   if (process.platform === "linux" && spawnSync("bwrap", ["--version"]).status === 0) {
     const hide = hiddenPaths(dataDir).filter((p) => existsSync(p)).flatMap((p) => (statSync(p).isDirectory() ? ["--tmpfs", p] : ["--ro-bind", "/dev/null", p]));
     return {
       kind: "bwrap",
-      argv: (cmd) => ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", ...hide, "--bind", scratch, scratch, "--bind", part, part, "--chdir", part, "--die-with-parent", "/bin/sh", "-c", cmd],
+      argv: (cmd) => ["bwrap", ...(network ? [] : ["--unshare-net"]), "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", ...hide, "--bind", scratch, scratch, "--bind", part, part, "--chdir", part, "--die-with-parent", "/bin/sh", "-c", cmd],
     };
   }
   return { kind: "none", why: "No sandbox on this computer (needs macOS sandbox-exec or Linux bubblewrap), so the copilot can't run code here." };
@@ -111,9 +126,9 @@ export interface RunResult {
 }
 
 /** Run a shell command in the Part's folder, sandboxed. */
-export function runSandboxed(part: string, scratch: string, dataDir: string, command: string, timeoutSec: number): Promise<RunResult> {
+export function runSandboxed(part: string, scratch: string, dataDir: string, command: string, timeoutSec: number, network = true): Promise<RunResult> {
   for (const d of ["tmp", "cache"]) mkdirSync(join(scratch, d), { recursive: true });
-  const sb = findSandbox(part, scratch, dataDir);
+  const sb = findSandbox(part, scratch, dataDir, network);
   if (sb.kind === "none") return Promise.reject(new Error(sb.why));
   const argv = sb.argv(command);
   const started = Date.now();
@@ -169,17 +184,17 @@ const DESC = {
     "Create or overwrite a file in the open Part's repo (working copy; not committed until part_git commit). For G-code, scripts, notes, PART.md, decisions.md. process.yaml: prefer process_update. Refused for a file a running op is using. Nothing to approve: the machine is not touched.",
   edit: "Replace exact text in a file of the open Part's repo (old_string must occur once unless replace_all). Read the file first (read_part_file). Not committed until part_git commit.",
   run:
-    "Run a shell command (zsh on macOS) in the open Part's folder, in a sandbox: it can write only inside the Part's folder and a scratch folder, can't read credentials or the controller's data, and can't push (use part_git). Network is open (uv/pip installs). For the Part's own scripts: `uv run python gen.py`, `python3 -c ...`, tests, git status/diff/log. Output is cut to the start and end when long. Default timeout 120 s, max 900 s. " +
+    "Run a shell command (zsh on macOS) in the open Part's folder, in a sandbox: it can write only inside the Part's folder and a scratch folder, can't read credentials or the controller's data, and can't push (use part_git). Network may be off (Will's setting; the result says). Will may have to OK the command first in the Now bar (his setting): then this waits for his answer. For the Part's own scripts: `uv run python gen.py`, `python3 -c ...`, tests, git status/diff/log. Output is cut to the start and end when long. Default timeout 120 s, max 900 s. " +
     "Never moves the machine. Don't run anything that would talk to the machine's network address.",
   git:
-    "Git in the open Part's repo, on the controller branch. status/diff/log: read. commit: commits every change (edits, new files, deletions) with your message, and registers process.yaml changes as a new process version (runs keep theirs until Will adopts it). fetch: what a pull would bring. pull: merge Will's upstream branch (refused with uncommitted changes, or when it changes a running op's file). push: push the controller branch to origin/controller (never forced; Will merges it). discard: undo uncommitted changes to one path.",
+    "Git in the open Part's repo, on the controller branch. status/diff/log: read. commit: commits every change (edits, new files, deletions) with your message, and registers process.yaml changes as a new process version (runs keep theirs until Will adopts it). fetch: what a pull would bring. pull: merge Will's upstream branch (refused with uncommitted changes, or when it changes a running op's file). push: push the controller branch to origin/controller, and, if Will's setting allows, fast-forward his upstream branch (main) too (never forced). The result says what was pushed; refused when Will turned pushing off. discard: undo uncommitted changes to one path.",
 };
 
 export function copilotCodeTools(d: CodeToolsDeps): CopilotTool[] {
   const p = d.projects;
   const partFor = (conv: string) => p.agents.partOf(conv) ?? p.agents.openPart;
   const need = (conv: string, write: boolean): { id: string; root: string } => {
-    if (write && !d.enabled()) throw new Error("Will turned this off (Settings → Features → Copilot edits and runs code in Parts). Tell Will what you'd change instead.");
+    if (write && !d.enabled()) throw new Error("Will turned this off (Settings → Safety → Copilot: edits and runs code in Parts). Tell Will what you'd change instead.");
     const id = partFor(conv);
     if (!id) throw new Error("No Part is open. Ask Will to open one.");
     return { id, root: realpathSync(p.parts.path(id)) };
@@ -245,11 +260,23 @@ export function copilotCodeTools(d: CodeToolsDeps): CopilotTool[] {
     ),
     tool("part_run", DESC.run, z.object({ command: z.string().min(1).max(8000), timeout_sec: z.number().int().min(1).max(900).optional() }), async (i, conv) => {
       const { id, root } = need(conv, true);
+      const mode = d.ask?.() ?? "never";
+      const asked = mode === "always" || (mode === "unlisted" && !listedCommand(i.command));
+      if (asked) {
+        if (!d.asks) throw new Error("This command needs Will's OK, and there's no way to ask here");
+        d.log?.("copilot", "part.run.asked", { id, command: i.command.slice(0, 500) });
+        const answer = await d.asks.request(conv, id, i.command);
+        if (answer !== "run") {
+          d.log?.("copilot", "part.run.declined", { id, answer });
+          throw new Error(answer === "expired" ? "Will didn't answer within 10 minutes, so it didn't run. Ask him in the chat if it's still needed." : answer === "cancelled" ? "The request was withdrawn (the turn was stopped or set aside); it didn't run." : "Will said not to run it. Ask what he'd prefer, or do it another way.");
+        }
+      }
+      const network = d.network?.() ?? true;
       mkdirSync(scratch(id), { recursive: true });
-      d.log?.("copilot", "part.run", { id, command: i.command.slice(0, 500) });
-      const r = await runSandboxed(root, realpathSync(scratch(id)), d.dataDir, i.command, i.timeout_sec ?? 120);
+      d.log?.("copilot", "part.run", { id, command: i.command.slice(0, 500), asked, network });
+      const r = await runSandboxed(root, realpathSync(scratch(id)), d.dataDir, i.command, i.timeout_sec ?? 120, network);
       const changed = (await git(root, ["status", "--porcelain"])).split("\n").filter(Boolean).slice(0, 50);
-      return { ...r, ...(r.timedOut ? { note: `Killed after ${i.timeout_sec ?? 120} s` } : {}), uncommitted: changed };
+      return { ...r, ...(r.timedOut ? { note: `Killed after ${i.timeout_sec ?? 120} s` } : {}), network: network ? "on" : "off (Will's setting): installs and downloads fail", ...(asked ? { approvedByWill: true } : {}), uncommitted: changed };
     }),
     tool(
       "part_git",
@@ -282,8 +309,11 @@ export function copilotCodeTools(d: CodeToolsDeps): CopilotTool[] {
             const r = await p.parts.pull(id);
             return { mode: r.mode, commits: r.updates.commits.length, files: r.updates.changedFiles, newProcessVersion: r.newVersion, processError: r.processError };
           }
-          case "push":
-            return p.parts.push(id);
+          case "push": {
+            const to = d.push?.() ?? "controller";
+            if (to === "off") throw new Error("Will turned pushing off (Settings → Safety → Copilot). The commits stay local; tell him they're ready to push.");
+            return p.parts.push(id, { upstream: to === "upstream" });
+          }
           case "discard": {
             if (!i.path) throw new Error("discard needs a path");
             const rel = repoPath(i.path);
@@ -297,4 +327,89 @@ export function copilotCodeTools(d: CodeToolsDeps): CopilotTool[] {
       },
     ),
   ];
+}
+
+/**
+ * Commands that run without asking when Settings say "ask for commands outside the usual list":
+ * one simple command (no ; && | > ` $( ) starting with the Part's usual tools. Python can do
+ * anything, so this is about intent, not safety: the sandbox is what keeps it in the Part.
+ */
+const LISTED = [
+  /^uv run( |$)/,
+  /^uv sync( |$)/,
+  /^(\.venv\/bin\/)?python3?( |$)/,
+  /^(uv run )?pytest( |$)/,
+  /^git (status|diff|log|show)( |$)/,
+  /^(ls|cat|head|tail|wc|grep|rg|find|file|du)( |$)/,
+];
+
+export function listedCommand(command: string): boolean {
+  const c = command.trim();
+  if (/[;&|<>`]|\$\(|\n/.test(c)) return false;
+  return LISTED.some((r) => r.test(c));
+}
+
+export type CodeAnswer = "run" | "declined" | "expired" | "cancelled";
+
+/** part_run commands waiting for Will's OK (shown in the Now bar). */
+export class CodeAsks extends EventEmitter<{ changed: [CodeRunAsk[]] }> {
+  private pending = new Map<string, { ask: CodeRunAsk; done: (a: CodeAnswer) => void; timer: ReturnType<typeof setTimeout> }>();
+  constructor(private readonly ttlMs = 10 * 60_000) {
+    super();
+  }
+
+  list(): CodeRunAsk[] {
+    return [...this.pending.values()].map((p) => p.ask);
+  }
+
+  request(conversationId: string, partId: string, command: string): Promise<CodeAnswer> {
+    return new Promise((resolveAsk) => {
+      const now = Date.now();
+      const ask: CodeRunAsk = { id: randomUUID(), conversationId, partId, command, createdAt: now, expiresAt: now + this.ttlMs };
+      const timer = setTimeout(() => this.settle(ask.id, "expired"), this.ttlMs);
+      this.pending.set(ask.id, { ask, done: resolveAsk, timer });
+      this.emit("changed", this.list());
+    });
+  }
+
+  answer(id: string, run: boolean): boolean {
+    return this.settle(id, run ? "run" : "declined");
+  }
+
+  /** Withdraw a conversation's asks (its turn was stopped, or Will set things aside). */
+  cancelConversation(conversationId: string | undefined): number {
+    let n = 0;
+    for (const p of [...this.pending.values()]) if (conversationId === undefined || p.ask.conversationId === conversationId) n += this.settle(p.ask.id, "cancelled") ? 1 : 0;
+    return n;
+  }
+
+  private settle(id: string, a: CodeAnswer): boolean {
+    const p = this.pending.get(id);
+    if (!p) return false;
+    clearTimeout(p.timer);
+    this.pending.delete(id);
+    p.done(a);
+    this.emit("changed", this.list());
+    return true;
+  }
+}
+
+/** WS wiring: broadcast the asks, take Will's answers, withdraw asks when a turn is stopped. */
+export function registerCodeAsks(asks: CodeAsks, broadcast: (m: ServerMessage) => void, log?: (source: string, type: string, payload: unknown) => void): AppExtension {
+  asks.on("changed", (list) => broadcast({ type: "codeAsks", asks: list }));
+  return {
+    onConnect(send) {
+      send({ type: "codeAsks", asks: asks.list() });
+    },
+    async handle(m) {
+      if (m.type === "codeAnswer") {
+        if (asks.answer(m.id, m.run)) log?.("ui", m.run ? "part.run.approved" : "part.run.declined", { id: m.id });
+        return true;
+      }
+      // the copilot's own handler also sees it
+      if (m.type === "copilotCancel") asks.cancelConversation(m.conversationId);
+      if (m.type === "runSetAside") asks.cancelConversation(undefined);
+      return false;
+    },
+  };
 }

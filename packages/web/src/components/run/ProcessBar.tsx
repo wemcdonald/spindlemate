@@ -1,7 +1,7 @@
 import { useProjectStore, useActiveRun } from "../../projectStore.ts";
 import { send } from "../../ws.ts";
 import { RequestCard, requestForRun } from "./RequestCard.tsx";
-import { fmtEta, recordFor, runEta, runProgress, statusGlyph, toneOf } from "./runUtil.ts";
+import { fmtEta, recordFor, runEta, runProgress, statusGlyph, toneOf, updatedNote } from "./runUtil.ts";
 import "./run.css";
 
 /** Persistent strip shown while a run is active or paused. Renders nothing otherwise. */
@@ -31,6 +31,7 @@ export function ProcessBar() {
           <b>{run.name}</b>
           <span>
             {partName ? `${partName} · ` : ""}Process v{run.processVersion}
+            {updatedNote(run) ? <span title={updatedNote(run)}> · updated</span> : null}
             {paused ? " · paused" : ""}
           </span>
         </div>

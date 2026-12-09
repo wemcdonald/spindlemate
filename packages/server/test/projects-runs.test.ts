@@ -573,6 +573,7 @@ describe("RunEngine", () => {
     await t.projects.runs.idle(run.id);
     const after = t.projects.runs.get(run.id)!;
     expect(after.processVersion).toBe(v1 + 1);
+    expect(after.followed).toMatchObject({ from: v1 });
     expect(after.pieces[0]!.ops.map((o) => `${o.opId}:${o.status}`)).toEqual(["op10:passed", "op15:awaiting_human", "op20:pending"]);
     expect(after.cursor).toEqual({ piece: 1, opId: "op15" });
   });
