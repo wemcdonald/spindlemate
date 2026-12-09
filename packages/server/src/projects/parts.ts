@@ -471,6 +471,31 @@ export class PartStore extends EventEmitter<PartStoreEvents> {
     });
   }
 
+  /**
+   * Commit every change in the working copy (edits, new files, deletions) on the controller branch,
+   * e.g. after the copilot edited files or ran a script; re-registers the process. Refuses when the
+   * change touches the file of a running op.
+   */
+  commitWorking(id: string, message: string): Promise<{ commit: string | undefined; files: string[] }> {
+    return this.serial(id, async () => {
+      const cwd = this.path(id);
+      const branch = (await git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
+      if (branch !== CONTROLLER_BRANCH) throw new Error(`Part ${id} is on branch ${branch}, not ${CONTROLLER_BRANCH}: not committing`);
+      await git(cwd, ["add", "-A"]);
+      const files = (await git(cwd, ["diff", "--cached", "--name-only"])).split("\n").filter(Boolean);
+      if (!files.length) return { commit: undefined, files };
+      const busy = (this.o.activeFiles?.(id) ?? []).filter((u) => u.running && files.includes(u.path));
+      if (busy.length) {
+        await git(cwd, ["reset", "-q"]);
+        throw new Error(`Not committing: ${busy.map((b) => `${b.path} is running (op ${b.opId})`).join("; ")}. Commit after the op finishes.`);
+      }
+      await git(cwd, ["commit", "-q", "-m", message.trim().slice(0, 2000) || "controller: update files"]);
+      await this.syncProcessQuiet(id);
+      this.emit("changed", id);
+      return { commit: (await git(cwd, ["rev-parse", "HEAD"])).trim(), files };
+    });
+  }
+
   /** Write process.yaml from a Process (validated), commit it, register the new version. */
   saveProcess(p: Process, by: "ui" | "copilot" | "mcp" = "ui"): Promise<Process> {
     const id = p.partId;

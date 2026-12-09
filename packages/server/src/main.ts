@@ -13,6 +13,8 @@ import { copilotCuttingTools, mcpCuttingTools, registerCuttingTools } from "./cu
 import { LevelingService } from "./leveling.js";
 import { copilotLevelingTools, mcpLevelingTools, registerLeveling } from "./levelingPlugin.js";
 import { entryWarnings, JobFiles } from "./jobFiles.js";
+import { dirname } from "node:path";
+import { copilotCodeTools } from "./projects/codeTools.js";
 import { copilotJobFileTools, mcpJobFileTools, registerJobFiles } from "./jobFilesPlugin.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
@@ -122,9 +124,10 @@ const readWcs = async (wcs: WcsSlot) => {
   return v ? { x: v.x, y: v.y, z: v.z } : undefined;
 };
 let copilotRef: Copilot | undefined;
+const partsDir = env["PARTS_DIR"] ?? fileURLToPath(new URL("../../../data/parts", import.meta.url));
 const projects = createProjects({
   store,
-  partsDir: env["PARTS_DIR"] ?? fileURLToPath(new URL("../../../data/parts", import.meta.url)),
+  partsDir,
   plans,
   jobs,
   library,
@@ -166,7 +169,9 @@ const copilot = new Copilot({
   approvalMode: () => settings.get("approvalMode"),
   // the open draft sheet (if any) rides along in each turn's context; its tools edit the draft
   agent: withDraftContext(copilotAgentHooks(projects, projectViews), onboarding),
-  extraTools: [...copilotProjectTools(projects, projectViews), ...copilotDraftTools(onboarding), ...copilotCuttingTools(cuttingTools), ...copilotLevelingTools(leveling), ...copilotJobFileTools(jobFiles)],
+  extraTools: [...copilotProjectTools(projects, projectViews), ...copilotDraftTools(onboarding), ...copilotCuttingTools(cuttingTools), ...copilotLevelingTools(leveling), ...copilotJobFileTools(jobFiles),
+    ...copilotCodeTools({ projects, enabled: () => settings.get("features").aiCodes, dataDir: dirname(partsDir), log: (src, type, payload) => store.log(src, type, payload) }),
+  ],
   cuttingTools: () => cuttingTools.summary(),
   jobs,
   machineState: () => {
