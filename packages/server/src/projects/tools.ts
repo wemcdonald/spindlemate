@@ -186,6 +186,10 @@ export class ProjectViews {
           lines.push(`setup: ${JSON.stringify({ id: setup.id, name: setup.name, wcs: setup.wcs, offset: off ? { x: r4(off.x), y: r4(off.y), z: r4(off.z) } : "unavailable", stock: setup.stock })}`);
         }
       }
+      if (run.status === "paused") lines.push("run_paused: Will paused or set aside this run; nothing in it waits on him until he resumes it. Don't push its steps.");
+    } else if (partId) {
+      // Say so plainly: an earlier turn may have talked about a run that has since ended.
+      lines.push(`run: none open${run && run.partId === partId ? ` (the last one, "${run.name}", is ${run.status}, updated ${new Date(run.updatedAt).toTimeString().slice(0, 5)})` : ""}. run_* tools need an open run: Will starts one from Part → Runs, or at a step with ▶ Run → "Start a full run here".`);
     }
     if (!lines.length) return undefined;
     return `<part_context>\n${lines.join("\n")}\n</part_context>`;
