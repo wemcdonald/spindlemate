@@ -20,6 +20,7 @@ import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
 import { AI_PROVIDERS, escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
 import { PlanService } from "./plans.js";
+import { waitForQuiet } from "./shutdown.js";
 import { safetyClassifier } from "./classifier.js";
 import { liveSnapshot, mountedSetup } from "./snapshot.js";
 import { Copilot } from "./copilot/copilot.js";
@@ -314,6 +315,31 @@ await app.listen({ host: bind, port });
 if (!auth.passwordSet) app.log.warn("No password set: auth is disabled. Run `pnpm --filter server passwd` to set one.");
 app.log.info({ readOnly, transport, host: host ?? "(discovery)", bind, port }, "z1 controller up");
 
+// A stop signal waits (up to SHUTDOWN_WAIT_S, default 600) for a running plan step, an upload or a
+// copilot turn; a second signal stops at once. See shutdown.ts.
+const shutdownWaitMs = Number(env["SHUTDOWN_WAIT_S"] ?? 600) * 1000;
+const busyReasons = (): string[] => {
+  const out: string[] = [];
+  const plan = plans.active;
+  if (plan?.status === "running") out.push(`plan "${plan.title}" is running a step`);
+  const job = jobs.state;
+  if (job.phase === "uploading" || job.phase === "starting") out.push(`${job.path ?? "a file"} is ${job.phase === "uploading" ? "uploading to" : "starting on"} the machine`);
+  if (copilot.busyCount > 0) out.push(`the copilot is answering (${copilot.busyCount} conversation${copilot.busyCount > 1 ? "s" : ""})`);
+  return out;
+};
+let stopping = false;
+let forceStop: () => void = () => undefined;
+const forced = new Promise<void>((r) => (forceStop = r));
+const onSignal = async () => {
+  if (stopping) {
+    forceStop();
+    return;
+  }
+  stopping = true;
+  await waitForQuiet({ busy: busyReasons, maxMs: shutdownWaitMs, log: (m) => app.log.warn(m), force: forced });
+  await shutdown();
+};
+
 const shutdown = async () => {
   aiModels.stop();
   await cliBridge.close();
@@ -324,5 +350,5 @@ const shutdown = async () => {
   store.close();
   process.exit(0);
 };
-process.on("SIGINT", () => void shutdown());
-process.on("SIGTERM", () => void shutdown());
+process.on("SIGINT", () => void onSignal());
+process.on("SIGTERM", () => void onSignal());

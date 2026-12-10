@@ -177,6 +177,11 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     return this.chains.has(conversationId);
   }
 
+  /** Conversations with a queued or running turn. */
+  get busyCount(): number {
+    return this.chains.size;
+  }
+
   /** Resolves when the conversation has no queued or running turn (tests, shutdown). */
   async idle(conversationId: string): Promise<void> {
     while (this.chains.has(conversationId)) await this.chains.get(conversationId);

@@ -8,12 +8,16 @@
     "build": "pnpm --filter web build",
     "dev": "pnpm --filter server dev",
     "fake-z1": "pnpm --filter fake-z1 start",
-    "demo-part": "tsx scripts/demo-part.ts"
+    "demo-part": "tsx scripts/demo-part.ts",
+    "start": "sh scripts/start.sh"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^3.0.0"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }
