@@ -282,12 +282,13 @@ export class Copilot extends EventEmitter<CopilotEvents> {
   }
 
   private async loop(conv: Conversation, provider: Provider, signal: AbortSignal): Promise<DoneStop> {
-    const maxIter = this.deps.maxIterations ?? 12;
+    // Work in a Part's code (read, edit, run, fix) takes many steps; 12 cut real work off mid-way.
+    const maxIter = this.deps.maxIterations ?? 30;
     const turnState: TurnState = { rejections: 0, proposed: false, cliCalls: 0 };
     for (let iter = 0; ; iter++) {
       if (signal.aborted) return "cancelled";
       if (iter >= maxIter) {
-        const message = `Stopped after ${maxIter} model calls in one turn.`;
+        const message = `Stopped after ${maxIter} model calls in one turn. Say "keep going" to let it continue.`;
         this.display(conv, { role: "error", text: message });
         this.emitEvent({ kind: "error", conversationId: conv.id, message });
         return "limit";

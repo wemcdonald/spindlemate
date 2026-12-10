@@ -163,6 +163,28 @@ describe("copilot code tools", () => {
     expect(off.output).not.toMatch(/^CONNECTED$/m);
   });
 
+  it.runIf(process.platform === "darwin")("in the sandbox: folders above the Part can be checked but not read, and here-documents work", async () => {
+    const d = realpathSync(mkdtempSync(join(tmpdir(), "mc-anc-")));
+    cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+    const data = join(d, "data");
+    mkdirSync(join(data, "parts", "p"), { recursive: true });
+    mkdirSync(join(data, "sandbox", "p"), { recursive: true });
+    writeFileSync(join(data, "events.db"), "secret");
+    const cmd = [
+      `python3 -c "import os; print('REAL', os.path.realpath('.')); os.makedirs(os.environ['TMPDIR'] + '/a/b', exist_ok=True); print('MADE')"`,
+      `cat ${join(data, "events.db")} || echo NOREAD`,
+      `ls ${data} || echo NOLIST`,
+      "cat <<EOF\nHEREDOC\nEOF",
+    ].join("; ");
+    const r = await runSandboxed(join(data, "parts", "p"), join(data, "sandbox", "p"), data, cmd, 20);
+    expect(r.output).toMatch(/REAL .*parts\/p/);
+    expect(r.output).toMatch(/MADE/);
+    expect(r.output).toMatch(/NOREAD/);
+    expect(r.output).not.toMatch(/secret/);
+    expect(r.output).toMatch(/NOLIST/);
+    expect(r.output).toMatch(/HEREDOC/);
+  });
+
   it.runIf(process.platform === "darwin")("a CLI under the read guard can't read the controller's data, but can read its own folder", () => {
     const d = realpathSync(mkdtempSync(join(tmpdir(), "mc-guard-")));
     cleanups.push(() => rmSync(d, { recursive: true, force: true }));

@@ -18,7 +18,7 @@ import { EventEmitter } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, posix, resolve, sep } from "node:path";
+import { dirname, join, posix, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { CodeAsk, CodePush, CodeRunAsk, ServerMessage } from "@mc/protocol";
 import type { AppExtension } from "../app.js";
@@ -110,8 +110,23 @@ export function macProfile(part: string, scratch: string, dataDir: string, netwo
     `(allow file-write* (subpath ${sbString(real(part))}) (subpath ${sbString(real(scratch))}) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))`,
     `(deny file-read* ${hidden.map((p) => `(subpath ${sbString(p)})`).join(" ")})`,
     `(allow file-read* (subpath ${sbString(real(part))}) (subpath ${sbString(real(scratch))}))`,
+    // Tools like pip and uv stat every folder above a path (realpath, makedirs). Let them see that
+    // the folders above the Part and scratch exist, without listing or reading anything in them.
+    `(allow file-read-metadata ${ancestors([real(part), real(scratch)]).map((p) => `(literal ${sbString(p)})`).join(" ")})`,
     ...(network ? [] : ["(deny network*)", "(allow network* (remote unix-socket))"]),
   ].join("\n");
+}
+
+/** Every folder above the given paths, up to "/". */
+function ancestors(paths: string[]): string[] {
+  const out = new Set<string>();
+  for (let p of paths) {
+    while (dirname(p) !== p) {
+      p = dirname(p);
+      out.add(p);
+    }
+  }
+  return [...out];
 }
 
 type Sandbox = { kind: "sandbox-exec" | "bwrap"; argv: (cmd: string) => string[] } | { kind: "none"; why: string };
@@ -156,6 +171,8 @@ export function runSandboxed(part: string, scratch: string, dataDir: string, com
         ANTHROPIC_API_KEY: "",
         OPENAI_API_KEY: "",
         TMPDIR: join(scratch, "tmp"),
+        // zsh writes here-documents to $TMPPREFIX (default /tmp/zsh), which the sandbox can't write
+        TMPPREFIX: join(scratch, "tmp", "zsh"),
         XDG_CACHE_HOME: join(scratch, "cache"),
         UV_CACHE_DIR: join(scratch, "cache", "uv"),
         PIP_CACHE_DIR: join(scratch, "cache", "pip"),
