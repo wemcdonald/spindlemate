@@ -2,10 +2,14 @@ import type { HomedRecord } from "./driver.js";
 import type Database from "better-sqlite3";
 import {
   AI_EFFORTS,
+  AI_PROVIDERS,
+  AI_TIER_PREFIX,
   DEFAULT_SAFETY_CONFIG,
   type AiEffort,
   type AiKeySource,
   type AiProvider,
+  type AiProviderPublic,
+  type AiProviderSettings,
   type AiSettings,
   type ApprovalMode,
   type CameraSettings,
@@ -15,6 +19,8 @@ import {
   type SafetyConfig,
   type TrustKnob,
 } from "@mc/protocol";
+import { builtinResolver, DEFAULT_BASE_URLS, ENV_KEYS, type ModelResolver } from "./copilot/factory.js";
+import { DEFAULT_MODELS, HAS_TIERS } from "./copilot/models.js";
 
 export interface AuthSettings {
   /** `scrypt$<salt hex>$<hash hex>`; undefined = no password, auth disabled. */
@@ -46,12 +52,12 @@ export type SettingKey = keyof SettingsMap;
 export const WRITABLE_KEYS = ["safety", "approvalMode", "ai", "camera", "features"] as const;
 export type WritableKey = (typeof WRITABLE_KEYS)[number];
 
-export const DEFAULT_AI: AiSettings = { provider: "anthropic", model: "claude-opus-5-5", baseUrl: undefined, apiKey: undefined };
+export const DEFAULT_AI: AiSettings = { provider: "anthropic", providers: {} };
 
 const DEFAULTS: { [K in SettingKey]: () => SettingsMap[K] } = {
   safety: () => structuredClone(DEFAULT_SAFETY_CONFIG),
   approvalMode: () => "plan_with_checkpoints",
-  ai: () => ({ ...DEFAULT_AI }),
+  ai: () => ({ provider: DEFAULT_AI.provider, providers: {} }),
   auth: () => ({ passwordHash: undefined }),
   mcpTokens: () => [],
   camera: () => ({ source: "z1" }),
@@ -75,7 +81,6 @@ const CONFIRM_CATEGORIES: readonly ConfirmCategory[] = [
   "unknown",
 ];
 const APPROVAL_MODES: readonly ApprovalMode[] = ["per_step", "plan_with_checkpoints", "plan_and_chain"];
-const PROVIDERS: readonly AiProvider[] = ["anthropic", "openai"];
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -174,61 +179,128 @@ export function validateCamera(v: unknown): CameraSettings {
   return { source: "z1" };
 }
 
-/** Validates an `ai` input; `current` supplies the stored key when the input omits `apiKey`. */
+const isProvider = (v: unknown): v is AiProvider => typeof v === "string" && (AI_PROVIDERS as readonly string[]).includes(v);
+
+function httpUrl(v: unknown, name: string): string | undefined {
+  const u = optStr(v, name);
+  if (u === undefined) return undefined;
+  try {
+    const url = new URL(u);
+    if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("protocol");
+  } catch {
+    throw new ValidationError(`${name} must be an http(s) URL`);
+  }
+  return u;
+}
+
+/** Drops undefined fields, so stored entries stay small and compare cleanly. */
+function entry(e: AiProviderSettings): AiProviderSettings {
+  return Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined)) as unknown as AiProviderSettings;
+}
+
+/**
+ * Stored AI settings, migrated from the old flat shape (one provider's fields at the top level).
+ * The old fields belong to the old provider. Old "openai" with another server's address becomes
+ * "custom", or "openrouter" for openrouter.ai.
+ */
+export function migrateAi(raw: unknown): AiSettings {
+  if (!isObj(raw)) return { provider: DEFAULT_AI.provider, providers: {} };
+  if (isObj(raw["providers"])) {
+    const providers: AiSettings["providers"] = {};
+    for (const [k, v] of Object.entries(raw["providers"])) if (isProvider(k) && isObj(v)) providers[k] = entry({ ...(v as unknown as AiProviderSettings), model: typeof v["model"] === "string" ? v["model"] : "" });
+    return { provider: isProvider(raw["provider"]) ? raw["provider"] : DEFAULT_AI.provider, providers };
+  }
+  const old = raw["provider"] === "openai" ? "openai" : "anthropic";
+  let provider: AiProvider = old;
+  let baseUrl = typeof raw["baseUrl"] === "string" && raw["baseUrl"] !== "" ? raw["baseUrl"] : undefined;
+  if (old === "openai" && baseUrl !== undefined) {
+    let host = "";
+    try {
+      host = new URL(baseUrl).hostname;
+    } catch {
+      /* not a URL: kept as a custom address */
+    }
+    if (host === "openrouter.ai" || host.endsWith(".openrouter.ai")) {
+      provider = "openrouter";
+      if (baseUrl.replace(/\/+$/, "") === DEFAULT_BASE_URLS.openrouter) baseUrl = undefined;
+    } else if (host !== "api.openai.com") provider = "custom";
+    else baseUrl = undefined;
+  }
+  const str = (k: string) => (typeof raw[k] === "string" && raw[k] !== "" ? (raw[k] as string) : undefined);
+  const effort = str("effort");
+  const e = entry({
+    model: str("model") ?? "",
+    apiKey: str("apiKey"),
+    baseUrl,
+    effort: effort !== undefined && (AI_EFFORTS as readonly string[]).includes(effort) ? (effort as AiEffort) : undefined,
+    maxTokens: typeof raw["maxTokens"] === "number" ? raw["maxTokens"] : undefined,
+    fallbacks: typeof raw["fallbacks"] === "boolean" ? raw["fallbacks"] : undefined,
+  });
+  return { provider, providers: { [provider]: e } };
+}
+
+/** A provider's stored settings, or its defaults. */
+export function providerEntry(ai: AiSettings, p: AiProvider): AiProviderSettings {
+  return ai.providers[p] ?? { model: DEFAULT_MODELS[p] };
+}
+
+/**
+ * Validates one provider's input (`AiSettingsInput`) and merges it into that provider's entry; the
+ * other providers keep theirs. `apiKey`: omit = keep, "" = clear. The provider becomes the active
+ * one unless `activate: false`.
+ */
 export function validateAi(v: unknown, current: AiSettings): AiSettings {
   if (!isObj(v)) throw new ValidationError("ai must be an object");
   const provider = v["provider"];
-  if (typeof provider !== "string" || !(PROVIDERS as readonly string[]).includes(provider)) {
-    throw new ValidationError(`provider must be one of ${PROVIDERS.join(", ")}`);
+  if (!isProvider(provider)) throw new ValidationError(`provider must be one of ${AI_PROVIDERS.join(", ")}`);
+  const cur = providerEntry(current, provider);
+  let model = cur.model;
+  if (v["model"] !== undefined) {
+    if (typeof v["model"] !== "string") throw new ValidationError("model must be a string");
+    model = v["model"].trim();
   }
-  const model = optStr(v["model"], "model");
-  if (model === undefined) throw new ValidationError("model is required");
-  const baseUrl = optStr(v["baseUrl"], "baseUrl");
-  if (baseUrl !== undefined) {
-    try {
-      const u = new URL(baseUrl);
-      if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("protocol");
-    } catch {
-      throw new ValidationError("baseUrl must be an http(s) URL");
-    }
+  if (model.startsWith(AI_TIER_PREFIX)) {
+    if (!HAS_TIERS[provider]) throw new ValidationError(`${provider} has no tiers to follow: pick a model`);
+    if (!/^[a-z0-9][a-z0-9.-]*$/.test(model.slice(AI_TIER_PREFIX.length))) throw new ValidationError("model: a tier is written tier:<name>");
   }
-  // A stored key belongs to its provider: switching provider drops it unless a new one comes along.
-  let apiKey = provider === current.provider ? current.apiKey : undefined;
+  let baseUrl = cur.baseUrl;
+  if (v["baseUrl"] !== undefined) baseUrl = httpUrl(v["baseUrl"], "baseUrl"); // "" or null: the provider's own
+  if (provider === "custom" && baseUrl === undefined && (v["activate"] ?? true) !== false) throw new ValidationError("baseUrl: a custom provider needs its server address");
+  let apiKey = cur.apiKey;
   if (v["apiKey"] !== undefined) {
     if (typeof v["apiKey"] !== "string") throw new ValidationError("apiKey must be a string");
     apiKey = v["apiKey"].trim() || undefined; // "" clears
   }
-  let effort = current.effort;
+  let effort = cur.effort;
   if (v["effort"] === null) effort = undefined;
   else if (v["effort"] !== undefined) {
     if (typeof v["effort"] !== "string" || !(AI_EFFORTS as readonly string[]).includes(v["effort"])) throw new ValidationError(`effort must be one of ${AI_EFFORTS.join(", ")}`);
     effort = v["effort"] as AiEffort;
   }
-  let fallbacks = current.fallbacks;
+  let fallbacks = cur.fallbacks;
   if (v["fallbacks"] !== undefined) {
     if (typeof v["fallbacks"] !== "boolean") throw new ValidationError("fallbacks must be true or false");
     fallbacks = v["fallbacks"];
   }
-  let maxTokens = current.maxTokens;
+  let maxTokens = cur.maxTokens;
   if (v["maxTokens"] === null) maxTokens = undefined;
   else if (v["maxTokens"] !== undefined) {
     const n = v["maxTokens"];
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1024 || n > 128_000) throw new ValidationError("maxTokens must be a whole number from 1024 to 128000");
     maxTokens = n;
   }
-  return { provider: provider as AiProvider, model, baseUrl, apiKey, effort, fallbacks, maxTokens };
+  const activate = v["activate"];
+  if (activate !== undefined && typeof activate !== "boolean") throw new ValidationError("activate must be true or false");
+  return {
+    provider: activate === false ? current.provider : provider,
+    providers: { ...current.providers, [provider]: entry({ model, apiKey, baseUrl, effort, fallbacks, maxTokens }) },
+  };
 }
 
-/** Environment variables a provider's key can come from, in the order they're used. */
-const ENV_KEYS: Record<AiProvider, readonly string[]> = {
-  anthropic: ["AI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
-  openai: ["OPENAI_API_KEY"],
-};
-
-/** Where the key in use comes from, and which variable (never the key itself). */
-export function keySource(ai: AiSettings, env: NodeJS.ProcessEnv = process.env): { keySource: AiKeySource; envKey: string | undefined } {
-  if (ai.apiKey !== undefined) return { keySource: "stored", envKey: undefined };
-  const name = ENV_KEYS[ai.provider].find((k) => (env[k] ?? "") !== "");
+/** Where a provider's key comes from, and which variable (never the key itself). */
+export function keySource(provider: AiProvider, e: Pick<AiProviderSettings, "apiKey"> | undefined, env: NodeJS.ProcessEnv = process.env): { keySource: AiKeySource; envKey: string | undefined } {
+  if (e?.apiKey !== undefined) return { keySource: "stored", envKey: undefined };
+  const name = ENV_KEYS[provider].find((k) => (env[k] ?? "") !== "");
   return name ? { keySource: "env", envKey: name } : { keySource: "none", envKey: undefined };
 }
 
@@ -240,6 +312,9 @@ export function effortDefault(env: NodeJS.ProcessEnv = process.env): AiEffort {
 
 /** Typed key/value settings (JSON values) on the Store's SQLite db. */
 export class Settings {
+  /** Resolves tier refs for the browser view; main.ts and app.ts point it at the model cache. */
+  resolveModel: ModelResolver = builtinResolver;
+
   constructor(private readonly db: Database.Database) {
     db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   }
@@ -250,6 +325,7 @@ export class Settings {
     if (!row) return def;
     try {
       const parsed = JSON.parse(row.value) as unknown;
+      if (key === "ai") return migrateAi(parsed) as SettingsMap[K];
       // Merge objects over defaults so fields added later get defaults. Arrays are taken as stored.
       if (isObj(def) && isObj(parsed)) return { ...(def as object), ...parsed } as unknown as SettingsMap[K];
       return parsed as SettingsMap[K];
@@ -300,19 +376,31 @@ export class Settings {
   /** Browser-safe view: no API key, no hashes. */
   publicView(env: NodeJS.ProcessEnv = process.env): PublicSettings {
     const ai = this.get("ai");
+    const fallbacksDefault = env["AI_FALLBACKS"] !== "0";
+    const providers = Object.fromEntries(
+      AI_PROVIDERS.map((p): [AiProvider, AiProviderPublic] => {
+        const stored = ai.providers[p];
+        const e = providerEntry(ai, p);
+        const ks = keySource(p, e, env);
+        return [p, { configured: stored !== undefined || ks.keySource !== "none", hasKey: e.apiKey !== undefined, ...ks, model: e.model, resolvedModel: this.resolveModel(p, e.model), effort: e.effort, baseUrl: e.baseUrl, maxTokens: e.maxTokens, fallbacks: e.fallbacks ?? fallbacksDefault }];
+      }),
+    ) as Record<AiProvider, AiProviderPublic>;
+    const active = providerEntry(ai, ai.provider);
     return {
       safety: this.get("safety"),
       approvalMode: this.get("approvalMode"),
       ai: {
         provider: ai.provider,
-        model: ai.model,
-        baseUrl: ai.baseUrl,
-        hasApiKey: ai.apiKey !== undefined,
-        ...keySource(ai, env),
-        effort: ai.effort,
+        model: active.model,
+        resolvedModel: providers[ai.provider].resolvedModel,
+        baseUrl: active.baseUrl,
+        hasApiKey: active.apiKey !== undefined,
+        ...keySource(ai.provider, active, env),
+        effort: active.effort,
         effortDefault: effortDefault(env),
-        fallbacks: ai.fallbacks ?? env["AI_FALLBACKS"] !== "0",
-        maxTokens: ai.maxTokens,
+        fallbacks: active.fallbacks ?? fallbacksDefault,
+        maxTokens: active.maxTokens,
+        providers,
       },
       auth: { hasPassword: this.get("auth").passwordHash !== undefined },
       mcpTokens: this.get("mcpTokens").map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt })),

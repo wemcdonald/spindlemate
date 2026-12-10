@@ -3,6 +3,7 @@
  * copilot: each provider builds its own message objects and the copilot stores them verbatim,
  * so Anthropic thinking blocks round-trip unchanged. Switching provider starts a new conversation.
  */
+import type { AiEffort, AiProvider } from "@mc/protocol";
 import type { ToolSpec } from "./tools.js";
 
 /** One provider-native history entry (Anthropic MessageParam, OpenAI ChatCompletionMessageParam...). */
@@ -54,14 +55,14 @@ export interface Provider {
   turn(req: TurnRequest): Promise<TurnResponse>;
 }
 
-/** AI backend settings (settings.ts, being built by another agent, provides `ai`). */
+/** The settings one provider runs with (resolved: a concrete model, the key in use). */
 export interface AiSettings {
-  provider: "anthropic" | "openai";
+  provider: AiProvider;
   model: string | undefined;
   baseUrl: string | undefined;
   apiKey: string | undefined;
-  /** Anthropic only. Default "medium". */
-  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** Default "medium". Each provider maps it to its own levels. */
+  effort?: AiEffort;
   /** Anthropic only: server-side refusal fallbacks. Default on. */
   fallbacks?: boolean;
   maxTokens?: number;

@@ -6,7 +6,7 @@ import { Library } from "./library.js";
 import { JobService } from "./jobs.js";
 import { analyzeGcode } from "./analyze.js";
 import { transportFor, type TransportKind } from "./transport.js";
-import { Settings } from "./settings.js";
+import { keySource, providerEntry, Settings } from "./settings.js";
 import { MachineConfigService } from "./machineConfig.js";
 import { CuttingTools, DEFAULT_MAKERA_LIBRARY, MakeraCatalog } from "./cuttingTools.js";
 import { copilotCuttingTools, mcpCuttingTools, registerCuttingTools } from "./cuttingToolsPlugin.js";
@@ -18,12 +18,14 @@ import { CodeAsks, copilotCodeTools, registerCodeAsks } from "./projects/codeToo
 import { copilotJobFileTools, mcpJobFileTools, registerJobFiles } from "./jobFilesPlugin.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
-import { escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
+import { AI_PROVIDERS, escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
 import { PlanService } from "./plans.js";
 import { safetyClassifier } from "./classifier.js";
 import { liveSnapshot, mountedSetup } from "./snapshot.js";
 import { Copilot } from "./copilot/copilot.js";
-import { effectiveAiSettings, providerFromSettings } from "./copilot/factory.js";
+import { effectiveAiSettings, effectiveFor, providerFromSettings } from "./copilot/factory.js";
+import { fetchModels, plainAiError } from "./copilot/admin.js";
+import { ModelCache, tierOf } from "./copilot/models.js";
 import { registerCopilot } from "./copilot/register.js";
 import type { ToolDeps } from "./copilot/tools.js";
 import { registerMcp } from "./mcp/server.js";
@@ -156,11 +158,19 @@ function currentSetup(): Setup | undefined {
   });
 }
 
+// Each provider's models, cached in the db; tier refs ("tier:opus") resolve through it.
+const aiModels = new ModelCache({ store, fetch: (s) => fetchModels(s), plainError: plainAiError });
+settings.resolveModel = (p, m) => aiModels.resolve(p, m);
 // AI settings: the settings store wins; env (AI_*) fills fields left unset (e.g. effort, fallbacks).
-const aiSettings = () => effectiveAiSettings(settings.get("ai"));
+const aiSettings = () => effectiveAiSettings(settings.get("ai"), env, settings.resolveModel);
+/** The provider can be asked: it has a key (stored or in the environment) or a server address. */
+const aiUsable = (p: (typeof AI_PROVIDERS)[number]) => {
+  const ai = settings.get("ai");
+  return keySource(p, ai.providers[p], env).keySource !== "none" || ai.providers[p]?.baseUrl !== undefined;
+};
 // Drafts and suggestions; the copilot pass on repo drafts runs only when an AI key is configured.
 const refineProvider = providerFromSettings(aiSettings);
-const onboarding = createOnboarding({ store, settings, library, jobs, projects, provider: () => (aiSettings().apiKey || env["ANTHROPIC_API_KEY"] || env["ANTHROPIC_AUTH_TOKEN"] ? refineProvider() : undefined) });
+const onboarding = createOnboarding({ store, settings, library, jobs, projects, provider: () => (aiUsable(settings.get("ai").provider) ? refineProvider() : undefined) });
 // part_run commands waiting for Will's OK in the Now bar (Settings → Safety → Copilot)
 const codeAsks = new CodeAsks();
 const copilot = new Copilot({
@@ -211,7 +221,19 @@ const app = await buildApp({
     backupDir: env["CONFIG_BACKUP_DIR"] ?? fileURLToPath(new URL("../../../data/config-backups", import.meta.url)),
     manualLock: () => (plans.active?.status === "running" ? `Plan "${plans.active.title}" is running` : undefined),
   }),
+  aiModels,
   plugins: [
+    // a followed tier moved to a newer model: say so once
+    async (_a, { broadcast }) => {
+      aiModels.onTierChange = (c) => {
+        const title = `Copilot now uses ${c.name} (newest ${c.label})`;
+        store.log("server", "ai.tier_changed", { provider: c.provider, tier: c.tier, from: c.from, to: c.to });
+        store.log("server", "notify", { level: "info", title, body: undefined });
+        broadcast({ type: "notify", level: "info", title, body: undefined });
+        broadcast({ type: "settings", settings: settings.publicView() });
+      };
+      return undefined;
+    },
     // before the copilot's and the projects' handlers: it also sees copilotCancel and runSetAside
     async (_a, { broadcast }) => {
       const ext = registerCodeAsks(codeAsks, broadcast, (src, type, p) => store.log(src, type, p));
@@ -268,11 +290,21 @@ driver.on("log", (m) => app.log.info({ driver: true }, m));
 driver.on("connection", (c) => app.log.info({ connection: c, identity: driver.identity }, "machine connection"));
 driver.start();
 machineState.start();
+// model lists: now and daily, for the providers that are set up; the active provider's tier is followed
+aiModels.start(
+  () => AI_PROVIDERS.filter(aiUsable).map((p) => effectiveFor(settings.get("ai"), p, env, settings.resolveModel)),
+  () => {
+    const ai = settings.get("ai");
+    const tier = tierOf(providerEntry(ai, ai.provider).model);
+    return tier ? [{ provider: ai.provider, tier }] : [];
+  },
+);
 await app.listen({ host: bind, port });
 if (!auth.passwordSet) app.log.warn("No password set: auth is disabled. Run `pnpm --filter server passwd` to set one.");
 app.log.info({ readOnly, transport, host: host ?? "(discovery)", bind, port }, "z1 controller up");
 
 const shutdown = async () => {
+  aiModels.stop();
   machineState.stop();
   projects.close();
   await driver.stop();

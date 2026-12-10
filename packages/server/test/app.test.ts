@@ -70,7 +70,7 @@ describe("settings", () => {
     expect(asked).toEqual([{ provider: "anthropic", key: "sk-ant-stored" }]);
     const t = await json<AiTestResult>("POST", "/api/ai/test", { provider: "anthropic", model: "claude-sonnet-5-5", baseUrl: undefined });
     expect(t.body).toMatchObject({ ok: true, model: "claude-sonnet-5-5", reply: "OK from claude-sonnet-5-5" });
-    expect(settings.get("ai").model).toBe("claude-opus-5-5"); // a test doesn't save
+    expect(settings.get("ai").providers.anthropic?.model).toBe("claude-opus-5-5"); // a test doesn't save
     expect((await json("POST", "/api/ai/test", { provider: "anthropic", model: "m", effort: "huge" })).status).toBe(400);
   });
 
@@ -79,7 +79,7 @@ describe("settings", () => {
     const r = await json<PublicSettings>("GET", "/api/settings");
     expect(r.body.safety).toEqual(DEFAULT_SAFETY_CONFIG);
     expect(r.body.approvalMode).toBe("plan_with_checkpoints");
-    expect(r.body.ai).toMatchObject({ provider: "anthropic", model: "claude-opus-5-5", hasApiKey: false, fallbacks: true });
+    expect(r.body.ai).toMatchObject({ provider: "anthropic", model: "tier:opus", resolvedModel: "claude-opus-5-5", hasApiKey: false, fallbacks: true });
     expect(["env", "none"]).toContain(r.body.ai.keySource);
     expect(r.body.camera).toEqual({ source: "z1" });
     expect(r.body.auth.hasPassword).toBe(false);

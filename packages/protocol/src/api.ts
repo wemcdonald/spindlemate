@@ -146,22 +146,33 @@ export type ClientMessage =
 
 // --- settings, auth, events (REST under /api) ---
 
-export type AiProvider = "anthropic" | "openai";
-/** How long the model thinks before answering (Anthropic). */
+export type AiProvider = "anthropic" | "openai" | "google" | "xai" | "openrouter" | "custom";
+export const AI_PROVIDERS: readonly AiProvider[] = ["anthropic", "openai", "google", "xai", "openrouter", "custom"];
+/** How long the model thinks before answering. Each provider maps it to its own levels. */
 export type AiEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export const AI_EFFORTS: readonly AiEffort[] = ["low", "medium", "high", "xhigh", "max"];
+/** A model value that follows a tier: the newest model in it, resolved from the model cache. */
+export const AI_TIER_PREFIX = "tier:";
 
-export interface AiSettings {
-  provider: AiProvider;
+/** One provider's settings. Each provider keeps its own, so switching back is one click. */
+export interface AiProviderSettings {
+  /** a model id, or a tier ref (`tier:opus`): the newest model in that tier. "" = not chosen yet */
   model: string;
-  baseUrl: string | undefined;
-  apiKey: string | undefined;
+  apiKey?: string | undefined;
+  /** the provider's own address when unset (custom: required) */
+  baseUrl?: string | undefined;
   /** undefined: the server's environment (AI_EFFORT), else medium */
   effort?: AiEffort | undefined;
-  /** Anthropic: server-side refusal fallbacks. undefined: on */
-  fallbacks?: boolean | undefined;
   /** longest reply, tokens. undefined: the provider default */
   maxTokens?: number | undefined;
+  /** Anthropic: server-side refusal fallbacks. undefined: on */
+  fallbacks?: boolean | undefined;
+}
+
+/** Stored AI settings: the active provider, and each provider's own settings. */
+export interface AiSettings {
+  provider: AiProvider;
+  providers: Partial<Record<AiProvider, AiProviderSettings>>;
 }
 
 /** Where the copilot's API key comes from: stored in Settings, the server's environment, or nowhere found. */
@@ -180,15 +191,35 @@ export interface AiModelChoice {
   featured: boolean;
   /** thinking levels it supports; undefined when the provider doesn't say */
   efforts: AiEffort[] | undefined;
+  /** the tier it belongs to (opus, sonnet, pro, flash, mini…); undefined: none */
+  tier: string | undefined;
+  /** release time, unix seconds, when the provider says */
+  created: number | undefined;
+}
+
+/** A tier the model list offers to follow: "Newest Opus (now Claude Opus 5.5)". */
+export interface AiTierChoice {
+  tier: string;
+  /** the value to store as the model: `tier:<tier>` */
+  ref: string;
+  /** "Opus", "Flash-Lite", "Grok fast" */
+  label: string;
+  /** the model it resolves to now */
+  model: string | undefined;
+  name: string | undefined;
 }
 
 export interface AiModelList {
   provider: AiProvider;
   models: AiModelChoice[];
-  /** "provider": asked the provider; "builtin": the models this version knows (the provider couldn't be asked) */
-  source: "provider" | "builtin";
+  /** "provider": just asked the provider; "cache": its list as stored (`fetchedAt`); "builtin": the models this version knows */
+  source: "provider" | "cache" | "builtin";
   /** why the provider couldn't be asked */
   error: string | undefined;
+  /** when the provider's list was fetched (ms) */
+  fetchedAt?: number | undefined;
+  /** tiers to follow, newest model of each; empty for providers without tiers (OpenRouter, custom) */
+  tiers?: AiTierChoice[] | undefined;
 }
 
 /** `POST /api/ai/test` */
@@ -206,13 +237,33 @@ export interface CameraSettings {
   source: "z1";
 }
 
+/** One provider's settings as the browser sees them (no key). */
+export interface AiProviderPublic {
+  /** has stored settings, or a key in the server's environment */
+  configured: boolean;
+  hasKey: boolean;
+  keySource: AiKeySource;
+  envKey: string | undefined;
+  /** an id or a tier ref; the provider's default when nothing is stored */
+  model: string;
+  resolvedModel: string | undefined;
+  effort: AiEffort | undefined;
+  baseUrl: string | undefined;
+  maxTokens: number | undefined;
+  /** Anthropic: refusal fallbacks (stored, else the default) */
+  fallbacks: boolean;
+}
+
 /** Settings as sent to the browser: secrets and hashes are replaced by booleans. */
 export interface PublicSettings {
   safety: SafetyConfig;
   approvalMode: ApprovalMode;
   ai: {
     provider: AiProvider;
+    /** the active provider's model: an id or a tier ref (`tier:opus`) */
     model: string;
+    /** the model id it runs with (a tier ref resolved through the model cache) */
+    resolvedModel: string | undefined;
     baseUrl: string | undefined;
     hasApiKey: boolean;
     /** where the key in use comes from (the key itself never leaves the server) */
@@ -224,6 +275,8 @@ export interface PublicSettings {
     effortDefault: AiEffort;
     fallbacks: boolean;
     maxTokens: number | undefined;
+    /** every provider's own settings, active or not */
+    providers: Record<AiProvider, AiProviderPublic>;
   };
   auth: { hasPassword: boolean };
   mcpTokens: { id: string; name: string; createdAt: number }[];
@@ -269,17 +322,24 @@ export interface CodeRunAsk {
   expiresAt: number;
 }
 
-/** Body for `PUT /api/settings/ai`. `apiKey`: omit to keep the stored key, "" to clear it. */
+/**
+ * Body for `PUT /api/settings/ai`: one provider's settings. Only that provider's entry changes;
+ * the others keep theirs. `apiKey`: omit to keep the stored key, "" to clear it.
+ */
 export interface AiSettingsInput {
   provider: AiProvider;
-  model: string;
-  baseUrl: string | undefined;
+  /** omit to keep (or the provider's default) */
+  model?: string | undefined;
+  /** omit to keep; "" or null to use the provider's own address */
+  baseUrl?: string | null | undefined;
   apiKey?: string | undefined;
   /** omit to keep; null to go back to the default */
   effort?: AiEffort | null | undefined;
   fallbacks?: boolean | undefined;
   /** omit to keep; null for the provider default */
   maxTokens?: number | null | undefined;
+  /** false: store this provider's settings without switching to it. Default true. */
+  activate?: boolean | undefined;
 }
 
 /** `GET /api/session` */

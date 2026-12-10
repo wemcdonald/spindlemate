@@ -2,7 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { AI_EFFORTS, type AiEffort, type AiModelChoice, type AiModelList, type AiTestResult } from "@mc/protocol";
 import { DEFAULT_ANTHROPIC_MODEL } from "./anthropic.js";
-import { createProvider } from "./factory.js";
+import { createProvider, DEFAULT_BASE_URLS } from "./factory.js";
+import { builtinModels, modelList, normalizeModels, type RawModel } from "./models.js";
 import type { AiSettings, Provider } from "./provider.js";
 
 /**
@@ -10,30 +11,18 @@ import type { AiSettings, Provider } from "./provider.js";
  * on the server; errors come back in plain words.
  */
 
-/** One line on when to pick a model, for the Claude families. */
-const LINE_NOTES: Record<string, string> = {
-  opus: "Most capable. Slower, and costs the most per reply.",
-  sonnet: "Faster and cheaper than Opus.",
-  haiku: "Fastest and cheapest.",
-};
-
-/** Shown when the provider can't be asked (no key yet, offline). */
-const KNOWN_ANTHROPIC: { id: string; name: string; line: string }[] = [
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", line: "opus" },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", line: "sonnet" },
-  { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", line: "haiku" },
-  { id: "claude-fable-5-2", name: "Claude Fable 5.2", line: "fable" },
-];
-
 export interface AdminDeps {
-  /** tests: stand-ins for the SDK clients */
+  /** tests: stand-ins for the SDK clients (`openai` serves every OpenAI-compatible provider) */
   anthropic?: (s: AiSettings) => Pick<Anthropic, "models">;
   openai?: (s: AiSettings) => Pick<OpenAI, "models">;
   provider?: (s: AiSettings) => Provider;
 }
 
 const anthropicClient = (s: AiSettings) => new Anthropic({ ...(s.apiKey !== undefined ? { apiKey: s.apiKey } : {}), ...(s.baseUrl !== undefined ? { baseURL: s.baseUrl } : {}) });
-const openaiClient = (s: AiSettings) => new OpenAI({ apiKey: s.apiKey ?? "none", ...(s.baseUrl !== undefined ? { baseURL: s.baseUrl } : {}) });
+const openaiClient = (s: AiSettings) => {
+  const baseURL = s.baseUrl ?? DEFAULT_BASE_URLS[s.provider];
+  return new OpenAI({ apiKey: s.apiKey ?? "none", ...(baseURL !== undefined ? { baseURL } : {}) });
+};
 
 /** Provider errors in plain words (never echoing a key). */
 export function plainAiError(e: unknown): string {
@@ -55,35 +44,37 @@ function efforts(caps: Anthropic.Models.ModelInfo["capabilities"]): AiEffort[] |
   return AI_EFFORTS.filter((k) => e[k]?.supported === true);
 }
 
-function featured(list: AiModelChoice[], current: string | undefined): AiModelChoice[] {
-  const seen = new Set<string>();
-  return list.map((m) => {
-    const key = m.line ?? m.id;
-    const first = !seen.has(key);
-    seen.add(key);
-    return { ...m, featured: first || m.id === current };
-  });
+/** Ask the provider for its models, normalized (chat models only, tiers, release times). Throws when it can't be asked. */
+export async function fetchModels(s: AiSettings, deps: AdminDeps = {}): Promise<AiModelChoice[]> {
+  if (s.provider === "anthropic") {
+    const client = (deps.anthropic ?? anthropicClient)(s);
+    const raw: RawModel[] = [];
+    for await (const m of client.models.list({ limit: 100 })) {
+      if (m.lifecycle !== "retired") raw.push({ id: m.id, name: m.display_name || m.id, line: m.line ?? undefined, created: m.created_at, efforts: efforts(m.capabilities) });
+    }
+    return normalizeModels("anthropic", raw);
+  }
+  if (s.provider === "custom" && s.baseUrl === undefined) throw new Error("Set the server address first.");
+  // hosted providers need a key (env ones are already in s.apiKey): don't ask without one
+  if (s.provider !== "custom" && s.apiKey === undefined) throw new Error("No API key yet");
+  const client = (deps.openai ?? openaiClient)(s);
+  const raw: RawModel[] = [];
+  // OpenRouter lists hundreds of models: only those that take tools
+  const opts = s.provider === "openrouter" ? { query: { supported_parameters: "tools" } } : undefined;
+  for await (const m of client.models.list(opts)) {
+    const extra = m as typeof m & { name?: unknown; display_name?: unknown };
+    const name = typeof extra.display_name === "string" ? extra.display_name : typeof extra.name === "string" ? extra.name : undefined;
+    raw.push({ id: m.id, name, created: m.created });
+  }
+  return normalizeModels(s.provider, raw);
 }
 
-/** The models the provider offers, newest first per family; the known Claude models when it can't be asked. */
+/** The models the provider offers now, newest first per family; the built-in list when it can't be asked. */
 export async function listModels(s: AiSettings, deps: AdminDeps = {}): Promise<AiModelList> {
   try {
-    if (s.provider === "openai") {
-      const client = (deps.openai ?? openaiClient)(s);
-      const out: AiModelChoice[] = [];
-      for await (const m of client.models.list()) out.push({ id: m.id, name: m.id, line: undefined, note: undefined, featured: true, efforts: undefined });
-      out.sort((a, b) => a.id.localeCompare(b.id));
-      return { provider: "openai", models: out, source: "provider", error: undefined };
-    }
-    const client = (deps.anthropic ?? anthropicClient)(s);
-    const raw: Anthropic.Models.ModelInfo[] = [];
-    for await (const m of client.models.list({ limit: 100 })) if (m.lifecycle !== "retired") raw.push(m);
-    raw.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-    const models = raw.map((m) => ({ id: m.id, name: m.display_name || m.id, line: m.line ?? undefined, note: m.line ? LINE_NOTES[m.line] : undefined, featured: false, efforts: efforts(m.capabilities) }));
-    return { provider: "anthropic", models: featured(models, s.model), source: "provider", error: undefined };
+    return modelList(s.provider, await fetchModels(s, deps), "provider", undefined, Date.now(), s.model);
   } catch (e) {
-    const known = s.provider === "anthropic" ? KNOWN_ANTHROPIC.map((m) => ({ ...m, note: LINE_NOTES[m.line], featured: true, efforts: undefined })) : [];
-    return { provider: s.provider, models: known, source: "builtin", error: plainAiError(e) };
+    return modelList(s.provider, builtinModels(s.provider), "builtin", plainAiError(e), undefined, s.model);
   }
 }
 

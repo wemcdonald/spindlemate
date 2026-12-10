@@ -58,7 +58,8 @@ test("Copilot section: provider, models (the known ones offline), thinking, key 
   await expect(settings.getByRole("radiogroup", { name: "Provider" }).getByRole("radio", { name: /^Anthropic/ })).toHaveAttribute("aria-checked", "true");
   const models = settings.getByRole("radiogroup", { name: "Model" });
   await expect(models).toContainText("Couldn't ask Anthropic for its models");
-  await expect(models.getByRole("radio", { name: /Claude Opus 5\.5/ })).toHaveAttribute("aria-checked", "true");
+  // the tiers to follow, newest of each; the single models wait behind "Show all"
+  await expect(models.getByRole("radio", { name: /^Newest Opus \(now Claude Opus 5\.5\)/ })).toHaveAttribute("aria-checked", "true");
   await expect(models.getByRole("radio")).toHaveCount(4);
   await expect(settings.getByRole("region", { name: "API key" }).or(settings.locator("section[aria-label='API key']"))).toContainText("No key found");
   await expect(settings.getByRole("radiogroup", { name: "Thinking" }).getByRole("radio", { name: /Medium · default/ })).toHaveAttribute("aria-checked", "true");
@@ -71,7 +72,7 @@ test("Copilot section: provider, models (the known ones offline), thinking, key 
 
   try {
     // a draft: nothing saves until Save
-    await models.getByRole("radio", { name: /Claude Sonnet 5\.5/ }).click();
+    await models.getByRole("radio", { name: /^Newest Sonnet/ }).click();
     await settings.getByRole("radiogroup", { name: "Thinking" }).getByRole("radio", { name: /^High/ }).click();
     const bar = settings.getByRole("region", { name: "Unsaved copilot settings" });
     await expect(bar).toBeVisible();
@@ -79,12 +80,22 @@ test("Copilot section: provider, models (the known ones offline), thinking, key 
     await page.screenshot({ path: `${OUT}settings-copilot-unsaved-dark.png` });
     await bar.getByRole("button", { name: "Save" }).click();
     await expect(bar).toBeHidden();
-    await expect.poll(async () => (await aiNow(page)).model).toBe("claude-sonnet-5-5");
+    await expect.poll(async () => (await aiNow(page)).model).toBe("tier:sonnet");
+    expect((await aiNow(page)).resolvedModel).toBe("claude-sonnet-5-5");
     expect((await aiNow(page)).effort).toBe("high");
     // Undo drops a draft
-    await models.getByRole("radio", { name: /Claude Haiku 5\.5/ }).click();
+    await models.getByRole("radio", { name: /^Newest Haiku/ }).click();
     await bar.getByRole("button", { name: "Undo" }).click();
-    await expect(models.getByRole("radio", { name: /Claude Sonnet 5\.5/ })).toHaveAttribute("aria-checked", "true");
+    await expect(models.getByRole("radio", { name: /^Newest Sonnet/ })).toHaveAttribute("aria-checked", "true");
+    // a pinned model, from "Show all"
+    await models.getByRole("button", { name: /^Show all/ }).click();
+    await expect(models.getByRole("radio")).toHaveCount(8);
+    // switching provider and back brings each provider's own settings back
+    const prov = settings.getByRole("radiogroup", { name: "Provider" });
+    await prov.getByRole("radio", { name: /^Google/ }).click();
+    await expect(models.getByRole("radio", { name: /^Newest Pro/ })).toHaveAttribute("aria-checked", "true");
+    await prov.getByRole("radio", { name: /^Anthropic/ }).click();
+    await expect(bar).toBeHidden();
   } finally {
     await page.request.put(`${base()}/api/settings/ai`, { data: { provider: before.provider, model: before.model, baseUrl: before.baseUrl, effort: null } });
   }

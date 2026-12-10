@@ -3,6 +3,7 @@ import fastifyWebsocket from "@fastify/websocket";
 import { existsSync } from "node:fs";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import {
+  AI_PROVIDERS,
   escapePath,
   goToBlock,
   goToLines,
@@ -10,6 +11,7 @@ import {
   outsideTravel,
   parseFileList,
   workToMachineXY,
+  type AiProvider,
   type ClientMessage,
   type ConsoleLine,
   type EventsPage,
@@ -25,8 +27,9 @@ import { SD_GCODE_DIR, type JobService } from "./jobs.js";
 import type { Auth } from "./auth.js";
 import type { CameraBroker } from "./camera.js";
 import { validateAi, ValidationError, WRITABLE_KEYS, type Settings, type WritableKey } from "./settings.js";
-import { listModels, testConnection, type AdminDeps } from "./copilot/admin.js";
-import { effectiveAiSettings } from "./copilot/factory.js";
+import { fetchModels, plainAiError, testConnection, type AdminDeps } from "./copilot/admin.js";
+import { effectiveFor } from "./copilot/factory.js";
+import { ModelCache } from "./copilot/models.js";
 import { ConfigBusyError, ConfigRequestError, type MachineConfigService } from "./machineConfig.js";
 import { toolChangeLine, toolContinueLine, toolMeasureLine, type ToolContext } from "./toolChange.js";
 
@@ -38,6 +41,8 @@ export interface AppOptions {
   settings: Settings;
   /** tests: stand-ins for the AI provider clients behind Settings → Copilot */
   aiAdmin?: AdminDeps;
+  /** Each provider's model list (main.ts shares it with the copilot); one on the store's db when omitted. */
+  aiModels?: ModelCache;
   auth: Auth;
   camera: CameraBroker;
   webDist: string | undefined;
@@ -279,26 +284,33 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
   }
 
   // --- Settings → Copilot: the provider's models, and a connection test (keys stay here) ---
-  app.get<{ Querystring: { provider?: string; baseUrl?: string } }>("/api/ai/models", async (req) => {
+  const aiModels = o.aiModels ?? new ModelCache({ store, fetch: (s) => fetchModels(s, o.aiAdmin), plainError: plainAiError });
+  settings.resolveModel = (p, m) => aiModels.resolve(p, m);
+  const isProvider = (v: unknown): v is AiProvider => typeof v === "string" && (AI_PROVIDERS as readonly string[]).includes(v);
+  // ?provider= (default: the active one), ?baseUrl= (a draft address: asked without caching), ?refresh=1
+  app.get<{ Querystring: { provider?: string; baseUrl?: string; refresh?: string } }>("/api/ai/models", async (req) => {
     const stored = settings.get("ai");
-    const provider = req.query.provider === "openai" || req.query.provider === "anthropic" ? req.query.provider : stored.provider;
-    const same = provider === stored.provider;
-    const baseUrl = req.query.baseUrl !== undefined ? req.query.baseUrl.trim() || undefined : same ? stored.baseUrl : undefined;
-    return listModels(effectiveAiSettings({ ...stored, provider, baseUrl, apiKey: same ? stored.apiKey : undefined }), o.aiAdmin);
+    const provider = isProvider(req.query.provider) ? req.query.provider : stored.provider;
+    const s = effectiveFor(stored, provider, process.env, settings.resolveModel);
+    const draft = req.query.baseUrl !== undefined ? req.query.baseUrl.trim() || undefined : s.baseUrl;
+    if (draft !== s.baseUrl) return aiModels.list({ ...s, baseUrl: draft }, { cache: false });
+    return aiModels.list(s, { force: req.query.refresh === "1" });
   });
   app.post<{ Body: unknown }>("/api/ai/test", async (req, reply) => {
     const stored = settings.get("ai");
     let draft = stored;
     const body = req.body;
+    let provider = stored.provider;
     if (typeof body === "object" && body !== null && Object.keys(body).length > 0) {
       try {
-        draft = validateAi(body, stored);
+        draft = validateAi({ ...body, activate: true }, stored);
       } catch (e) {
         if (e instanceof ValidationError) return reply.code(400).send({ error: e.message });
         throw e;
       }
+      provider = draft.provider;
     }
-    const r = await testConnection(effectiveAiSettings(draft), o.aiAdmin);
+    const r = await testConnection(effectiveFor(draft, provider, process.env, settings.resolveModel), o.aiAdmin);
     store.log("ui", "ai.test", { ok: r.ok, model: r.model, ms: r.ms, error: r.error });
     return r;
   });
