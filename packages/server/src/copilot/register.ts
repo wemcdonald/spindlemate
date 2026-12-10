@@ -97,7 +97,18 @@ export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExte
           return true;
         case "routineSubmit": {
           const p = await plans.submit(buildRoutine(m.routine), "ui");
-          if (p.status === "rejected") reply({ type: "notify", level: "error", title: "Routine rejected by safety check", body: p.message });
+          if (p.status === "rejected") {
+            reply({ type: "notify", level: "error", title: "Not started: the safety check refused it", body: p.message });
+            return true;
+          }
+          if (m.start === true && p.status === "proposed") {
+            try {
+              // Will pressed the button with these values in front of him: that is the approval, and the first step's question
+              await plans.approve(p.id, "ui", { confirmFirst: true });
+            } catch (e) {
+              reply({ type: "notify", level: "error", title: "Not started", body: `${e instanceof Error ? e.message : String(e)}. The plan is waiting in the Now bar.` });
+            }
+          }
           return true;
         }
         default:

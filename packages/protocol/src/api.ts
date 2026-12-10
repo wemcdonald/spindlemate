@@ -449,11 +449,12 @@ export type CopilotClientMessage =
   /** End a plan at a confirm prompt without touching the machine (else behaves like stop). */
   | { type: "planCancel"; id: string }
   /** Build a built-in probing routine as a plan and propose it (source "ui"). */
-  | { type: "routineSubmit"; routine: RoutineRequest }
+  /** A probing routine from the Probe panel. `start`: pressing the button was Will's approval, so it runs at once. */
+  | { type: "routineSubmit"; routine: RoutineRequest; start?: boolean }
   /** Will's answer to a copilot command waiting in the Now bar. */
   | { type: "codeAnswer"; id: string; run: boolean };
 
 export type RoutineRequest =
-  | { routine: "probeZ"; opts: { x?: number; y?: number; rapidDown?: number; maxDepth: number; feed?: number; zeroWcs?: string; clearanceZ?: number } }
-  | { routine: "stockLength"; opts: { x?: number; y?: number; rapidDown?: number; maxDepth: number; feed?: number; referenceZ: number; clearanceZ?: number } }
+  | { routine: "probeZ"; opts: { x?: number; y?: number; rapidDown?: number; maxDepth: number; feed?: number; zeroWcs?: string; clearanceZ?: number; fromHere?: boolean } }
+  | { routine: "stockLength"; opts: { x?: number; y?: number; rapidDown?: number; maxDepth: number; feed?: number; referenceZ: number; clearanceZ?: number; fromHere?: boolean } }
   | { routine: "cornerXY"; opts: { cornerX: number; cornerY: number; topZ: number; depth?: number; standoff?: number; maxTravel?: number; feed?: number; tipRadius?: number; clearanceZ?: number } };

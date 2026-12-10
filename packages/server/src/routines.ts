@@ -58,6 +58,11 @@ export interface ProbeZOpts extends ClearanceOpts {
   feed?: number;
   /** Also set this WCS's Z zero at the contact point (e.g. "G54"). */
   zeroWcs?: string;
+  /**
+   * Probe from where Z is now, at the current XY (no retract first; `rapidDown` is then relative to
+   * here). For a person who has just jogged the probe over the stock: `maxDepth` counts from there.
+   */
+  fromHere?: boolean;
 }
 
 const WCS_NAMES = new Set(["G54", "G55", "G56", "G57", "G58", "G59"]);
@@ -94,9 +99,17 @@ export function zeroSteps(wcs: string, axes: Partial<Record<"X" | "Y" | "Z", num
 export function probeZ(o: ProbeZOpts): PlanInput {
   const cz = o.clearanceZ ?? -1;
   const feed = o.feed ?? 100;
-  const steps: StepInput[] = [probeRequirement(), retract(cz)];
-  if (o.x !== undefined && o.y !== undefined) steps.push(travelXY(o.x, o.y));
-  if (o.rapidDown && o.rapidDown > 0) {
+  const here = o.fromHere === true && o.x === undefined && o.y === undefined;
+  const steps: StepInput[] = here ? [probeRequirement()] : [probeRequirement(), retract(cz)];
+  if (!here && o.x !== undefined && o.y !== undefined) steps.push(travelXY(o.x, o.y));
+  if (here && o.rapidDown && o.rapidDown > 0) {
+    steps.push({
+      description: `Lower quickly ${f3(o.rapidDown)} mm from here`,
+      gcode: ["G91", `G0 Z-${f3(o.rapidDown)}`, "G90"],
+      expect: "Probe tip still above the stock",
+      risk: "high",
+    });
+  } else if (o.rapidDown && o.rapidDown > 0) {
     steps.push({
       description: `Lower quickly ${f3(o.rapidDown)} mm, to machine Z ${f3(cz - o.rapidDown)}`,
       gcode: [`G90 G53 G0 Z${f3(cz - o.rapidDown)}`],
@@ -116,7 +129,7 @@ export function probeZ(o: ProbeZOpts): PlanInput {
   steps.push(retract(cz));
   return {
     title: `Probe Z${o.zeroWcs ? ` and zero ${o.zeroWcs}` : ""}`,
-    summary: `Check the probe is registered, retract, ${o.x !== undefined ? "move to the probe point at clearance, " : ""}probe down up to ${f3(o.maxDepth)} mm${o.zeroWcs ? `, select ${o.zeroWcs} and set Z0 at the top (G10 L20 P0), verify the readout` : ""}, retract. Needs the probe registered as the active tool.`,
+    summary: `Check the probe is registered, ${here ? "start from where the probe is now, " : "retract, "}${o.x !== undefined ? "move to the probe point at clearance, " : ""}probe down up to ${f3(o.maxDepth)} mm${o.zeroWcs ? `, select ${o.zeroWcs} and set Z0 at the top (G10 L20 P0), verify the readout` : ""}, retract. Needs the probe registered as the active tool.`,
     steps,
   };
 }

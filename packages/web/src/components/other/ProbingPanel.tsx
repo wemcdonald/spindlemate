@@ -2,8 +2,9 @@ import { SignedInput } from "../SignedInput.tsx";
 import { useMemo, useState, type ReactNode } from "react";
 import { workOriginName, type RoutineRequest } from "@mc/protocol";
 import { usePlanList } from "../../plans.ts";
-import { useStore } from "../../store.ts";
+import { useMotionBlock } from "../../live.ts";
 import { RO_TIP } from "../../util.ts";
+import { useStore } from "../../store.ts";
 import { send } from "../../ws.ts";
 import { fmtValue } from "../copilot/PlanCard.tsx";
 
@@ -27,24 +28,27 @@ function opt(s: string): { ok: boolean; v: number | undefined } {
   return { ok: v !== undefined, v };
 }
 
-function Form(props: { title: string; blurb: string; valid: boolean; onSubmit: () => void; children: ReactNode }) {
-  const { link, readOnly } = useStore();
+function Form(props: { title: string; blurb: string; action: string; valid: boolean; onSubmit: () => void; children: ReactNode }) {
+  const block = useMotionBlock();
+  const state = useStore((s) => s.status?.state);
+  const why = block ?? (state !== "Idle" ? `Only while the machine is idle (it is ${state ? state.toLowerCase() : "not reporting"})` : undefined);
   return (
     <fieldset className="settings-section">
       <legend>{props.title}</legend>
-      <div className="dim small">{props.blurb} Creates a plan you approve; every descent asks again.</div>
+      <div className="dim small">{props.blurb} Starts when you press {props.action}; the Now bar shows each step, with Stop.</div>
       <div className="grid2">{props.children}</div>
       <div className="btnrow">
-        <button className="active" disabled={!props.valid || link !== "open" || readOnly} title={readOnly ? RO_TIP : "Create a plan from these values for you to review and approve"} onClick={props.onSubmit}>
-          Create plan
+        <button className="primary" disabled={!props.valid || why !== undefined} title={why ?? `${props.action} with these values. Nothing else to approve; Stop is in the Now bar.`} onClick={props.onSubmit}>
+          {props.action}
         </button>
       </div>
     </fieldset>
   );
 }
 
+/** Pressing the button is the approval: the server runs the plan at once (the safety check still applies). */
 function submit(routine: RoutineRequest): void {
-  send({ type: "routineSubmit", routine });
+  send({ type: "routineSubmit", routine, start: true });
 }
 
 /** Shared "where to probe" + descent fields for Z probe and stock length. */
@@ -63,8 +67,8 @@ function useZFields() {
   const fields = (
     <>
       <label className="check">
-        <input type="checkbox" title="Probe at the spindle's current X/Y instead of entering a position" checked={useCurrent} onChange={(e) => setUseCurrent(e.target.checked)} />
-        Use current XY position
+        <input type="checkbox" title="Probe straight down from where the probe is now (no retract first), instead of going to an X/Y you enter" checked={useCurrent} onChange={(e) => setUseCurrent(e.target.checked)} />
+        From where the probe is now
       </label>
       {!useCurrent && (
         <>
@@ -72,13 +76,13 @@ function useZFields() {
           <F label="Y (machine mm)" value={y} onChange={setY} required />
         </>
       )}
-      <F label="Rapid down (mm)" value={rapidDown} onChange={setRapidDown} hint="Optional fast descent before probing" />
-      <F label="Max probe depth (mm)" value={maxDepth} onChange={setMaxDepth} required hint="Gives up if no contact within this distance" />
+      <F label="Rapid down (mm)" value={rapidDown} onChange={setRapidDown} hint={useCurrent ? "Optional fast descent from here before probing" : "Optional fast descent from clearance before probing"} />
+      <F label="Max probe depth (mm)" value={maxDepth} onChange={setMaxDepth} required hint={useCurrent ? "How far down from here to look for the surface" : "How far down from clearance (machine Z -1) to look for the surface"} />
       <F label="Feed (mm/min)" value={feed} onChange={setFeed} />
     </>
   );
   const opts = () => ({
-    ...(xy.x !== undefined && xy.y !== undefined ? { x: xy.x, y: xy.y } : {}),
+    ...(xy.x !== undefined && xy.y !== undefined ? { x: xy.x, y: xy.y } : { fromHere: true }),
     ...(rd.v !== undefined ? { rapidDown: rd.v } : {}),
     maxDepth: md ?? 0,
     ...(fd.v !== undefined ? { feed: fd.v } : {}),
@@ -93,6 +97,7 @@ function ProbeZForm() {
     <Form
       title="Z probe"
       blurb="Touch the probe to the surface below the spindle."
+      action="Probe Z"
       valid={z.valid}
       onSubmit={() => submit({ routine: "probeZ", opts: { ...z.opts(), ...(zeroWcs !== "" ? { zeroWcs } : {}) } })}
     >
@@ -120,6 +125,7 @@ function StockLengthForm() {
     <Form
       title="Stock length"
       blurb="Probe the top of a part standing on a known reference; length = top minus reference."
+      action="Measure length"
       valid={z.valid && r !== undefined}
       onSubmit={() => r !== undefined && submit({ routine: "stockLength", opts: { ...z.opts(), referenceZ: r } })}
     >
@@ -168,7 +174,7 @@ function CornerForm({ prefill }: { prefill: number | undefined }) {
     });
   };
   return (
-    <Form title="Corner XY" blurb="Find a corner of the stock from two side touches." valid={valid} onSubmit={go}>
+    <Form title="Corner XY" blurb="Find a corner of the stock from two side touches." action="Find corner" valid={valid} onSubmit={go}>
       <F label="Corner X (machine mm)" value={cx} onChange={setCx} required />
       <F label="Corner Y (machine mm)" value={cy} onChange={setCy} required />
       <F label="Top Z (machine mm)" value={top} onChange={setTopDraft} required hint={prefill !== undefined && topDraft === undefined ? "From the latest topZ capture" : undefined} />

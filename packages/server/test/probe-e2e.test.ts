@@ -93,6 +93,27 @@ describe("probing routines end-to-end (fake-z1 + real classifier + executor)", (
     expect(p.results["G54_z_readout"]?.value).toMatchObject({ z: expect.closeTo(0, 2) });
   });
 
+  it("Z probe from here (Probe panel): no retract first, so the depth counts from where the probe is", async () => {
+    const { plans, driver } = await setup({ z: -40 });
+    await driver.home("ui");
+    await until(() => driver.homed === true && driver.lastStatus?.state === "Idle");
+    await driver.command("G53 G0 Z-30", "ui");
+    await until(() => Math.abs((driver.lastStatus?.mpos.z ?? 0) + 30) < 0.01 && driver.lastStatus?.state === "Idle");
+    const p = await plans.submit(probeZ({ fromHere: true, maxDepth: 15, feed: 300, zeroWcs: "G54" }), "ui");
+    expect(p.status, p.message).toBe("proposed");
+    // the first move is the probe itself: no retract to machine Z -1 before it
+    const firstMove = p.steps.find((s) => s.gcode.some((g) => /G0|G38/.test(g)));
+    expect(firstMove?.gcode.join(";")).toMatch(/^G38\.2 Z-15/);
+    await runConfirmingAll(plans, p);
+    expect(p.status, p.message).toBe("done");
+    expect(p.results["topZ"]?.value).toBeCloseTo(-40, 1); // 10 mm below the start, inside the 15 mm
+    const o = await driver.readOffsets("ui");
+    expect(o.wcs.G54?.z).toBeCloseTo(-40, 1);
+    // the same 15 mm from clearance would have stopped at machine Z -16, short of the stock
+    const fromTop = probeZ({ maxDepth: 15 });
+    expect(fromTop.steps[1]?.gcode.join(";")).toMatch(/G53 G0 Z-1/);
+  });
+
   it("zeroing a setup WCS selects it first, then writes P0 (never a cumulative Pn store)", async () => {
     const { plans, driver, fake } = await setup({ z: -40 });
     await driver.home("ui");

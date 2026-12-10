@@ -163,3 +163,16 @@ test("Zero buttons: press twice to set the work origin's axis to 0 here; the Jou
   await expect(zRead).toHaveText(before, { timeout: 5000 });
   await expect(page.getByRole("button", { name: /^Zero X and Y: set / })).toBeEnabled();
 });
+
+test("Probe panel: the button starts the probe at once, and says so when the safety check refuses it", async ({ page }) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Probe" }).click();
+  await expect(page.getByText("From where the probe is now").first()).toBeVisible();
+  const go = page.getByRole("group", { name: "Z probe" }).getByRole("button", { name: "Probe Z", exact: true });
+  await expect(go).toBeEnabled();
+  await page.screenshot({ path: `${OUT}probe-panel-dark.png` });
+  // the e2e machine has T1 in the spindle, not a registered probe: refused, and the reason shows
+  await go.click();
+  await expect(page.getByText("Not started: the safety check refused it")).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText(/has not registered the probe/).first()).toBeVisible();
+});
