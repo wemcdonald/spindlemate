@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Plan, Run } from "@mc/protocol";
 import { useNow } from "../../live.ts";
 import { stopAll } from "../../machine.ts";
@@ -180,14 +180,94 @@ function Idle({ partId }: { partId: string | undefined }) {
   );
 }
 
-/** `noTitle`: the phone sheet, whose tap line above already shows the title in full. */
+/** `noTitle`: the phone sheet, whose tap line above already shows the title in full (and the detail unclamped). */
 function ItemText({ it, noTitle }: { it: AttentionItem; noTitle?: boolean }) {
-  if (noTitle && !it.detail && !it.stale) return null;
+  if (noTitle) {
+    if (!it.detail && !it.stale) return null;
+    return (
+      <div className="nb-now">
+        <FullDetail it={it} className="nb-detail" />
+        {it.stale && <span className="nb-why">{it.stale}</span>}
+      </div>
+    );
+  }
+  return <ClampedText it={it} />;
+}
+
+/** The detail in full: a list when the item has one (a checklist), else the text. */
+function FullDetail({ it, className }: { it: AttentionItem; className?: string }) {
+  if (it.list && it.list.length > 0) {
+    return (
+      <ul className={`nb-list ${className ?? ""}`}>
+        {it.list.map((x, i) => (
+          <li key={i} className="prewrap">
+            {x}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return it.detail ? <div className={`dim prewrap ${className ?? ""}`}>{it.detail}</div> : null;
+}
+
+/**
+ * The bar's title and detail, clamped to two lines each. When either is cut off, hovering the
+ * text (mouse) or pressing "more" (touch, keyboard) shows all of it in a panel under the bar.
+ */
+function ClampedText({ it }: { it: AttentionItem }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [clamped, setClamped] = useState(false);
+  const [open, setOpen] = useState<false | "hover" | "pinned">(false);
+  const timer = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const check = () => setClamped([...el.querySelectorAll<HTMLElement>(".nb-title, .nb-detail")].some((c) => c.scrollHeight > c.clientHeight + 1));
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [it.title, it.detail]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // a new item closes the panel
+  useEffect(() => setOpen(false), [it.key]);
+  const later = (fn: () => void, ms: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(fn, ms);
+  };
+  const hoverIn = (e: ReactPointerEvent) => {
+    if (e.pointerType !== "mouse" || !clamped) return;
+    later(() => setOpen((o) => o || "hover"), 250);
+  };
+  const hoverOut = (e: ReactPointerEvent) => {
+    if (e.pointerType !== "mouse") return;
+    later(() => setOpen((o) => (o === "hover" ? false : o)), 200);
+  };
   return (
-    <div className="nb-now">
-      {!noTitle && <b className="prewrap nb-title">{it.title}</b>}
+    <div ref={box} className={`nb-now${clamped ? " nb-clamped" : ""}`} onPointerEnter={hoverIn} onPointerLeave={hoverOut}>
+      <b className="prewrap nb-title">{it.title}</b>
       {it.detail && <span className="dim nb-detail prewrap">{it.detail}</span>}
       {it.stale && <span className="nb-why">{it.stale}</span>}
+      {clamped && (
+        <button
+          className="link nb-more"
+          aria-expanded={open !== false}
+          title={open ? "Hide the full text" : "Show the full text"}
+          onClick={() => {
+            window.clearTimeout(timer.current);
+            setOpen((o) => (o === "pinned" ? false : "pinned"));
+          }}
+        >
+          {open ? "less ▴" : "more ▾"}
+        </button>
+      )}
+      <Popover anchor={box} open={open !== false} onClose={() => setOpen(false)} label="Full text" className="nb-full" align="start" arrow>
+        <div className="nb-full-body" onPointerEnter={() => window.clearTimeout(timer.current)} onPointerLeave={hoverOut}>
+          <b className="prewrap">{it.title}</b>
+          <FullDetail it={it} />
+          {it.stale && <div className="nb-why">{it.stale}</div>}
+        </div>
+      </Popover>
     </div>
   );
 }

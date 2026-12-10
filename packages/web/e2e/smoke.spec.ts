@@ -652,6 +652,43 @@ test.describe.serial("4th axis and part model", () => {
       await page.screenshot({ path: `${OUT}desktop-strip-part-run-${theme}.png` });
     });
 
+    test(`Now bar: cut-off text opens in full on hover and with "more" (${theme})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await open(page, { theme });
+      const bar = page.getByRole("region", { name: "Now bar" });
+      await expect(bar).toContainText("Piece 1: checklist", { timeout: 10000 });
+      const more = bar.getByRole("button", { name: "more ▾" });
+      await expect(more).toBeVisible();
+      const full = page.getByRole("dialog", { name: "Full text" });
+      // hover: the whole checklist, one item per line
+      await bar.locator(".nb-detail").hover();
+      await expect(full).toBeVisible();
+      await expect(full.getByRole("listitem")).toHaveCount(4);
+      await expect(full).toContainText("Install the 3D probe and register it (T9999)");
+      await page.waitForTimeout(200); // past the fade-in
+      await page.screenshot({ path: `${OUT}nowbar-full-text-${theme}.png` });
+      await page.mouse.move(5, 790);
+      await expect(full).toBeHidden();
+      // "more" pins it until pressed again or Escape
+      await more.click();
+      await expect(full).toBeVisible();
+      await page.mouse.move(5, 790);
+      await page.waitForTimeout(400);
+      await expect(full).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(full).toBeHidden();
+    });
+
+    test(`phone: the Now bar sheet shows the whole checklist (${theme})`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page, { theme });
+      const bar = page.getByRole("region", { name: "Now bar" });
+      await bar.getByRole("button", { name: "Read" }).click();
+      await expect(bar.locator(".nb-sheet").getByRole("listitem")).toHaveCount(4);
+      await expect(bar.locator(".nb-sheet")).toContainText("Install the 3D probe and register it (T9999)");
+      await noHorizontalScroll(page);
+    });
+
     test(`phone: the Part run card (${theme})`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await open(page, { theme });

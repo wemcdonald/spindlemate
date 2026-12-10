@@ -30,6 +30,8 @@ export interface AttentionItem {
   stale?: string | undefined;
   /** The text must be read before answering (a confirm's checker words, a checklist): the phone's one-line bar opens it first. */
   read?: boolean | undefined;
+  /** The detail as separate items (a checklist): shown as a list wherever there's room for the full text. */
+  list?: string[] | undefined;
 }
 
 function jobProgress(s: UiState): AttentionItem["progress"] {
@@ -81,7 +83,7 @@ function humanItemBody(r: HumanRequest, i: number): AttentionItem {
         ],
       };
     case "checklist":
-      return { ...base, read: true, level: "warn", title: `Piece ${r.piece}: checklist`, detail: r.items.join(" · "), actions: [{ label: "Done", kind: "primary", run: () => send({ type: "opChecklistDone", ...at }) }, openRun] };
+      return { ...base, read: true, level: "warn", title: `Piece ${r.piece}: checklist`, detail: r.items.join(" · "), list: r.items, actions: [{ label: "Done", kind: "primary", run: () => send({ type: "opChecklistDone", ...at }) }, openRun] };
     case "measure":
       return { ...base, level: "warn", title: `Piece ${r.piece}: enter measurements`, detail: r.features.map((f) => f.name).join(", "), actions: [{ label: "Measure…", kind: "primary", run: openPartView }] };
     case "approve_adjust":
