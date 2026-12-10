@@ -2,26 +2,26 @@ import { useEffect, useMemo, useState } from "react";
 import { AI_EFFORTS, AI_TIER_PREFIX, type AiEffort, type AiModelChoice, type AiModelList, type AiProvider, type AiSettingsInput, type AiTestResult, type ApprovalMode, type PublicSettings } from "@mc/protocol";
 import { api, errorMessage } from "../../api.ts";
 import { Icon } from "../shell/icons.tsx";
-import { MODES, save } from "./sections.tsx";
+import { CopilotCodeSection, MODES, save } from "./sections.tsx";
 
 /**
- * Settings → Copilot: provider, model (from the provider's own list), thinking, the API key (where
- * it comes from; never shown), a connection test, and advanced fields. Provider, model, thinking
- * and advanced are a draft with Save / Undo; the key saves at once. How plans are approved is under
- * Safety: it applies to every plan, not only the copilot's.
+ * Settings → Copilot (layout A, 2026-12-09): the providers as a list, the chosen one open in place
+ * with its own access (key), model (a tier to follow or one model), thinking and advanced fields;
+ * then Safety: how plans are approved and what the copilot may do with a Part's code. Model,
+ * thinking and advanced are a draft with Save / Undo; the key and the Safety choices save at once.
  */
 
 type Ai = PublicSettings["ai"];
 
 const EFFORT_LABEL: Record<AiEffort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
-const PROVIDERS: { id: AiProvider; name: string; what: string; env: string | undefined }[] = [
-  { id: "anthropic", name: "Anthropic", what: "Claude models. Works with every copilot tool.", env: "ANTHROPIC_API_KEY" },
-  { id: "openai", name: "OpenAI", what: "GPT models, through OpenAI's Responses API.", env: "OPENAI_API_KEY" },
-  { id: "google", name: "Google", what: "Gemini models.", env: "GEMINI_API_KEY" },
-  { id: "xai", name: "xAI", what: "Grok models.", env: "XAI_API_KEY" },
-  { id: "openrouter", name: "OpenRouter", what: "Many providers' models through one key. Only models that take tools are listed.", env: "OPENROUTER_API_KEY" },
-  { id: "custom", name: "Custom", what: "Any OpenAI-compatible server (Ollama, LM Studio, vLLM) at an address you give.", env: undefined },
+const PROVIDERS: { id: AiProvider; name: string; hint: string; env: string | undefined }[] = [
+  { id: "anthropic", name: "Anthropic", hint: "Claude", env: "ANTHROPIC_API_KEY" },
+  { id: "openai", name: "OpenAI", hint: "GPT", env: "OPENAI_API_KEY" },
+  { id: "google", name: "Google", hint: "Gemini", env: "GEMINI_API_KEY" },
+  { id: "xai", name: "xAI", hint: "Grok", env: "XAI_API_KEY" },
+  { id: "openrouter", name: "OpenRouter", hint: "many models, one key", env: "OPENROUTER_API_KEY" },
+  { id: "custom", name: "Custom", hint: "OpenAI-compatible: Ollama, LM Studio…", env: undefined },
 ];
 const providerName = (p: AiProvider) => PROVIDERS.find((x) => x.id === p)?.name ?? p;
 
@@ -88,16 +88,17 @@ function useModels(provider: AiProvider, baseUrl: string): { list: AiModelList |
 }
 
 function ModelPicker({ draft, set, list, loading, refresh }: { draft: Draft; set: (p: Partial<Draft>) => void; list: AiModelList | undefined; loading: boolean; refresh: () => void }) {
-  const [all, setAll] = useState(false);
   const [typing, setTyping] = useState(false);
   const models = list?.models ?? [];
   const tiers = list?.tiers ?? [];
-  const known = models.some((m) => m.id === draft.model) || tiers.some((t) => t.ref === draft.model);
-  // with tiers to follow, the single models wait behind "Show all"
-  const shown = all ? models : models.filter((m) => m.id === draft.model || (tiers.length === 0 && m.featured));
+  const isTier = draft.model.startsWith(AI_TIER_PREFIX);
+  const known = models.some((m) => m.id === draft.model);
   const asked = draft.provider === "custom" ? "the server" : providerName(draft.provider);
+  const specific = !isTier;
+  const firstModel = models[0]?.id;
+  const when = list?.fetchedAt ? `checked ${ago(list.fetchedAt)}` : list?.source === "provider" ? "checked just now" : undefined;
   return (
-    <div className="cs-models" role="radiogroup" aria-label="Model">
+    <div className="cs-tiers" role="radiogroup" aria-label="Model">
       {list?.source === "builtin" && list.error && (
         <p className="cs-note warn">
           Couldn't ask {asked} for its models: {list.error}
@@ -105,64 +106,64 @@ function ModelPicker({ draft, set, list, loading, refresh }: { draft: Draft; set
         </p>
       )}
       {list?.source === "cache" && list.error && <p className="cs-note warn">Couldn't ask {asked} again: {list.error} This is its list from before.</p>}
-      {tiers.map((t) => (
-        <ModelRow
-          key={t.ref}
-          m={{ id: t.ref, name: `Newest ${t.label}${t.name ? ` (now ${t.name})` : ""}`, line: undefined, note: undefined, featured: true, efforts: undefined, tier: t.tier, created: undefined }}
-          code={t.model}
-          on={t.ref === draft.model}
-          pick={() => set({ model: t.ref })}
-        />
-      ))}
-      {shown.map((m) => (
-        <ModelRow key={m.id} m={m} on={m.id === draft.model} pick={() => set({ model: m.id })} />
-      ))}
-      {!known && draft.model !== "" && !typing && (
-        <ModelRow m={{ id: draft.model, name: draft.model, line: undefined, note: list && !loading ? "Typed in; not in the provider's list." : undefined, featured: true, efforts: undefined, tier: undefined, created: undefined }} on pick={() => undefined} />
-      )}
-      {typing && (
-        <label className="cs-typed">
-          <span className="dim small">Model ID</span>
-          <input autoFocus spellCheck={false} autoCapitalize="off" aria-label="Model ID" value={draft.model} placeholder="e.g. claude-opus-5-5" onChange={(e) => set({ model: e.target.value })} />
-        </label>
-      )}
-      <div className="cs-models-foot">
-        <span className="faint small">{loading ? "Asking the provider…" : list && list.source !== "builtin" ? `${models.length} model${models.length === 1 ? "" : "s"} from ${asked}` : ""}</span>
+      {tiers.map((t) => {
+        const on = t.ref === draft.model;
+        return (
+          <button key={t.ref} type="button" role="radio" aria-checked={on} className={`cs-t ${on ? "on" : ""}`} onClick={() => set({ model: t.ref })}>
+            <span className="cs-radio" aria-hidden="true" />
+            <b>Newest {t.label}</b>
+            <span className="cs-t-now">{t.name ? `now ${t.name}` : "none listed yet"}</span>
+            <span className="sp" />
+            {t.model && <code className="codetag">{t.model}</code>}
+          </button>
+        );
+      })}
+      <div className={`cs-t ${specific ? "on" : ""}`}>
+        <button type="button" role="radio" aria-checked={specific} className="cs-t-pick" onClick={() => !specific && set({ model: firstModel ?? "" })}>
+          <span className="cs-radio" aria-hidden="true" />
+          <b>{tiers.length ? "A specific model" : "Model"}</b>
+        </button>
         <span className="sp" />
-        {models.length > shown.length && !all && (
-          <button className="ghost small" onClick={() => setAll(true)}>
-            Show all ({models.length})
-          </button>
+        {typing ? (
+          <input className="cs-typed" autoFocus spellCheck={false} autoCapitalize="off" aria-label="Model ID" value={draft.model} placeholder="e.g. claude-opus-5-5" onChange={(e) => set({ model: e.target.value })} />
+        ) : (
+          <select aria-label="Specific model" value={specific ? draft.model : ""} onChange={(e) => set({ model: e.target.value })}>
+            {!specific && <option value="">Pick one…</option>}
+            {specific && !known && draft.model !== "" && <option value={draft.model}>{draft.model} (typed in)</option>}
+            {specific && draft.model === "" && <option value="">Pick one…</option>}
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name === m.id ? m.id : `${m.name} · ${m.id}`}
+              </option>
+            ))}
+          </select>
         )}
-        {all && (
-          <button className="ghost small" onClick={() => setAll(false)}>
-            Show fewer
-          </button>
-        )}
-        <button className="ghost small" onClick={refresh} title="Ask the provider again">
+      </div>
+      <p className="cs-h">
+        {tiers.length ? `"Newest" moves up by itself when ${asked} ships a newer model (you get a note); a specific model stays put. ` : ""}
+        {loading ? "Asking the provider…" : `${models.length} model${models.length === 1 ? "" : "s"} from ${asked}${when ? `, ${when}` : ""}.`}{" "}
+        <button className="link small" onClick={refresh} title="Ask the provider again">
           Refresh
         </button>
-        <button className="ghost small" aria-pressed={typing} onClick={() => setTyping(!typing)}>
-          {typing ? "Done" : "Type a model ID"}
+        {" · "}
+        <button className="link small" aria-pressed={typing} onClick={() => setTyping(!typing)}>
+          {typing ? "Pick from the list" : "Type a model ID"}
         </button>
-      </div>
+      </p>
     </div>
   );
 }
 
-function ModelRow({ m, on, pick, code }: { m: AiModelChoice; on: boolean; pick: () => void; code?: string | undefined }) {
-  const tag = m.id.startsWith(AI_TIER_PREFIX) ? code : m.id;
-  return (
-    <button type="button" role="radio" aria-checked={on} className={`cs-model ${on ? "on" : ""}`} onClick={pick}>
-      <span className="cs-radio" aria-hidden="true" />
-      <b>{m.name}</b>
-      {tag && <code className="codetag">{tag}</code>}
-      {m.note && <span className="cs-model-d">{m.note}</span>}
-    </button>
-  );
+function ago(ts: number): string {
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
 }
 
-function KeyCard({ ai, draft }: { ai: Ai; draft: Draft }) {
+/** Access: the provider's key (where it comes from; never shown), and a connection test. Saves at once. */
+function KeyField({ ai, draft }: { ai: Ai; draft: Draft }) {
   const [entering, setEntering] = useState(false);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -191,58 +192,30 @@ function KeyCard({ ai, draft }: { ai: Ai; draft: Draft }) {
   };
   const envName = PROVIDERS.find((x) => x.id === draft.provider)?.env;
   return (
-    <section className="cs-card" aria-label="API key">
-      <h3>API key</h3>
-      <p className="cs-why">
-        {providerName(draft.provider)}'s key. Kept on this server. The browser never sees it.
-      </p>
-      <div className={`cs-keyline ${p.keySource}`}>
-        <span className={`cs-keyico ${p.keySource}`}>{p.keySource === "none" ? <Icon.info /> : <Icon.check />}</span>
-        <div>
-          {p.keySource === "stored" && (
-            <>
-              <b>Stored on this server</b>
-              <small>Used instead of any key in the server's environment.</small>
-            </>
-          )}
-          {p.keySource === "env" && (
-            <>
-              <b>From the server's environment</b>
-              <small>
-                <code>{p.envKey}</code> is set where the server was started. A key stored here would be used instead.
-              </small>
-            </>
-          )}
-          {p.keySource === "none" && (
-            <>
-              <b>No key found</b>
-              <small>
-                {envName ? (
-                  <>
-                    Paste one to store it on this server, or set <code>{envName}</code> where the server starts.
-                  </>
-                ) : (
-                  "Paste one to store it on this server. A local server may not need one."
-                )}
-              </small>
-            </>
-          )}
-        </div>
-        <span className="sp" />
+    <div className="cs-access" aria-label="API key" role="group">
+      <div className="cs-keyrow">
+        <span className={`cs-dot ${p.keySource === "none" ? "none" : "ok"}`} aria-hidden="true" />
+        {p.keySource === "stored" && <span>API key stored on this server</span>}
+        {p.keySource === "env" && (
+          <span>
+            API key from the server's environment (<code>{p.envKey}</code>)
+          </span>
+        )}
+        {p.keySource === "none" && <span>{draft.provider === "custom" ? "No key (a local server may not need one)" : "No API key yet"}</span>}
         {!entering && (
           <button className="small" onClick={() => setEntering(true)}>
-            {p.keySource === "stored" ? "Replace" : "Store a key here"}
+            {p.keySource === "stored" ? "Replace" : "Add a key"}
           </button>
         )}
         {!entering && p.keySource === "stored" && (
-          <button className="small danger" disabled={busy} onClick={() => void store("")}>
-            Clear
+          <button className="small ghost" disabled={busy} onClick={() => void store("")}>
+            Remove
           </button>
         )}
       </div>
       {entering && (
         <div className="cs-keyentry">
-          <input type="password" autoComplete="off" autoFocus aria-label="API key" placeholder="Paste the key" value={key} onChange={(e) => setKey(e.target.value)} />
+          <input type="password" autoComplete="off" autoFocus aria-label="API key" placeholder={`Paste ${providerName(draft.provider)}'s key`} value={key} onChange={(e) => setKey(e.target.value)} />
           <button className="primary small" disabled={busy || key.trim() === ""} onClick={() => void store(key.trim())}>
             Save key
           </button>
@@ -251,26 +224,33 @@ function KeyCard({ ai, draft }: { ai: Ai; draft: Draft }) {
           </button>
         </div>
       )}
-      <div className="cs-test">
-        <button className="small" disabled={testing || draft.model.trim() === ""} onClick={() => void runTest()} title="One short request with the settings on this page (saved or not)">
+      <p className="cs-h">
+        Kept on this server; the browser never sees it.
+        {p.keySource === "none" && envName ? (
+          <>
+            {" "}
+            Or set <code>{envName}</code> where the server starts.
+          </>
+        ) : p.keySource === "env" ? " A key stored here would be used instead." : ""}{" "}
+        <button className="link small" disabled={testing || draft.model.trim() === ""} onClick={() => void runTest()} title="One short request with the settings on this page (saved or not)">
           {testing ? "Testing…" : "Test the connection"}
         </button>
-        {test?.ok && (
-          <span className="cs-ok" role="status">
-            <Icon.check /> {test.model} answered in {(test.ms / 1000).toFixed(1)} s{test.reply ? `: “${test.reply}”` : ""}
-          </span>
-        )}
-        {test && !test.ok && (
-          <span className="cs-bad" role="status">
-            Didn't work: {test.error}
-          </span>
-        )}
-      </div>
-    </section>
+      </p>
+      {test?.ok && (
+        <p className="cs-ok" role="status">
+          <Icon.check /> {test.model} answered in {(test.ms / 1000).toFixed(1)} s{test.reply ? `: “${test.reply}”` : ""}
+        </p>
+      )}
+      {test && !test.ok && (
+        <p className="cs-bad small" role="status">
+          Didn't work: {test.error}
+        </p>
+      )}
+    </div>
   );
 }
 
-/** Settings → Safety: what any plan (copilot, MCP client, routine, run step) asks before it moves the machine. */
+/** Copilot → Safety: what any plan (copilot, MCP client, routine, run step) asks before it moves the machine. */
 export function ApprovalCard({ mode }: { mode: ApprovalMode }) {
   const [busy, setBusy] = useState(false);
   const pick = async (m: ApprovalMode) => {
@@ -279,9 +259,9 @@ export function ApprovalCard({ mode }: { mode: ApprovalMode }) {
     setBusy(false);
   };
   return (
-    <section className="cs-card" aria-label="Approving plans">
-      <h3>Approving plans</h3>
-      <p className="cs-why">What you approve before a plan moves the machine. Every plan: the copilot's, an MCP client's, routines and run steps. The kinds of step below still ask on their own.</p>
+    <div className="cs-sub" role="group" aria-label="Approving plans">
+      <h3 className="cs-subh">Approving plans</h3>
+      <p className="cs-why">What you approve before a plan moves the machine. Every plan: the copilot's, an MCP client's, routines and run steps. The kinds of step under Settings → Safety still ask on their own.</p>
       <div className="cs-modes" role="radiogroup" aria-label="Approving plans">
         {MODES.map(([m, label, hint]) => (
           <button key={m} type="button" role="radio" aria-checked={mode === m} disabled={busy} className={`cs-mode ${mode === m ? "on" : ""}`} onClick={() => void pick(m)}>
@@ -291,7 +271,7 @@ export function ApprovalCard({ mode }: { mode: ApprovalMode }) {
           </button>
         ))}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -320,55 +300,53 @@ export function CopilotSettings({ settings }: { settings: PublicSettings }) {
     await save("ai", bodyOf(draft), "Copilot settings");
     setBusy(false);
   };
-  return (
-    <div className="cs">
-      <section className="cs-card" aria-label="Provider">
-        <h3>Provider</h3>
-        <p className="cs-why">Who runs the model.</p>
-        <div className="cs-prov" role="radiogroup" aria-label="Provider">
-          {PROVIDERS.map((p) => (
-            <button key={p.id} type="button" role="radio" aria-checked={draft.provider === p.id} className={`cs-opt ${draft.provider === p.id ? "on" : ""}`} onClick={() => pickProvider(p.id)}>
-              <b>
-                <span className="cs-radio" aria-hidden="true" />
-                {p.name}
-              </b>
-              <span>{p.what}</span>
-            </button>
-          ))}
-        </div>
-        {draft.provider === "custom" && (
-          <label className="field">
-            <span className="dim small">Server address</span>
-            <input value={draft.baseUrl} placeholder="e.g. http://localhost:11434/v1" spellCheck={false} autoCapitalize="off" aria-invalid={needsAddress} onChange={(e) => set({ baseUrl: e.target.value })} />
-          </label>
-        )}
-      </section>
-      <section className="cs-card" aria-label="Model">
-        <h3>Model</h3>
-        <p className="cs-why">Which model answers. A change applies from the copilot's next reply; a different provider starts a new conversation.</p>
-        <ModelPicker draft={draft} set={set} list={list} loading={loading} refresh={refresh} />
-      </section>
-      <section className="cs-card" aria-label="Thinking">
-        <h3>Thinking</h3>
-        <p className="cs-why">How long it thinks before answering. More is slower and costs more.</p>
-        {noThinking ? (
-          <p className="faint small">{draft.provider === "custom" ? "Not sent to custom servers." : "This model doesn't take a thinking level."}</p>
-        ) : (
-          <div className="cs-seg" role="radiogroup" aria-label="Thinking">
-            {efforts.map((e) => {
-              const on = (draft.effort ?? ai.effortDefault) === e;
-              return (
-                <button key={e} type="button" role="radio" aria-checked={on} className={on ? "on" : ""} onClick={() => set({ effort: e === ai.effortDefault ? undefined : e })}>
-                  {EFFORT_LABEL[e]}
-                  {e === ai.effortDefault && <small> · default</small>}
-                </button>
-              );
-            })}
+  const fields = (
+    <div className="cs-open" aria-label={`${providerName(draft.provider)} settings`} role="group">
+      {draft.provider === "custom" && (
+        <div className="cs-f">
+          <div className="cs-l">Address</div>
+          <div>
+            <input value={draft.baseUrl} placeholder="e.g. http://localhost:11434/v1" spellCheck={false} autoCapitalize="off" aria-label="Server address" aria-invalid={needsAddress} onChange={(e) => set({ baseUrl: e.target.value })} />
+            <p className="cs-h">An OpenAI-compatible server: Ollama, LM Studio, vLLM, llama.cpp.</p>
           </div>
-        )}
-      </section>
+        </div>
+      )}
+      <div className="cs-f">
+        <div className="cs-l">Access</div>
+        <KeyField ai={ai} draft={draft} />
+      </div>
+      <div className="cs-f">
+        <div className="cs-l">Model</div>
+        <ModelPicker draft={draft} set={set} list={list} loading={loading} refresh={refresh} />
+      </div>
+      <div className="cs-f">
+        <div className="cs-l">Thinking</div>
+        <div>
+          {noThinking ? (
+            <p className="cs-h">{draft.provider === "custom" ? "Not sent to custom servers." : "This model doesn't take a thinking level."}</p>
+          ) : (
+            <>
+              <div className="cs-seg" role="radiogroup" aria-label="Thinking">
+                {efforts.map((e) => {
+                  const on = (draft.effort ?? ai.effortDefault) === e;
+                  return (
+                    <button key={e} type="button" role="radio" aria-checked={on} className={on ? "on" : ""} onClick={() => set({ effort: e === ai.effortDefault ? undefined : e })}>
+                      {EFFORT_LABEL[e]}
+                      {e === ai.effortDefault && <small> · default</small>}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="cs-h">How long it thinks before answering. More is slower and costs more.</p>
+            </>
+          )}
+        </div>
+      </div>
       <details className="cs-adv">
-        <summary>Advanced: {draft.provider === "custom" ? "" : "server address, "}{draft.provider === "anthropic" ? "refusal fallbacks, " : ""}reply length</summary>
+        <summary>
+          Advanced: {draft.provider === "custom" ? "" : "server address, "}
+          {draft.provider === "anthropic" ? "refusal fallbacks, " : ""}longest reply
+        </summary>
         <div className="cs-adv-b">
           {draft.provider !== "custom" && (
             <label className="field">
@@ -391,9 +369,33 @@ export function CopilotSettings({ settings }: { settings: PublicSettings }) {
           )}
         </div>
       </details>
+    </div>
+  );
+  return (
+    <div className="cs">
+      <div className="cs-grp">
+        <h2 className="cs-grph">Provider</h2>
+        <p className="cs-why">Who runs the model. Each provider keeps its own key and model, so switching back is one click. A different provider or model starts a new conversation.</p>
+        <div className="cs-plist" role="radiogroup" aria-label="Provider">
+          {PROVIDERS.map((p) => {
+            const on = draft.provider === p.id;
+            return (
+              <div key={p.id} className={`cs-pi-wrap ${on ? "on" : ""}`}>
+                <button type="button" role="radio" aria-checked={on} className={`cs-pi ${on ? "on" : ""}`} onClick={() => pickProvider(p.id)}>
+                  <span className="cs-radio" aria-hidden="true" />
+                  <b>{p.name}</b>
+                  <ProviderStatus ai={ai} p={p.id} />
+                  <span className="cs-pi-r">{ai.provider === p.id ? "in use" : p.hint}</span>
+                </button>
+                {on && fields}
+              </div>
+            );
+          })}
+        </div>
+      </div>
       {dirty && (
         <div className="cs-savebar" role="region" aria-label="Unsaved copilot settings">
-          <span>Unsaved changes</span>
+          <span>Unsaved changes{draft.provider !== saved.provider ? `: switch to ${providerName(draft.provider)}` : ""}</span>
           <span className="sp" />
           <button className="ghost small" onClick={() => setDraft(saved)}>
             Undo
@@ -403,9 +405,23 @@ export function CopilotSettings({ settings }: { settings: PublicSettings }) {
           </button>
         </div>
       )}
-      <KeyCard ai={ai} draft={draft} />
+      <div className="cs-grp">
+        <h2 className="cs-grph">Safety</h2>
+        <p className="cs-why">What the copilot (and every other plan source) may do without asking you. Machine motion is always a plan.</p>
+        <ApprovalCard mode={settings.approvalMode} />
+        <CopilotCodeSection settings={settings} />
+      </div>
     </div>
   );
+}
+
+/** One provider's line: set up or not, and what it runs. */
+function ProviderStatus({ ai, p }: { ai: Ai; p: AiProvider }) {
+  const e = ai.providers[p];
+  const model = e.resolvedModel ?? (e.model.startsWith(AI_TIER_PREFIX) ? undefined : e.model);
+  const ready = p === "custom" ? Boolean(e.baseUrl) : e.keySource !== "none";
+  const text = ready ? [p === "custom" ? e.baseUrl : e.keySource === "env" ? "key from environment" : "key saved", model ? shortModel(model) : undefined].filter(Boolean).join(" · ") : "not set up";
+  return <span className={`cs-pi-s ${ready ? "ok" : ""}`}>{text}</span>;
 }
 
 /** The Copilot section's line in the settings list: the model, or a warning. */

@@ -6,8 +6,8 @@ import { CuttingToolsSection } from "../tools/CuttingToolsSection.tsx";
 import { closeSettings, openSettings, useUi, type SettingsSection } from "../../ui.ts";
 import { Icon } from "../shell/icons.tsx";
 import { StopButton } from "../shell/TopBar.tsx";
-import { ApprovalCard, CopilotSettings, copilotStatus } from "./CopilotSettings.tsx";
-import { AccountSection, CameraSection, CopilotCodeSection, FeaturesSection, MachineSection, McpSection, RotarySection, SafetySection } from "./sections.tsx";
+import { CopilotSettings, copilotStatus } from "./CopilotSettings.tsx";
+import { AccountSection, CameraSection, FeaturesSection, MachineSection, McpSection, RotarySection, SafetySection } from "./sections.tsx";
 
 /**
  * Settings, its own page (gear in the top bar). The top bar stays above it, so STOP and the machine
@@ -23,10 +23,10 @@ interface SectionDef {
 }
 
 export const SETTINGS_SECTIONS: readonly SectionDef[] = [
-  { id: "copilot", label: "Copilot", blurb: "The assistant that reads the machine and proposes plans: who runs it, which model, and its key. Nothing moves until you approve a plan.", icon: Icon.sparkle },
+  { id: "copilot", label: "Copilot", blurb: "The assistant that reads the machine, edits Parts and proposes plans: who runs it, which model, and what it may do without asking. Nothing moves until you approve a plan.", icon: Icon.sparkle },
   { id: "machine", label: "Machine", blurb: "The connection to the Z1, and its diagnose report.", icon: Icon.screen },
   { id: "tools", label: "Cutting tools", blurb: "The end mills, drills and bits you own, and how many. The copilot plans with these, and files that need a tool you don't have get a warning before they run.", icon: Icon.bolt },
-  { id: "safety", label: "Safety", blurb: "What a plan asks before it moves the machine, the limits every move is checked against, and what the copilot may do with a Part's code.", icon: Icon.shield },
+  { id: "safety", label: "Safety", blurb: "The limits every move is checked against, the kinds of step that always ask, and commands that are never sent.", icon: Icon.shield },
   { id: "rotary", label: "4th axis", blurb: "Where the rotary module sits, and its sizes for the bed drawing.", icon: Icon.rotate },
   { id: "camera", label: "Camera", blurb: "The Z1's camera.", icon: Icon.camera },
   { id: "features", label: "Features", blurb: "Optional helpers you can turn on or off.", icon: Icon.toggle },
@@ -60,9 +60,8 @@ function SectionBody({ id, settings }: { id: SettingsSection; settings: PublicSe
     case "safety":
       return (
         <>
-          <ApprovalCard mode={settings.approvalMode} />
           <SafetySection key={JSON.stringify(settings.safety)} safety={settings.safety} />
-          <CopilotCodeSection settings={settings} />
+          <p className="dim small">How plans are approved, and what the copilot may do with a Part's code, are under Copilot → Safety.</p>
         </>
       );
     case "rotary":

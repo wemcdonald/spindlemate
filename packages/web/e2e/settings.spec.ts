@@ -58,10 +58,15 @@ test("Copilot section: provider, models (the known ones offline), thinking, key 
   await expect(settings.getByRole("radiogroup", { name: "Provider" }).getByRole("radio", { name: /^Anthropic/ })).toHaveAttribute("aria-checked", "true");
   const models = settings.getByRole("radiogroup", { name: "Model" });
   await expect(models).toContainText("Couldn't ask Anthropic for its models");
-  // the tiers to follow, newest of each; the single models wait behind "Show all"
-  await expect(models.getByRole("radio", { name: /^Newest Opus \(now Claude Opus 5\.5\)/ })).toHaveAttribute("aria-checked", "true");
-  await expect(models.getByRole("radio")).toHaveCount(4);
-  await expect(settings.getByRole("region", { name: "API key" }).or(settings.locator("section[aria-label='API key']"))).toContainText("No key found");
+  // the tiers to follow, newest of each, then one specific model from the list
+  await expect(models.getByRole("radio", { name: /^Newest Opus/ })).toHaveAttribute("aria-checked", "true");
+  await expect(models.getByRole("radio", { name: /^Newest Opus/ })).toContainText("now Claude Opus 5.5");
+  await expect(models.getByRole("radio", { name: /^Newest/ })).toHaveCount(4);
+  await expect(models.getByRole("radio", { name: "A specific model" })).toHaveAttribute("aria-checked", "false");
+  await expect(settings.getByRole("group", { name: "API key" })).toContainText("No API key yet");
+  // every provider is a row with its status; the chosen one is open in place
+  await expect(settings.getByRole("radiogroup", { name: "Provider" }).getByRole("radio", { name: /^(Anthropic|OpenAI|Google|xAI|OpenRouter|Custom)/ })).toHaveCount(6);
+  await expect(settings.getByRole("group", { name: "Anthropic settings" })).toBeVisible();
   await expect(settings.getByRole("radiogroup", { name: "Thinking" }).getByRole("radio", { name: /Medium · default/ })).toHaveAttribute("aria-checked", "true");
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT}settings-copilot-dark.png` });
@@ -87,9 +92,10 @@ test("Copilot section: provider, models (the known ones offline), thinking, key 
     await models.getByRole("radio", { name: /^Newest Haiku/ }).click();
     await bar.getByRole("button", { name: "Undo" }).click();
     await expect(models.getByRole("radio", { name: /^Newest Sonnet/ })).toHaveAttribute("aria-checked", "true");
-    // a pinned model, from "Show all"
-    await models.getByRole("button", { name: /^Show all/ }).click();
-    await expect(models.getByRole("radio")).toHaveCount(8);
+    // a pinned model, from the list
+    await models.getByRole("combobox", { name: "Specific model" }).selectOption("claude-haiku-5-5");
+    await expect(models.getByRole("radio", { name: "A specific model" })).toHaveAttribute("aria-checked", "true");
+    await bar.getByRole("button", { name: "Undo" }).click();
     // switching provider and back brings each provider's own settings back
     const prov = settings.getByRole("radiogroup", { name: "Provider" });
     await prov.getByRole("radio", { name: /^Google/ }).click();
@@ -101,18 +107,21 @@ test("Copilot section: provider, models (the known ones offline), thinking, key 
   }
 });
 
-test("plan approval sits under Safety, for every plan; the side tabs don't hold Settings", async ({ page }) => {
+test("plan approval sits under Copilot → Safety, for every plan; the side tabs don't hold Settings", async ({ page }) => {
   await open(page, "light");
   await expect(page.getByRole("tablist", { name: "Panels" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools", "Probe", "Camera"]);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("main", { name: "Settings" });
   await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Safety/ }).click();
   await expect(settings.getByRole("heading", { name: "Safety", level: 1 })).toBeVisible();
+  await expect(settings.getByRole("radiogroup", { name: "Approving plans" })).toHaveCount(0);
+  await expect(settings).toContainText("are under Copilot → Safety");
+  await expect(settings.getByRole("radiogroup", { name: "Model" })).toHaveCount(0);
+  await page.screenshot({ path: `${OUT}settings-safety-light.png` });
+  await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Copilot/ }).click();
   const approve = settings.getByRole("radiogroup", { name: "Approving plans" });
   await expect(approve.getByRole("radio")).toHaveCount(3);
   await expect(settings).toContainText("Every plan: the copilot's, an MCP client's, routines and run steps.");
-  await expect(settings.getByRole("radiogroup", { name: "Model" })).toHaveCount(0);
-  await page.screenshot({ path: `${OUT}settings-safety-light.png` });
   // the palette reaches sections too
   await page.keyboard.press("ControlOrMeta+k");
   await page.locator(".palette input").fill("Settings: Access");
@@ -163,16 +172,17 @@ test("Camera: the stream size is read from the Z1's config.txt and saved back to
   await expect(settings.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
 });
 
-test("Safety → Copilot: ask before running, network and push are saved at once", async ({ page }) => {
+test("Copilot → Safety → Code in Parts: ask before running, network and push are saved at once", async ({ page }) => {
   await open(page, "dark");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("main", { name: "Settings" });
-  await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Safety/ }).click();
-  const sec = settings.getByRole("group", { name: "Copilot" });
+  await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /^Copilot/ }).click();
+  const sec = settings.getByRole("group", { name: "Code in Parts" });
   await expect(sec.getByRole("checkbox", { name: /Edits and runs code in Parts/ })).toBeChecked();
   const features = async () => ((await (await page.request.get(`${base()}/api/settings`)).json()) as PublicSettings).features;
   const before = await features();
   await sec.getByRole("radiogroup", { name: "Ask before running a command" }).getByRole("radio", { name: /^Always/ }).check();
+  await expect(sec).toContainText("Only code it changed");
   await expect.poll(async () => (await features()).codeAsk).toBe("always");
   await sec.getByRole("checkbox", { name: /Code can use the network/ }).uncheck();
   await expect.poll(async () => (await features()).codeNetwork).toBe(false);

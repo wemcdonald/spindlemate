@@ -546,7 +546,7 @@ function FeatureRow(props: { name: string; what: string; status: string; on: boo
 }
 
 /**
- * Settings → Safety → Copilot: what the copilot may do with a Part's code. Saved with the features
+ * Settings → Copilot → Safety → Code in Parts: what the copilot may do with a Part's code. Saved with the features
  * (each change saves at once, like Features).
  */
 export function CopilotCodeSection({ settings }: { settings: PublicSettings }) {
@@ -574,9 +574,9 @@ export function CopilotCodeSection({ settings }: { settings: PublicSettings }) {
     </div>
   );
   return (
-    <fieldset className="settings-section features" aria-labelledby="copilot-code-legend">
-      <legend id="copilot-code-legend">Copilot</legend>
-      <p className="dim small">What the copilot may do with a Part's files and code. None of this moves the machine: that is always a plan you approve.</p>
+    <div className="cs-sub features" role="group" aria-labelledby="copilot-code-h">
+      <h3 className="cs-subh" id="copilot-code-h">Code in Parts</h3>
+      <p className="cs-why">What the copilot may do with a Part's files and code. None of this moves the machine: that is always a plan you approve.</p>
       <label className="feat-toggle">
         <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void put({ ...f, aiCodes: e.target.checked })} />
         <span>
@@ -604,7 +604,7 @@ export function CopilotCodeSection({ settings }: { settings: PublicSettings }) {
         ["controller", "To the controller branch", "It pushes the controller branch to origin/controller. Merging into main stays your call."],
         ["upstream", "To the controller branch and main", "It also moves main (the Part's upstream branch) up to the controller branch, only when that's a fast-forward. Never forced."],
       ] as const)}
-    </fieldset>
+    </div>
   );
 }
 
@@ -647,7 +647,7 @@ export function FeaturesSection({ settings }: { settings: PublicSettings }) {
         </span>
       </label>
       <p className="dim small">
-        The copilot editing and running code in Parts, and where it may push, are under Safety → Copilot.
+        The copilot editing and running code in Parts, and where it may push, are under Copilot → Safety.
       </p>
       {f.neverSuggest.length > 0 && (
         <div className="never">
