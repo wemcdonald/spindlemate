@@ -595,3 +595,31 @@
 .set-page.phone .cs-t .codetag {
   display: none;
 }
+.cs-accessopts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cs-acc {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 7px;
+}
+.cs-acc.on {
+  background: var(--s2);
+}
+.cs-acc > .cs-h {
+  margin: 0 0 0 23px;
+}
+.cs-acc > .cs-access {
+  margin-left: 23px;
+}
+.cs-acc.on > .cs-t-pick > .cs-radio {
+  border-color: var(--accent);
+  background: radial-gradient(var(--accent) 0 3.5px, transparent 4px);
+}
+.cs-h.warn {
+  color: var(--warn);
+}

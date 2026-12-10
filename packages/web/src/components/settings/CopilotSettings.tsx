@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AI_EFFORTS, AI_TIER_PREFIX, type AiEffort, type AiModelChoice, type AiModelList, type AiProvider, type AiSettingsInput, type AiTestResult, type ApprovalMode, type PublicSettings } from "@mc/protocol";
+import { AI_EFFORTS, AI_SUBSCRIPTION_CLI, AI_SUBSCRIPTION_LABEL, AI_TIER_PREFIX, type AiAccess, type AiEffort, type AiModelChoice, type AiModelList, type AiProvider, type AiSettingsInput, type AiTestResult, type ApprovalMode, type PublicSettings } from "@mc/protocol";
 import { api, errorMessage } from "../../api.ts";
 import { Icon } from "../shell/icons.tsx";
 import { CopilotCodeSection, MODES, save } from "./sections.tsx";
@@ -37,6 +37,7 @@ const PROVIDER_EFFORTS: Record<AiProvider, readonly AiEffort[]> = {
 
 interface Draft {
   provider: AiProvider;
+  access: AiAccess;
   model: string;
   effort: AiEffort | undefined;
   baseUrl: string;
@@ -47,14 +48,14 @@ interface Draft {
 /** A provider's saved settings as a draft (each provider keeps its own). */
 const draftFor = (ai: Ai, p: AiProvider): Draft => {
   const e = ai.providers[p];
-  return { provider: p, model: e.model, effort: e.effort, baseUrl: e.baseUrl ?? "", fallbacks: e.fallbacks, maxTokens: e.maxTokens === undefined ? "" : String(e.maxTokens) };
+  return { provider: p, access: e.access, model: e.model, effort: e.effort, baseUrl: e.baseUrl ?? "", fallbacks: e.fallbacks, maxTokens: e.maxTokens === undefined ? "" : String(e.maxTokens) };
 };
 const draftOf = (ai: Ai): Draft => draftFor(ai, ai.provider);
 const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 
 function bodyOf(d: Draft): AiSettingsInput {
   const n = d.maxTokens.trim() === "" ? null : Math.round(Number(d.maxTokens));
-  return { provider: d.provider, model: d.model.trim(), baseUrl: d.baseUrl.trim(), effort: d.effort ?? null, fallbacks: d.fallbacks, maxTokens: n };
+  return { provider: d.provider, access: d.access, model: d.model.trim(), baseUrl: d.baseUrl.trim(), effort: d.effort ?? null, fallbacks: d.fallbacks, maxTokens: n };
 }
 
 /** "Opus 5.5" for the nav, from a model id. */
@@ -163,7 +164,7 @@ function ago(ts: number): string {
 }
 
 /** Access: the provider's key (where it comes from; never shown), and a connection test. Saves at once. */
-function KeyField({ ai, draft }: { ai: Ai; draft: Draft }) {
+function KeyField({ ai, draft, set }: { ai: Ai; draft: Draft; set: (p: Partial<Draft>) => void }) {
   const [entering, setEntering] = useState(false);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -191,7 +192,31 @@ function KeyField({ ai, draft }: { ai: Ai; draft: Draft }) {
     setTesting(false);
   };
   const envName = PROVIDERS.find((x) => x.id === draft.provider)?.env;
-  return (
+  const cli = AI_SUBSCRIPTION_CLI[draft.provider];
+  const sub = p.subscription;
+  const viaSub = cli !== undefined && draft.access === "subscription";
+  const cliName = cli === "claude" ? "Claude Code" : "Codex";
+  const subState = !sub ? "Checking…" : !sub.found ? `${cliName} isn't installed on this server.` : sub.signedIn === false ? (sub.detail ?? `${cliName} isn't signed in.`) : (sub.detail ?? `${cliName} ${sub.version ?? ""}`.trim());
+  const testBtn = (
+    <button className="link small" disabled={testing || draft.model.trim() === ""} onClick={() => void runTest()} title="One short request with the settings on this page (saved or not)">
+      {testing ? "Testing…" : "Test the connection"}
+    </button>
+  );
+  const result = (
+    <>
+      {test?.ok && (
+        <p className="cs-ok" role="status">
+          <Icon.check /> {test.model} answered in {(test.ms / 1000).toFixed(1)} s{test.reply ? `: “${test.reply}”` : ""}
+        </p>
+      )}
+      {test && !test.ok && (
+        <p className="cs-bad small" role="status">
+          Didn't work: {test.error}
+        </p>
+      )}
+    </>
+  );
+  const keyBlock = (
     <div className="cs-access" aria-label="API key" role="group">
       <div className="cs-keyrow">
         <span className={`cs-dot ${p.keySource === "none" ? "none" : "ok"}`} aria-hidden="true" />
@@ -232,20 +257,33 @@ function KeyField({ ai, draft }: { ai: Ai; draft: Draft }) {
             Or set <code>{envName}</code> where the server starts.
           </>
         ) : p.keySource === "env" ? " A key stored here would be used instead." : ""}{" "}
-        <button className="link small" disabled={testing || draft.model.trim() === ""} onClick={() => void runTest()} title="One short request with the settings on this page (saved or not)">
-          {testing ? "Testing…" : "Test the connection"}
-        </button>
+        {!cli && testBtn}
       </p>
-      {test?.ok && (
-        <p className="cs-ok" role="status">
-          <Icon.check /> {test.model} answered in {(test.ms / 1000).toFixed(1)} s{test.reply ? `: “${test.reply}”` : ""}
-        </p>
-      )}
-      {test && !test.ok && (
-        <p className="cs-bad small" role="status">
-          Didn't work: {test.error}
-        </p>
-      )}
+      {!cli && result}
+    </div>
+  );
+  if (!cli) return keyBlock;
+  const subOk = sub?.found === true && sub.signedIn !== false;
+  return (
+    <div className="cs-accessopts" role="radiogroup" aria-label="Access">
+      <div className={`cs-acc ${!viaSub ? "on" : ""}`}>
+        <button type="button" role="radio" aria-checked={!viaSub} className="cs-t-pick" onClick={() => set({ access: "key" })}>
+          <span className="cs-radio" aria-hidden="true" />
+          <b>API key</b>
+        </button>
+        {!viaSub ? keyBlock : <span className="cs-h">{p.keySource === "none" ? "none yet" : p.keySource === "env" ? "from the environment" : "stored"}</span>}
+      </div>
+      <div className={`cs-acc ${viaSub ? "on" : ""}`}>
+        <button type="button" role="radio" aria-checked={viaSub} className="cs-t-pick" onClick={() => set({ access: "subscription" })}>
+          <span className="cs-radio" aria-hidden="true" />
+          <b>My {cli === "claude" ? "Claude" : "ChatGPT"} subscription</b>
+        </button>
+        <span className={`cs-h ${viaSub && !subOk ? "warn" : ""}`}>
+          through {cliName} on this computer, signed in as you. It uses your plan's limits, not an API bill. {subState}
+        </span>
+      </div>
+      <p className="cs-h">{testBtn}</p>
+      {result}
     </div>
   );
 }
@@ -313,7 +351,7 @@ export function CopilotSettings({ settings }: { settings: PublicSettings }) {
       )}
       <div className="cs-f">
         <div className="cs-l">Access</div>
-        <KeyField ai={ai} draft={draft} />
+        <KeyField ai={ai} draft={draft} set={set} />
       </div>
       <div className="cs-f">
         <div className="cs-l">Model</div>
@@ -419,14 +457,17 @@ export function CopilotSettings({ settings }: { settings: PublicSettings }) {
 function ProviderStatus({ ai, p }: { ai: Ai; p: AiProvider }) {
   const e = ai.providers[p];
   const model = e.resolvedModel ?? (e.model.startsWith(AI_TIER_PREFIX) ? undefined : e.model);
-  const ready = p === "custom" ? Boolean(e.baseUrl) : e.keySource !== "none";
-  const text = ready ? [p === "custom" ? e.baseUrl : e.keySource === "env" ? "key from environment" : "key saved", model ? shortModel(model) : undefined].filter(Boolean).join(" · ") : "not set up";
+  const viaSub = e.access === "subscription";
+  const ready = viaSub ? e.subscription?.found === true && e.subscription.signedIn !== false : p === "custom" ? Boolean(e.baseUrl) : e.keySource !== "none";
+  const how = viaSub ? AI_SUBSCRIPTION_LABEL[p] : p === "custom" ? e.baseUrl : e.keySource === "env" ? "key from environment" : "key saved";
+  const text = ready ? [how, model ? shortModel(model) : undefined].filter(Boolean).join(" · ") : viaSub ? `${AI_SUBSCRIPTION_LABEL[p] ?? "subscription"}: not signed in` : "not set up";
   return <span className={`cs-pi-s ${ready ? "ok" : ""}`}>{text}</span>;
 }
 
 /** The Copilot section's line in the settings list: the model, or a warning. */
 export function copilotStatus(settings: PublicSettings | undefined): { text: string; warn: boolean } | undefined {
   if (!settings) return undefined;
+  if (settings.ai.access === "subscription") return { text: AI_SUBSCRIPTION_LABEL[settings.ai.provider] ?? "subscription", warn: false };
   if (settings.ai.keySource === "none" && settings.ai.provider !== "custom") return { text: "no key", warn: true };
   return { text: shortModel(settings.ai.resolvedModel ?? settings.ai.model), warn: false };
 }

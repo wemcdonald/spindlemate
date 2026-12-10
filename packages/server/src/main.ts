@@ -174,7 +174,7 @@ const aiUsable = (p: (typeof AI_PROVIDERS)[number]) => {
 // Subscriptions (Claude Code, Codex): the copilot's tools reach the CLI over a loopback MCP
 // listener; the CLIs run in an empty scratch directory.
 const cliBridge = new CopilotMcpBridge({ log: (type, payload) => store.log("copilot", type, payload) });
-const cliDeps: CliDeps = { bridge: () => cliBridge, workDir: env["COPILOT_CLI_DIR"] ?? fileURLToPath(new URL("../../../data/copilot-cli", import.meta.url)), env };
+const cliDeps: CliDeps = { bridge: () => cliBridge, workDir: env["COPILOT_CLI_DIR"] ?? fileURLToPath(new URL("../../../data/copilot-cli", import.meta.url)), env, dataDir: dirname(partsDir) };
 const subscriptions = new SubscriptionStatus({ env });
 const onSubscription = () => effectiveAiSettings(settings.get("ai"), env, settings.resolveModel).access === "subscription";
 // Drafts and suggestions; the copilot pass on repo drafts runs only when an AI key (or a subscription) is set up.

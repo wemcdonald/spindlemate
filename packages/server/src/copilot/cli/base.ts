@@ -20,6 +20,8 @@ export interface CliDeps {
   workDir: string;
   /** server environment (PATH, CLAUDE_BIN / CODEX_BIN); default process.env */
   env?: NodeJS.ProcessEnv;
+  /** the controller's data folder: hidden from a CLI that keeps a code runner (Codex) */
+  dataDir?: string;
 }
 
 let shared: CliDeps | undefined;

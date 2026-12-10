@@ -4,6 +4,8 @@
  * sandbox read-only, and it runs in an empty scratch directory without Will's config.toml.
  * The thread id is kept in the conversation and resumed next turn.
  */
+import { existsSync } from "node:fs";
+import { cliReadGuardProfile } from "../../projects/codeTools.js";
 import { ProviderError, type NativeMessage, type Provider, type ToolResult, type TurnRequest, type TurnResponse } from "../provider.js";
 import { cliSystem, openTools, pendingTurn, userMessage, workDirFor, type CliNative, type CliProviderOptions } from "./base.js";
 import { BRIDGE_SERVER_NAME } from "./mcpBridge.js";
@@ -152,9 +154,13 @@ export class CodexProvider implements Provider {
     const stream = new CodexStream(req.onText, this.o.model);
     // Codex efforts: low…max (no "ultra" from us)
     try {
+      const args = codexArgs({ system: cliSystem(req.system, session !== undefined), model: this.o.model, effort: this.o.effort, sessionId, mcpUrl: session?.url });
+      // Codex keeps a code runner (read-only) we can't switch off: on macOS it also runs in a
+      // sandbox that hides the credentials and the controller's data from it.
+      const guard = this.o.deps.dataDir && process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec") ? cliReadGuardProfile(this.o.deps.dataDir, cwd) : undefined;
       const run = await runJsonl({
-        bin,
-        args: codexArgs({ system: cliSystem(req.system, session !== undefined), model: this.o.model, effort: this.o.effort, sessionId, mcpUrl: session?.url }),
+        bin: guard ? "/usr/bin/sandbox-exec" : bin,
+        args: guard ? ["-p", guard, bin, ...args] : args,
         cwd,
         env: cliEnv(env, session ? { [CODEX_TOKEN_ENV]: session.token } : {}),
         stdin: prompt,

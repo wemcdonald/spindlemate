@@ -85,6 +85,20 @@ function hiddenPaths(dataDir: string): string[] {
   return [dataDir, ...[".ssh", ".aws", ".gnupg", ".config/gh", ".config/gcloud", ".netrc", ".docker", ".kube", ".claude", ".anthropic", "Library/Keychains", ".git-credentials"].map((p) => join(h, p))];
 }
 
+/**
+ * macOS sandbox profile for a copilot CLI (Codex keeps a code runner we can't turn off): it may
+ * read and write as usual, except the credentials and the controller's data, which it can't read.
+ * Its own work folder (inside the data folder) stays readable. Keychains stay reachable: the CLI's
+ * own login may live there, and the keychain is only reached through its service, not files.
+ */
+export function cliReadGuardProfile(dataDir: string, workDir: string): string {
+  const real = (p: string) => (existsSync(p) ? realpathSync(p) : p);
+  const hidden = hiddenPaths(real(dataDir))
+    .filter((p) => !p.endsWith("Library/Keychains"))
+    .map(real);
+  return ["(version 1)", "(allow default)", `(deny file-read* ${hidden.map((p) => `(subpath ${sbString(p)})`).join(" ")})`, `(allow file-read* (subpath ${sbString(real(workDir))}))`].join("\n");
+}
+
 /** macOS sandbox profile: write only in the Part and its scratch folder; hide credentials and controller data. Last matching rule wins. */
 export function macProfile(part: string, scratch: string, dataDir: string, network = true): string {
   const real = (p: string) => (existsSync(p) ? realpathSync(p) : p);

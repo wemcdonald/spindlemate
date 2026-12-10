@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { clip, CodeAsks, copilotCodeTools, listedCommand, repoPath, runSandboxed } from "../src/projects/codeTools.js";
+import { clip, cliReadGuardProfile, CodeAsks, copilotCodeTools, listedCommand, repoPath, runSandboxed } from "../src/projects/codeTools.js";
+import { spawnSync } from "node:child_process";
 import type { CodeAsk, CodePush } from "@mc/protocol";
 import { git } from "../src/projects/git.js";
 import { PartStore } from "../src/projects/parts.js";
@@ -160,5 +161,18 @@ describe("copilot code tools", () => {
     const off = await runSandboxed(join(d, "part"), d, join(d, "data"), cmd, 20, false);
     expect(off.output).toMatch(/BLOCKED/);
     expect(off.output).not.toMatch(/^CONNECTED$/m);
+  });
+
+  it.runIf(process.platform === "darwin")("a CLI under the read guard can't read the controller's data, but can read its own folder", () => {
+    const d = realpathSync(mkdtempSync(join(tmpdir(), "mc-guard-")));
+    cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+    mkdirSync(join(d, "data", "copilot-cli", "codex"), { recursive: true });
+    writeFileSync(join(d, "data", "events.db"), "secret");
+    writeFileSync(join(d, "data", "copilot-cli", "codex", "mine.txt"), "ok");
+    const prof = cliReadGuardProfile(join(d, "data"), join(d, "data", "copilot-cli", "codex"));
+    const r = spawnSync("/usr/bin/sandbox-exec", ["-p", prof, "/bin/sh", "-c", `cat ${join(d, "data", "events.db")} || echo DENIED; cat ${join(d, "data", "copilot-cli", "codex", "mine.txt")}`], { encoding: "utf8" });
+    expect(r.stdout).toMatch(/DENIED/);
+    expect(r.stdout).not.toMatch(/secret/);
+    expect(r.stdout).toMatch(/ok/);
   });
 });
