@@ -24,6 +24,7 @@ import type { CodeAsk, CodePush, CodeRunAsk, ServerMessage } from "@mc/protocol"
 import type { AppExtension } from "../app.js";
 import type { CopilotTool } from "../copilot/copilot.js";
 import type { ToolOutcome } from "../copilot/tools.js";
+import type { JobFiles } from "../jobFiles.js";
 import { git } from "./git.js";
 import type { Projects } from "./index.js";
 
@@ -41,6 +42,8 @@ export interface CodeToolsDeps {
   asks?: CodeAsks;
   /** Controller data directory (holds parts/, the database, secrets). Hidden from the sandbox except the Part and its scratch folder. */
   dataDir: string;
+  /** The server library and SD card (part_gcode_to_machine). Without it, that tool is left out. */
+  jobFiles?: JobFiles | undefined;
   log?: (source: string, type: string, payload: unknown) => void;
 }
 
@@ -217,6 +220,11 @@ const DESC = {
   run:
     "Run a shell command (zsh on macOS) in the open Part's folder, in a sandbox: it can write only inside the Part's folder and a scratch folder, can't read credentials or the controller's data, and can't push (use part_git). Network may be off (Will's setting; the result says). Will may have to OK the command first in the Now bar (his setting): then this waits for his answer. For the Part's own scripts: `uv run python gen.py`, `python3 -c ...`, tests, git status/diff/log. Output is cut to the start and end when long. Default timeout 120 s, max 900 s. " +
     "Never moves the machine. Don't run anything that would talk to the machine's network address.",
+  toMachine:
+    "Put a G-code file from the open Part on the machine: copies its committed version (HEAD of the controller branch) into the server library (Files panel), then onto the SD card as /sd/gcodes/<file name> unless sd is false. " +
+    "Refused when the file has uncommitted changes (part_git commit first) or while a job or plan runs. A file of the same name on the card is replaced. " +
+    "The result gives the md5 and size it sent; `sd.sent: false` means the card already held exactly these bytes (the machine compares MD5s). That comparison is the way to check a card file: `md5sum` and `cat` don't work on this firmware. " +
+    "Older library copies of the same name stay in the library (listed in olderLibraryCopies); the newest wins when a file is picked by name. Run steps don't need this: a cut step sends the Part's committed file itself. Moves nothing. Nothing to approve.",
   git:
     "Git in the open Part's repo, on the controller branch. status/diff/log: read. commit: commits every change (edits, new files, deletions) with your message, and registers process.yaml changes as a new process version (runs keep theirs until Will adopts it). fetch: what a pull would bring. pull: merge Will's upstream branch (refused with uncommitted changes, or when it changes a running op's file). push: push the controller branch to origin/controller, and, if Will's setting allows, fast-forward his upstream branch (main) too (never forced). The result says what was pushed; refused when Will turned pushing off. discard: undo uncommitted changes to one path.",
 };
@@ -357,7 +365,39 @@ export function copilotCodeTools(d: CodeToolsDeps): CopilotTool[] {
         }
       },
     ),
+    ...(d.jobFiles ? [partToMachine(d.jobFiles)] : []),
   ];
+
+  function partToMachine(files: JobFiles): CopilotTool {
+    return tool(
+      "part_gcode_to_machine",
+      DESC.toMachine,
+      z.object({ path: z.string().min(1).describe("G-code file in the Part, e.g. gcode/main_board-01-isolation.nc"), sd: z.boolean().optional().describe("Also copy it to the SD card (default true)") }),
+      async (i, conv) => {
+        const { id, root } = need(conv, false);
+        const rel = repoPath(i.path);
+        if ((await git(root, ["status", "--porcelain", "--", rel])).trim()) throw new Error(`${rel} has uncommitted changes. Commit it (part_git commit) first, so the card gets the same file a run would.`);
+        const commit = (await git(root, ["rev-parse", "HEAD"])).trim();
+        const bytes = await p.parts.readAt(id, "HEAD", rel);
+        const name = posix.basename(rel);
+        const before = new Set(files.list().map((f) => f.id));
+        const { file } = files.save(name, bytes.toString("utf8"));
+        const older = files.list().filter((f) => f.name === file.name && f.id !== file.id).map((f) => ({ id: f.id, addedAt: new Date(f.addedAt).toISOString(), md5: f.md5 }));
+        const sd = i.sd === false ? undefined : await files.upload(file.id);
+        d.log?.("copilot", "part.file.toMachine", { id, path: rel, commit, md5: file.md5, library: file.id, sd: sd ? { path: sd.sdPath, sent: sd.sent } : undefined });
+        return {
+          path: rel,
+          commit: commit.slice(0, 12),
+          md5: file.md5,
+          size: file.size,
+          library: { id: file.id, name: file.name, added: !before.has(file.id) },
+          sd: sd ? { path: sd.sdPath, sent: sd.sent, replaced: sd.replaced, note: sd.sent ? undefined : "The card already held exactly these bytes (MD5 match)." } : undefined,
+          olderLibraryCopies: older.length ? older : undefined,
+          stats: file.stats ? { estimatedSec: file.stats.estimatedSec, tools: file.stats.tools, warnings: file.stats.warnings } : undefined,
+        };
+      },
+    );
+  }
 }
 
 /**

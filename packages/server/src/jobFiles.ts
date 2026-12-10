@@ -95,6 +95,10 @@ export class JobFiles extends EventEmitter<JobFilesEvents> {
     super();
   }
 
+  list(): LibraryFile[] {
+    return this.deps.library.list();
+  }
+
   /** A library file by id, name, or SD path (newest of that name). */
   find(ref: string): LibraryFile {
     const byId = this.deps.library.get(ref);

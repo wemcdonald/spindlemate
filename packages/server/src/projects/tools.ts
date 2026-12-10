@@ -349,7 +349,10 @@ const processPatchFields = {
     .max(20)
     .optional(),
   order: z.array(z.string()).optional().describe("Every step id, in the new order"),
-  setups: z.array(z.object({ id: z.string(), name: z.string().trim().min(1).optional(), wcs: z.enum(WCS_SLOTS).optional() })).optional().describe("Rename a setup or change its WCS slot, by id"),
+  setups: z
+    .array(z.object({ id: z.string(), name: z.string().trim().min(1).optional(), wcs: z.enum(WCS_SLOTS).optional(), clearanceZ: z.number().max(0).optional().describe("Machine Z the setup's moves retract to, e.g. -3") }))
+    .optional()
+    .describe("Rename a setup, change its WCS slot or its clearance height, by id"),
 };
 
 /** The Part's current process in full (every op with all its fields), for patching. */
@@ -407,7 +410,7 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
     }),
     tool(
       "read_part_file",
-      "Content of a file in the Part (G-code, README, PART.md, process.yaml, notes...), from the controller's copy of its repo, as numbered lines, with its md5 (compare with the SD card's md5sum). Defaults to the open Part. Nothing to approve.",
+      "Content of a file in the Part (G-code, README, PART.md, process.yaml, notes...), from the controller's copy of its repo, as numbered lines, with its md5. Defaults to the open Part. Nothing to approve.",
       z.object({ partId: z.string().optional(), ...partFileSchema }),
       async (i, conv) => {
         const id = i.partId ?? partFor(conv);
@@ -427,7 +430,7 @@ export function copilotProjectTools(p: Projects, v: ProjectViews): CopilotTool[]
     ),
     tool(
       "process_update",
-      `Change the open Part's saved process when Will asks: A probe step's built-in routine is one of ${ROUTINE_IDS.join(", ")} (centerXY finds a round boss or bore centre), checked when it saves. edit, add, remove or reorder steps, rename setups or change their work origin (WCS slot). Every value a step produces needs a human name: labels: { top_z: \"Bar top Z\" }. A cut whose file stores probe touches in work origin slots declares them: stores: { crown_x55: { label: \"Crown height at X55, A0°\", from: \"G59.Z\" } }; they are read back when the file ends. Saved at once as a new version (process.yaml committed on the controller branch, same checks as the Steps editor; a change that wouldn't load is refused with the problem). Open runs of the process move to the new version, keeping the steps already done. Doesn't move the machine.`,
+      `Change the open Part's saved process when Will asks: A probe step's built-in routine is one of ${ROUTINE_IDS.join(", ")} (centerXY finds a round boss or bore centre), checked when it saves. edit, add, remove or reorder steps, rename setups or change their work origin (WCS slot) or clearance height (clearanceZ, machine Z). Every value a step produces needs a human name: labels: { top_z: \"Bar top Z\" }. A cut whose file stores probe touches in work origin slots declares them: stores: { crown_x55: { label: \"Crown height at X55, A0°\", from: \"G59.Z\" } }; they are read back when the file ends. Saved at once as a new version (process.yaml committed on the controller branch, same checks as the Steps editor; a change that wouldn't load is refused with the problem). Open runs of the process move to the new version, keeping the steps already done. Doesn't move the machine.`,
       z.object({ partId: z.string().optional(), ...processPatchFields }),
       async (i, conv) => {
         const id = i.partId ?? partFor(conv);
@@ -570,7 +573,7 @@ export function mcpProjectTools(p: Projects, v: ProjectViews): McpTool[] {
     tool("process_get", "A part's saved process in full (setups, every step with all its fields), for process_update.", z.object({ partId: z.string() }), async (i) => processFull(p, i.partId)),
     tool(
       "process_update",
-      `Change a part's saved process: A probe step's built-in routine is one of ${ROUTINE_IDS.join(", ")} (centerXY finds a round boss or bore centre), checked when it saves. edit, add, remove or reorder steps, rename setups or change their work origin (WCS slot). Every value a step produces needs a human name (labels: { key: \"Bar top Z\" }); a cut whose file stores probe touches in work origin slots declares them (stores: { key: { label, from: \"G59.Z\" } }). Saved as a new version (committed), with the Steps editor's checks.`,
+      `Change a part's saved process: A probe step's built-in routine is one of ${ROUTINE_IDS.join(", ")} (centerXY finds a round boss or bore centre), checked when it saves. edit, add, remove or reorder steps, rename setups or change their work origin (WCS slot) or clearance height (clearanceZ, machine Z). Every value a step produces needs a human name (labels: { key: \"Bar top Z\" }); a cut whose file stores probe touches in work origin slots declares them (stores: { key: { label, from: \"G59.Z\" } }). Saved as a new version (committed), with the Steps editor's checks.`,
       z.object({ partId: z.string(), ...processPatchFields }),
       async (i) => {
         const { partId, ...patch } = i;

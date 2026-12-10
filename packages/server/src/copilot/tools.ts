@@ -372,7 +372,7 @@ export const readTools: AnyTool[] = [
   defineTool({
     name: "read_machine",
     description:
-      "Run one read-only command on the machine now and return its reply: diagnose (fresh sensor report), $# (offsets), $G (modal state), M114 (position), M119 (pin states), M498 (tool table), ls -s <dir>, md5sum <file>, cat <file> [lines], version, model, config-get <key>. Nothing to approve: use this (not a plan) whenever you only need to read. Anything that is not a pure read is refused.",
+      "Run one read-only command on the machine now and return its reply: diagnose (fresh sensor report), $# (offsets), $G (modal state), M114 (position), M119 (pin states), M498 (tool table), ls -s <dir>, version, model, config-get <key>. `md5sum <file>` and `cat <file>` are accepted but answer \"File not found\" for every file on this Z1 (seen on fw 1.0.12 and 1.1.4), so don't read that as the file being missing: `ls -s <dir>` lists the card. Nothing to approve: use this (not a plan) whenever you only need to read. Anything that is not a pure read is refused.",
     schema: z.object({ command: z.string().min(1).max(200).describe("e.g. 'diagnose', '$#', 'ls -s /sd/gcodes'") }),
     run: async (deps, input) => {
       const line = input.command.trim();
@@ -385,7 +385,7 @@ export const readTools: AnyTool[] = [
   defineTool({
     name: "read_sd_file",
     description:
-      "Content of a file on the machine's SD card (e.g. /sd/gcodes/part.nc), as numbered lines, read with the firmware's cat (which can't open files on the Z1's fw 1.0.12: prefer the Part's or library's copy, checked by md5). Nothing to approve. Reads the first `lines` lines (default 400, max 3000); for the rest, use a Part or library copy (read_part_file / get_file) when the md5 matches. Not while a job runs.",
+      "Content of a file on the machine's SD card (e.g. /sd/gcodes/part.nc), as numbered lines, read with the firmware's cat (which can't open files on this Z1, fw 1.0.12 and 1.1.4: prefer the Part's or library's copy). Nothing to approve. Reads the first `lines` lines (default 400, max 3000); for the rest, use a Part or library copy (read_part_file / get_file) when the md5 matches. Not while a job runs.",
     schema: z.object({
       path: z.string().min(2).describe("Absolute SD path, e.g. /sd/gcodes/menorah-setup2-probe-v2.nc"),
       lines: z.number().int().min(1).max(3000).default(400),
@@ -415,7 +415,7 @@ export const readTools: AnyTool[] = [
           firmware: text.split("\n")[0],
           filesInDir: listing,
           ...(listed
-            ? { note: "The file is on the card, but this firmware's cat can't open it (seen on the Z1, fw 1.0.12, for every file). Read the Part's or the library's copy instead (read_part_file / get_file); compare md5sum to be sure it's the same file." }
+            ? { note: "The file is on the card, but this firmware's cat can't open it (seen on the Z1, fw 1.0.12 and 1.1.4, for every file; md5sum fails the same way). Read the Part's or the library's copy instead (read_part_file / get_file). To check the card holds the same bytes, send that copy again (part_gcode_to_machine or sd_upload): `sent: false` means the card already had exactly those bytes." }
             : {}),
         };
       }

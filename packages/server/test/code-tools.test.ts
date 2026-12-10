@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { analyzeGcode } from "../src/analyze.js";
+import { JobFiles } from "../src/jobFiles.js";
+import { Library } from "../src/library.js";
 import { clip, cliReadGuardProfile, CodeAsks, copilotCodeTools, listedCommand, repoPath, runSandboxed } from "../src/projects/codeTools.js";
 import { spawnSync } from "node:child_process";
 import type { CodeAsk, CodePush } from "@mc/protocol";
@@ -16,7 +20,7 @@ afterEach(() => {
   for (const c of cleanups.splice(0)) c();
 });
 
-async function rig(opts: { enabled?: boolean; running?: string; ask?: CodeAsk; push?: CodePush; network?: boolean } = {}) {
+async function rig(opts: { enabled?: boolean; running?: string; ask?: CodeAsk; push?: CodePush; network?: boolean; jobFiles?: JobFiles } = {}) {
   const data = realpathSync(mkdtempSync(join(tmpdir(), "mc-code-")));
   const store = new Store(":memory:");
   const parts = new PartStore({ dir: join(data, "parts"), processes: new ProcessVersions(store.db) });
@@ -28,7 +32,7 @@ async function rig(opts: { enabled?: boolean; running?: string; ask?: CodeAsk; p
     runs: { activeFiles: () => (opts.running ? [{ runId: "r", opId: "op20", path: opts.running, running: true }] : []) },
   } as unknown as Projects;
   const asks = new CodeAsks();
-  const tools = copilotCodeTools({ projects, enabled: () => opts.enabled ?? true, ask: () => opts.ask ?? "never", push: () => opts.push ?? "controller", network: () => opts.network ?? true, asks, dataDir: data });
+  const tools = copilotCodeTools({ projects, enabled: () => opts.enabled ?? true, ask: () => opts.ask ?? "never", push: () => opts.push ?? "controller", network: () => opts.network ?? true, asks, dataDir: data, jobFiles: opts.jobFiles });
   const call = async (name: string, input: unknown) => tools.find((t) => t.name === name)!.call(input, { conversationId: "c" });
   cleanups.push(() => {
     store.close();
@@ -146,6 +150,46 @@ describe("copilot code tools", () => {
     expect(await ask("python3 gen.py")).toBeUndefined();
     // inline code always asks
     expect(await ask("python3 -c 'print(1)'")).toMatchObject({ reason: expect.stringMatching(/wrote this command/) });
+  });
+
+  it("part_gcode_to_machine: sends the committed file to the library and card, refuses uncommitted changes", async () => {
+    const store = new Store(":memory:");
+    const libDir = mkdtempSync(join(tmpdir(), "mc-lib-"));
+    cleanups.push(() => {
+      store.close();
+      rmSync(libDir, { recursive: true, force: true });
+    });
+    const library = new Library(store.db, libDir, analyzeGcode);
+    const card = new Map<string, string>();
+    const driver = {
+      lastStatus: undefined,
+      homed: true,
+      upload: async (path: string, bytes: Uint8Array) => {
+        const md5 = createHash("md5").update(bytes).digest("hex");
+        const skipped = card.get(path) === md5;
+        card.set(path, md5);
+        return { skipped };
+      },
+    };
+    let busy: string | undefined;
+    const jobFiles = new JobFiles({ driver, library, busy: () => busy, listSd: async () => [...card.keys()].map((k) => ({ name: k.slice(k.lastIndexOf("/") + 1), isDir: false, size: 1 }) as never) });
+    // a stale library copy of the same name, like the one Will hit
+    library.add("cut.nc", new TextEncoder().encode("G0 X0\nG1 Z-0.15 F200\n"));
+    const r = await rig({ jobFiles });
+    mkdirSync(join(r.root, "gcode"), { recursive: true });
+    writeFileSync(join(r.root, "gcode", "cut.nc"), "G0 X0\nG1 Z-0.02 F100\n");
+    expect(await r.call("part_gcode_to_machine", { path: "gcode/cut.nc" })).toMatchObject({ ok: false, error: expect.stringMatching(/uncommitted/) });
+    await r.call("part_git", { action: "commit", message: "Mask depth" });
+    const want = createHash("md5").update("G0 X0\nG1 Z-0.02 F100\n").digest("hex");
+    const sent = await r.call("part_gcode_to_machine", { path: "gcode/cut.nc" });
+    expect(sent).toMatchObject({ ok: true, result: { md5: want, library: { name: "cut.nc", added: true }, sd: { path: "/sd/gcodes/cut.nc", sent: true }, olderLibraryCopies: [expect.anything()] } });
+    expect(card.get("/sd/gcodes/cut.nc")).toBe(want);
+    // picking by name now gets the new copy
+    expect(jobFiles.find("cut.nc").md5).toBe(want);
+    // again: nothing re-sent, the card already matches
+    expect(await r.call("part_gcode_to_machine", { path: "gcode/cut.nc" })).toMatchObject({ ok: true, result: { library: { added: false }, sd: { sent: false } } });
+    busy = "A job is running";
+    expect(await r.call("part_gcode_to_machine", { path: "gcode/cut.nc" })).toMatchObject({ ok: false, error: expect.stringMatching(/can't be written now/) });
   });
 
   it("push follows the setting: off refuses", async () => {

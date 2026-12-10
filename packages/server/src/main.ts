@@ -199,6 +199,7 @@ const copilot = new Copilot({
       ask: () => settings.get("features").codeAsk,
       asks: codeAsks,
       dataDir: dirname(partsDir),
+      jobFiles,
       log: (src, type, payload) => store.log(src, type, payload),
     }),
   ],

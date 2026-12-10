@@ -58,6 +58,10 @@ describe("copilot edits a saved process", () => {
     let cur = p.processes.forPart(demo.id)[0]!;
     expect(cur.ops.map((o) => o.id).slice(0, 4)).toEqual(["op10", "op20", "op25", "op30"]);
     expect(cur.setups.find((s) => s.id === "setup2")?.name).toBe("Rotary chuck, dish toward tailstock");
+    // a setup's clearance height
+    await ok("process_update", { setups: [{ id: "setup2", clearanceZ: -3 }] });
+    cur = p.processes.forPart(demo.id)[0]!;
+    expect(cur.setups.find((s) => s.id === "setup2")).toMatchObject({ name: "Rotary chuck, dish toward tailstock", clearanceZ: -3 });
     await ok("process_update", { steps: [{ id: "op25", remove: true }] });
     cur = p.processes.forPart(demo.id)[0]!;
     expect(cur.ops.some((o) => o.id === "op25")).toBe(false);

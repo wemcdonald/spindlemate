@@ -62,7 +62,7 @@ export interface ProcessPatch {
   steps?: { id: string; set?: Record<string, unknown> | undefined; remove?: boolean | undefined }[] | undefined;
   add?: { after?: string | undefined; op: Record<string, unknown> }[] | undefined;
   order?: string[] | undefined;
-  setups?: { id: string; name?: string | undefined; wcs?: WcsSlot | undefined }[] | undefined;
+  setups?: { id: string; name?: string | undefined; wcs?: WcsSlot | undefined; clearanceZ?: number | undefined }[] | undefined;
 }
 
 /** Apply a patch to a copy of the process. Throws plain-words errors (step and setup ids listed). */
@@ -108,7 +108,7 @@ export function patchProcess(proc: Process, patch: ProcessPatch): Process {
     for (const c of patch.setups) if (!proc.setups.some((s) => s.id === c.id)) throw new Error(`There is no setup ${c.id}. Setups: ${proc.setups.map((s) => s.id).join(", ")}.`);
     setups = proc.setups.map((s) => {
       const c = patch.setups!.find((x) => x.id === s.id);
-      return c ? { ...s, ...(c.name !== undefined ? { name: c.name } : {}), ...(c.wcs !== undefined ? { wcs: c.wcs } : {}) } : s;
+      return c ? { ...s, ...(c.name !== undefined ? { name: c.name } : {}), ...(c.wcs !== undefined ? { wcs: c.wcs } : {}), ...(c.clearanceZ !== undefined ? { clearanceZ: c.clearanceZ } : {}) } : s;
     });
   }
   return { ...proc, name: patch.name ?? proc.name, ops, setups };

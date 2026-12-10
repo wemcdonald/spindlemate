@@ -43,7 +43,7 @@ const DESC = {
   save:
     "Save G-code to the server library (Files panel), e.g. a file you wrote or edited. Returns its id, name and the interpreter's stats (bounds, time, tools, warnings). The same name and content again returns the existing file. Nothing to approve; the machine is not touched. To put it on the machine, sd_upload or run_prepare.",
   upload:
-    "Copy a library file to the machine's SD card (/sd/gcodes/<name>; spaces and ? & ! ~ become _). MD5 check first, so an identical file is not re-sent; a different file of that name is replaced (the result says so). Nothing to approve; refused while a job or plan runs.",
+    "Copy a LIBRARY file to the machine's SD card. A name picks the newest library file of that name, which may be an old copy: for a file in the open Part use part_gcode_to_machine, which sends the Part's committed version. The result gives the md5 and size sent; check they're the file you meant. Copies to the SD card (/sd/gcodes/<name>; spaces and ? & ! ~ become _). MD5 check first, so an identical file is not re-sent; a different file of that name is replaced (the result says so). Nothing to approve; refused while a job or plan runs.",
   load:
     "Load a library file in Will's job strip and draw its toolpath on the bed: the file the Run button would start. Changes only Will's screen. Nothing to approve.",
   prepare:
@@ -59,7 +59,7 @@ function tools<T>(make: <S extends z.ZodObject>(name: string, description: strin
     }),
     make("sd_upload", DESC.upload, z.object({ file: fileArg }), async (i) => {
       const r = await svc.upload(i.file);
-      return { file: { id: r.file.id, name: r.file.name }, sdPath: r.sdPath, sent: r.sent, replaced: r.replaced, note: r.sent ? undefined : "The card already had this exact file (MD5 match)" };
+      return { file: { id: r.file.id, name: r.file.name, md5: r.file.md5, size: r.file.size, addedAt: new Date(r.file.addedAt).toISOString() }, sdPath: r.sdPath, sent: r.sent, replaced: r.replaced, note: r.sent ? undefined : "The card already had this exact file (MD5 match)" };
     }),
     make("load_job", DESC.load, z.object({ file: fileArg }), (i) => {
       const f = svc.load(i.file);
