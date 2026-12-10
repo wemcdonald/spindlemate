@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRotaryOn } from "../../bed/useBedScene.ts";
 import { codeInfo, offsetTargetName, workOriginName, type OffsetChange, type ReadoutExplanation, type WcsName } from "@mc/protocol";
-import { useLive, useCommandBlock } from "../../live.ts";
+import { useLive, useCommandBlock, useMotionBlock } from "../../live.ts";
 import { usePlanRunning } from "../../plans.ts";
 import { useStore, type ReadoutAxis } from "../../store.ts";
 import { fmt3 } from "../../util.ts";
@@ -178,6 +178,46 @@ function Explain({ axis, onClose }: { axis: ReadoutAxis; onClose: () => void }) 
   );
 }
 
+type ZeroAxes = "x" | "y" | "z" | "a" | "xy";
+
+/** Why the zero buttons are off right now, or undefined. */
+function useZeroBlock(): string | undefined {
+  const motion = useMotionBlock();
+  const state = useStore((s) => s.status?.state);
+  if (motion) return motion;
+  if (state !== "Idle") return `Only while the machine is idle (it is ${state ? state.toLowerCase() : "not reporting"})`;
+  return undefined;
+}
+
+/**
+ * Set the active work origin's axis (or X and Y) to 0 at the current position (G10 L20 P0), then
+ * read the offsets back. Two presses: the first arms it for 3 s, the second sets it. The change
+ * shows in the Journal, with Undo.
+ */
+function ZeroButton({ axes, armed, onArm, block, className }: { axes: ZeroAxes; armed: boolean; onArm: (a: ZeroAxes | undefined) => void; block: string | undefined; className?: string }) {
+  const active = useStore((s) => s.activeWcs) ?? "G54";
+  const name = isWcs(active) ? workOriginName(active) : active;
+  const letters = axes === "xy" ? ["X", "Y"] : [axes.toUpperCase()];
+  const words = letters.join(" and ");
+  const line = `G10 L20 P0 ${letters.map((l) => `${l}0`).join(" ")}`;
+  const set = () => {
+    onArm(undefined);
+    send({ type: "command", line });
+    send({ type: "command", line: "$#" });
+  };
+  return (
+    <button
+      className={`small zero-btn ${armed ? "primary armed" : ""} ${className ?? ""}`}
+      disabled={block !== undefined}
+      aria-label={armed ? `Confirm: set ${name} (${active}) ${words} to 0 here` : `Zero ${words}: set ${name} (${active}) ${words} to 0 here`}
+      title={block ?? (armed ? `Press again to make this spot ${words} 0 of ${name} (${line}). Nothing moves.` : `Make this spot ${words} 0 of ${name} (${active}). Press twice: once to arm, once to set. Nothing moves; Undo is in the Journal.${letters.includes("Z") ? " Z is set with the tool in the spindle now (the Z1 also re-bases its tool length offset)." : ""}`)}
+      onClick={() => (armed ? set() : onArm(axes))}
+    >
+      {armed ? `Set ${letters.map((l) => `${l}0`).join(" ")}?` : axes === "xy" ? "Zero X and Y" : "Zero"}
+    </button>
+  );
+}
+
 export function Dro() {
   const status = useStore((s) => s.status);
   const live = useLive();
@@ -187,6 +227,16 @@ export function Dro() {
   // A shows in 4th-axis mode (even at 0°), or whenever it reads something other than 0
   const hasA = status !== undefined && status.wpos.a !== undefined && !Number.isNaN(status.wpos.a) && (rotary.on || status.wpos.a !== 0);
   const axes = AXES.filter((a) => a !== "a" || hasA);
+  const zeroBlock = useZeroBlock();
+  const [armed, setArmed] = useState<ZeroAxes | undefined>(undefined);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(undefined), 3000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  useEffect(() => {
+    if (zeroBlock) setArmed(undefined);
+  }, [zeroBlock]);
   const toggle = (a: ReadoutAxis) => {
     if (open === a) return setOpen(undefined);
     setOpen(a);
@@ -206,8 +256,12 @@ export function Dro() {
               {fmt3(status?.wpos[a])}
             </button>
             <span className="m" title="Machine position">{fmt3(status?.mpos[a])}</span>
+            <ZeroButton axes={a} armed={armed === a} onArm={setArmed} block={zeroBlock} />
           </div>
         ))}
+      </div>
+      <div className="dro-zero-all">
+        <ZeroButton axes="xy" armed={armed === "xy"} onArm={setArmed} block={zeroBlock} />
       </div>
       {open && <Explain axis={open} onClose={() => setOpen(undefined)} />}
       {live.level !== "live" && (

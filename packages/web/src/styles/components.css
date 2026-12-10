@@ -35,9 +35,28 @@
 }
 .dro {
   display: grid;
-  grid-template-columns: 20px 1fr auto;
+  grid-template-columns: 20px 1fr auto auto;
   align-items: baseline;
   row-gap: 1px;
+  column-gap: 6px;
+}
+/* zero buttons: quiet until armed (first press), then the primary colour for 3 s */
+.dro .zero-btn {
+  align-self: baseline;
+  width: 54px;
+  padding: 2px 0;
+  font-size: 11px;
+  white-space: nowrap;
+  text-align: center;
+}
+.dro-zero-all {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.dro-zero-all .zero-btn {
+  font-size: 11.5px;
+  padding: 2px 8px;
 }
 .dro-row {
   display: contents;

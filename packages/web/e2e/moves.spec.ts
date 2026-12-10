@@ -137,3 +137,29 @@ test("with a mouse, the ± button stays hidden", async ({ page }) => {
   await open(page);
   await expect(page.getByRole("form", { name: "Move by an amount" }).getByRole("button", { name: /Flip the sign/ })).toBeHidden();
 });
+
+test("Zero buttons: press twice to set the work origin's axis to 0 here; the Journal offers Undo", async ({ page }) => {
+  await open(page);
+  const zRead = page.getByRole("button", { name: /^Z work .* Explain$/ });
+  const before = (await zRead.textContent())?.trim() ?? "";
+  const zero = page.getByRole("button", { name: /^Zero Z: set Work origin \d \(G5[4-9]\) Z to 0 here$/ });
+  await expect(zero).toBeEnabled();
+  // armed, then it times out without sending anything
+  await zero.click();
+  const confirm = page.getByRole("button", { name: /^Confirm: set .* Z to 0 here$/ });
+  await expect(confirm).toHaveText("Set Z0?");
+  await page.screenshot({ path: `${OUT}dro-zero-armed-dark.png` });
+  await expect(confirm).toBeHidden({ timeout: 4000 });
+  await expect(zRead).toHaveText(before);
+  // armed and confirmed: work Z reads 0 here
+  await zero.click();
+  await confirm.click();
+  await expect(zRead).toHaveText(/^-?0\.000$/, { timeout: 5000 });
+  // the Journal records it with Undo (which proposes a restore plan)
+  await page.getByRole("tab", { name: "Journal" }).click();
+  await expect(page.locator(".ev").filter({ hasText: "G10 L20 P0 Z0" }).getByRole("button", { name: "Undo" }).first()).toBeVisible({ timeout: 5000 });
+  // put it back for the other tests (nothing moved, so the old reading is the old offset)
+  await wsSend([{ type: "command", line: `G10 L20 P0 Z${before}` }, { type: "command", line: "$#" }]);
+  await expect(zRead).toHaveText(before, { timeout: 5000 });
+  await expect(page.getByRole("button", { name: /^Zero X and Y: set / })).toBeEnabled();
+});
