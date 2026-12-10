@@ -1,5 +1,8 @@
-import { AI_EFFORTS, AI_PROVIDERS, type AiEffort, type AiProvider, type AiSettings as StoredAi } from "@mc/protocol";
+import { AI_EFFORTS, AI_PROVIDERS, AI_SUBSCRIPTION_CLI, type AiEffort, type AiProvider, type AiSettings as StoredAi } from "@mc/protocol";
 import { AnthropicProvider } from "./anthropic.js";
+import { defaultCliDeps, type CliDeps } from "./cli/base.js";
+import { ClaudeCodeProvider } from "./cli/claudeCode.js";
+import { CodexProvider } from "./cli/codex.js";
 import { builtinModels, DEFAULT_MODELS, resolveModelIn } from "./models.js";
 import { OpenAICompatibleProvider } from "./openai.js";
 import { OpenAIResponsesProvider } from "./openaiResponses.js";
@@ -23,7 +26,12 @@ export const ENV_KEYS: Record<AiProvider, readonly string[]> = {
 };
 
 /** Build a provider from settings. Anthropic is the default; keys stay server-side. */
-export function createProvider(s: AiSettings): Provider {
+export function createProvider(s: AiSettings, cli: CliDeps = defaultCliDeps()): Provider {
+  if (s.access === "subscription" && AI_SUBSCRIPTION_CLI[s.provider]) {
+    // the CLI keeps its own context (and compacts it itself): no compaction from us
+    const o = { model: s.model, effort: s.effort, deps: cli };
+    return s.provider === "anthropic" ? new ClaudeCodeProvider(o) : new CodexProvider(o);
+  }
   switch (s.provider) {
     case "anthropic":
       return new AnthropicProvider({ model: s.model, apiKey: s.apiKey, baseUrl: s.baseUrl, effort: s.effort, fallbacks: s.fallbacks, maxTokens: s.maxTokens });
@@ -40,14 +48,14 @@ export function createProvider(s: AiSettings): Provider {
 }
 
 /** Caches the provider until the settings change. */
-export function providerFromSettings(get: () => AiSettings): () => Provider {
+export function providerFromSettings(get: () => AiSettings, cli?: CliDeps): () => Provider {
   let key: string | undefined;
   let cached: Provider | undefined;
   return () => {
     const s = get();
     const k = JSON.stringify(s);
     if (!cached || k !== key) {
-      cached = createProvider(s);
+      cached = createProvider(s, cli);
       key = k;
     }
     return cached;
@@ -97,6 +105,7 @@ export function effectiveFor(s: StoredAi, provider: AiProvider, env: NodeJS.Proc
   return {
     ...fromEnv,
     provider,
+    ...(e?.access === "subscription" && AI_SUBSCRIPTION_CLI[provider] ? { access: "subscription" as const } : {}),
     model: resolve(provider, model) ?? (model.startsWith("tier:") ? undefined : model || undefined),
     baseUrl: e?.baseUrl ?? fromEnv.baseUrl,
     apiKey: e?.apiKey ?? fromEnv.apiKey,

@@ -26,8 +26,9 @@ import type { Library } from "./library.js";
 import { SD_GCODE_DIR, type JobService } from "./jobs.js";
 import type { Auth } from "./auth.js";
 import type { CameraBroker } from "./camera.js";
-import { validateAi, ValidationError, WRITABLE_KEYS, type Settings, type WritableKey } from "./settings.js";
-import { fetchModels, plainAiError, testConnection, type AdminDeps } from "./copilot/admin.js";
+import { keySource, validateAi, ValidationError, WRITABLE_KEYS, type Settings, type WritableKey } from "./settings.js";
+import { fetchModels, offlineModels, plainAiError, testConnection, type AdminDeps } from "./copilot/admin.js";
+import { SubscriptionStatus } from "./copilot/cli/status.js";
 import { effectiveFor } from "./copilot/factory.js";
 import { ModelCache } from "./copilot/models.js";
 import { ConfigBusyError, ConfigRequestError, type MachineConfigService } from "./machineConfig.js";
@@ -43,6 +44,8 @@ export interface AppOptions {
   aiAdmin?: AdminDeps;
   /** Each provider's model list (main.ts shares it with the copilot); one on the store's db when omitted. */
   aiModels?: ModelCache;
+  /** Claude Code / Codex installed and signed in? (Settings → Copilot, subscription access) */
+  subscriptions?: SubscriptionStatus;
   auth: Auth;
   camera: CameraBroker;
   webDist: string | undefined;
@@ -238,7 +241,14 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
   });
 
   // --- settings ---
-  app.get("/api/settings", async () => settings.publicView());
+  // subscription CLIs' status (cached about a minute): asked before the settings go out, briefly
+  const subscriptions = o.subscriptions ?? new SubscriptionStatus();
+  settings.subscriptionStatus = (cli) => subscriptions.get(cli);
+  subscriptions.onChange = () => broadcast({ type: "settings", settings: settings.publicView() });
+  app.get("/api/settings", async () => {
+    await Promise.race([subscriptions.freshAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
+    return settings.publicView();
+  });
   app.put<{ Params: { key: string } }>("/api/settings/:key", async (req, reply) => {
     const key = req.params.key;
     if (!(WRITABLE_KEYS as readonly string[]).includes(key)) return reply.code(404).send({ error: `unknown or read-only setting: ${key}` });
@@ -292,6 +302,8 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     const stored = settings.get("ai");
     const provider = isProvider(req.query.provider) ? req.query.provider : stored.provider;
     const s = effectiveFor(stored, provider, process.env, settings.resolveModel);
+    // a subscription without a key to list with: the same tiers, from the cache or the built-in list
+    if (s.access === "subscription" && keySource(provider, stored.providers[provider], process.env).keySource === "none") return offlineModels(s, aiModels.cached(provider));
     const draft = req.query.baseUrl !== undefined ? req.query.baseUrl.trim() || undefined : s.baseUrl;
     if (draft !== s.baseUrl) return aiModels.list({ ...s, baseUrl: draft }, { cache: false });
     return aiModels.list(s, { force: req.query.refresh === "1" });

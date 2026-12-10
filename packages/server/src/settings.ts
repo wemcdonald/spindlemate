@@ -3,14 +3,18 @@ import type Database from "better-sqlite3";
 import {
   AI_EFFORTS,
   AI_PROVIDERS,
+  AI_SUBSCRIPTION_CLI,
   AI_TIER_PREFIX,
   DEFAULT_SAFETY_CONFIG,
+  type AiAccess,
   type AiEffort,
   type AiKeySource,
   type AiProvider,
   type AiProviderPublic,
   type AiProviderSettings,
   type AiSettings,
+  type AiSubscriptionCli,
+  type AiSubscriptionStatus,
   type ApprovalMode,
   type CameraSettings,
   type FeatureSettings,
@@ -289,12 +293,23 @@ export function validateAi(v: unknown, current: AiSettings): AiSettings {
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1024 || n > 128_000) throw new ValidationError("maxTokens must be a whole number from 1024 to 128000");
     maxTokens = n;
   }
+  let access = cur.access;
+  if (v["access"] !== undefined) {
+    if (v["access"] !== "key" && v["access"] !== "subscription") throw new ValidationError("access must be key or subscription");
+    if (v["access"] === "subscription" && !AI_SUBSCRIPTION_CLI[provider]) throw new ValidationError(`${provider} has no subscription option: use an API key`);
+    access = v["access"] === "subscription" ? "subscription" : undefined; // "key" is the default: not stored
+  }
   const activate = v["activate"];
   if (activate !== undefined && typeof activate !== "boolean") throw new ValidationError("activate must be true or false");
   return {
     provider: activate === false ? current.provider : provider,
-    providers: { ...current.providers, [provider]: entry({ model, apiKey, baseUrl, effort, fallbacks, maxTokens }) },
+    providers: { ...current.providers, [provider]: entry({ access, model, apiKey, baseUrl, effort, fallbacks, maxTokens }) },
   };
+}
+
+/** "subscription" only for a provider that has one (Anthropic, OpenAI); else "key". */
+export function accessOf(provider: AiProvider, e: Pick<AiProviderSettings, "access"> | undefined): AiAccess {
+  return e?.access === "subscription" && AI_SUBSCRIPTION_CLI[provider] ? "subscription" : "key";
 }
 
 /** Where a provider's key comes from, and which variable (never the key itself). */
@@ -314,6 +329,8 @@ export function effortDefault(env: NodeJS.ProcessEnv = process.env): AiEffort {
 export class Settings {
   /** Resolves tier refs for the browser view; main.ts and app.ts point it at the model cache. */
   resolveModel: ModelResolver = builtinResolver;
+  /** A subscription CLI's cached status for the browser view (app.ts points it at SubscriptionStatus). */
+  subscriptionStatus: (cli: AiSubscriptionCli) => AiSubscriptionStatus | undefined = () => undefined;
 
   constructor(private readonly db: Database.Database) {
     db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
@@ -382,7 +399,8 @@ export class Settings {
         const stored = ai.providers[p];
         const e = providerEntry(ai, p);
         const ks = keySource(p, e, env);
-        return [p, { configured: stored !== undefined || ks.keySource !== "none", hasKey: e.apiKey !== undefined, ...ks, model: e.model, resolvedModel: this.resolveModel(p, e.model), effort: e.effort, baseUrl: e.baseUrl, maxTokens: e.maxTokens, fallbacks: e.fallbacks ?? fallbacksDefault }];
+        const cli = AI_SUBSCRIPTION_CLI[p];
+        return [p, { configured: stored !== undefined || ks.keySource !== "none", hasKey: e.apiKey !== undefined, ...ks, model: e.model, resolvedModel: this.resolveModel(p, e.model), effort: e.effort, baseUrl: e.baseUrl, maxTokens: e.maxTokens, fallbacks: e.fallbacks ?? fallbacksDefault, access: accessOf(p, e), subscription: cli ? this.subscriptionStatus(cli) : undefined }];
       }),
     ) as Record<AiProvider, AiProviderPublic>;
     const active = providerEntry(ai, ai.provider);
@@ -400,6 +418,7 @@ export class Settings {
         effortDefault: effortDefault(env),
         fallbacks: active.fallbacks ?? fallbacksDefault,
         maxTokens: active.maxTokens,
+        access: accessOf(ai.provider, active),
         providers,
       },
       auth: { hasPassword: this.get("auth").passwordHash !== undefined },

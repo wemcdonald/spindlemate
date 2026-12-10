@@ -95,6 +95,13 @@ const OUTCOME_STATUSES = new Set<Plan["status"]>(["done", "failed", "aborted"]);
 
 type DoneStop = Extract<CopilotEvent, { kind: "done" }>["stop"];
 
+/** Per turn: plan rejections so far, whether a plan went to Will, tool calls a CLI made. */
+interface TurnState {
+  rejections: number;
+  proposed: boolean;
+  cliCalls: number;
+}
+
 /**
  * The in-app copilot: persisted conversations, a provider-agnostic tool loop over the read tools
  * plus propose_plan, and automatic plan-outcome feedback.
@@ -276,7 +283,7 @@ export class Copilot extends EventEmitter<CopilotEvents> {
 
   private async loop(conv: Conversation, provider: Provider, signal: AbortSignal): Promise<DoneStop> {
     const maxIter = this.deps.maxIterations ?? 12;
-    const turnState = { rejections: 0 };
+    const turnState: TurnState = { rejections: 0, proposed: false, cliCalls: 0 };
     for (let iter = 0; ; iter++) {
       if (signal.aborted) return "cancelled";
       if (iter >= maxIter) {
@@ -286,19 +293,37 @@ export class Copilot extends EventEmitter<CopilotEvents> {
         return "limit";
       }
       const extraSystem = this.deps.agent?.system(conv.id);
+      // Text streamed since the last chat message. A subscription CLI calls tools mid-turn: the
+      // text before each call becomes its own message, so the chat keeps the order it happened in.
+      let pending = "";
+      let flushed = false;
       const res = await provider.turn({
         system: extraSystem ? `${this.system}\n\n${extraSystem}` : this.system,
         tools: this.tools,
         history: conv.history,
         signal,
-        onText: (t) => this.emitEvent({ kind: "delta", conversationId: conv.id, text: t }),
+        conversationId: conv.id,
+        onText: (t) => {
+          pending += t;
+          this.emitEvent({ kind: "delta", conversationId: conv.id, text: t });
+        },
+        callTool: async (name, input) => {
+          if (signal.aborted) return { content: "Cancelled.", isError: true };
+          if (pending.trim()) this.display(conv, { role: "assistant", text: pending.trim() });
+          pending = "";
+          flushed = true;
+          const max = maxIter * 4;
+          if (++turnState.cliCalls > max) return { content: `Tool limit reached: ${max} tool calls in one turn. Stop and tell Will where things stand.`, isError: true };
+          return this.runCall(conv, { id: randomUUID(), name, input }, turnState);
+        },
       });
       if (res.compacted) {
         // The summary replaced the snapshots the next "unchanged since" would point at.
         this.sent.delete(conv.id);
         this.display(conv, { role: "tool", text: "Earlier conversation summarized to make room (server-side compaction).", toolName: "compaction" });
       }
-      if (res.text.trim()) this.display(conv, { role: "assistant", text: res.text });
+      const shownText = flushed ? pending : res.text;
+      if (shownText.trim()) this.display(conv, { role: "assistant", text: flushed ? shownText.trim() : shownText });
 
       if (res.stop === "max_tokens" || res.stop === "refusal") {
         // Never run tools from a cut-off or refused reply; close any tool calls so history stays valid.
@@ -311,24 +336,27 @@ export class Copilot extends EventEmitter<CopilotEvents> {
       }
       if (res.toolCalls.length === 0) {
         this.conversations.appendNative(conv, res.assistant);
-        return "end_turn";
+        // a subscription CLI proposed its plan inside the turn
+        return turnState.proposed ? "plan_proposed" : "end_turn";
       }
 
       const results: ToolResult[] = [];
-      let proposed = false;
-      for (const call of res.toolCalls) {
-        this.emitEvent({ kind: "toolCall", conversationId: conv.id, id: call.id, name: call.name, input: call.input });
-        const r = call.name === "propose_plan" ? await this.proposePlan(conv, call, turnState, proposed) : await this.readTool(call, conv.id);
-        if (r.proposed) proposed = true;
-        results.push(r.result);
-        const summary = truncate(r.result.content, 300);
-        this.emitEvent({ kind: "toolResult", conversationId: conv.id, id: call.id, name: call.name, isError: r.result.isError, summary });
-        if (call.name !== "propose_plan") this.display(conv, { role: "tool", text: `${call.name}${r.result.isError ? " failed" : ""}: ${truncate(r.result.content, 200)}`, toolName: call.name });
-      }
+      for (const call of res.toolCalls) results.push(await this.runCall(conv, call, turnState));
       // Assistant content (thinking blocks included) and its tool results go in together, unchanged.
       this.conversations.appendNative(conv, [...res.assistant, ...provider.toolResults(results)]);
-      if (proposed) return "plan_proposed";
+      if (turnState.proposed) return "plan_proposed";
     }
+  }
+
+  /** One tool call, from the copilot's own loop or a subscription CLI (MCP): its chat events, the call, its result. */
+  private async runCall(conv: Conversation, call: ToolCall, state: TurnState): Promise<ToolResult> {
+    this.emitEvent({ kind: "toolCall", conversationId: conv.id, id: call.id, name: call.name, input: call.input });
+    const r = call.name === "propose_plan" ? await this.proposePlan(conv, call, state, state.proposed) : await this.readTool(call, conv.id);
+    if (r.proposed) state.proposed = true;
+    const summary = truncate(r.result.content, 300);
+    this.emitEvent({ kind: "toolResult", conversationId: conv.id, id: call.id, name: call.name, isError: r.result.isError, summary });
+    if (call.name !== "propose_plan") this.display(conv, { role: "tool", text: `${call.name}${r.result.isError ? " failed" : ""}: ${truncate(r.result.content, 200)}`, toolName: call.name });
+    return r.result;
   }
 
   private async readTool(call: ToolCall, conversationId: string): Promise<{ result: ToolResult; proposed: boolean }> {

@@ -78,7 +78,12 @@ export async function listModels(s: AiSettings, deps: AdminDeps = {}): Promise<A
   }
 }
 
-/** One short request with these settings: did it answer, and how fast. */
+/** Subscription access without a key to ask with: the cached list, else the built-in one (no error to show). */
+export function offlineModels(s: AiSettings, cached: { models: AiModelChoice[]; fetchedAt: number } | undefined): AiModelList {
+  return cached && cached.models.length ? modelList(s.provider, cached.models, "cache", undefined, cached.fetchedAt, s.model) : modelList(s.provider, builtinModels(s.provider), "builtin", undefined, undefined, s.model);
+}
+
+/** One short request with these settings: did it answer, and how fast. For a subscription, one CLI turn. */
 export async function testConnection(s: AiSettings, deps: AdminDeps = {}, timeoutMs = 45_000): Promise<AiTestResult> {
   const model = s.model ?? (s.provider === "anthropic" ? DEFAULT_ANTHROPIC_MODEL : "");
   const t0 = Date.now();
@@ -93,6 +98,8 @@ export async function testConnection(s: AiSettings, deps: AdminDeps = {}, timeou
     });
     return { ok: true, model, ms: Date.now() - t0, reply: r.text.trim().slice(0, 80) || undefined, error: undefined };
   } catch (e) {
-    return { ok: false, model, ms: Date.now() - t0, reply: undefined, error: plainAiError(e) };
+    // the CLIs' errors are already plain words (and aren't about API keys)
+    const error = s.access === "subscription" && e instanceof Error ? e.message : plainAiError(e);
+    return { ok: false, model, ms: Date.now() - t0, reply: undefined, error };
   }
 }

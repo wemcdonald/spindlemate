@@ -3,7 +3,7 @@
  * copilot: each provider builds its own message objects and the copilot stores them verbatim,
  * so Anthropic thinking blocks round-trip unchanged. Switching provider starts a new conversation.
  */
-import type { AiEffort, AiProvider } from "@mc/protocol";
+import type { AiAccess, AiEffort, AiProvider } from "@mc/protocol";
 import type { ToolSpec } from "./tools.js";
 
 /** One provider-native history entry (Anthropic MessageParam, OpenAI ChatCompletionMessageParam...). */
@@ -30,6 +30,13 @@ export interface TurnRequest {
   history: readonly NativeMessage[];
   signal: AbortSignal | undefined;
   onText: (delta: string) => void;
+  /** The conversation this turn belongs to (subscription CLIs bind their tool session to it). */
+  conversationId?: string | undefined;
+  /**
+   * Subscription CLIs run the whole tool loop inside one turn: they call the copilot's tools
+   * through this (over MCP), with the same checks and chat events as the copilot's own loop.
+   */
+  callTool?: ((name: string, input: unknown) => Promise<Pick<ToolResult, "content" | "isError">>) | undefined;
 }
 
 export interface TurnResponse {
@@ -58,6 +65,8 @@ export interface Provider {
 /** The settings one provider runs with (resolved: a concrete model, the key in use). */
 export interface AiSettings {
   provider: AiProvider;
+  /** Anthropic, OpenAI: "subscription" runs through the provider's CLI. Default "key". */
+  access?: AiAccess;
   model: string | undefined;
   baseUrl: string | undefined;
   apiKey: string | undefined;

@@ -29,6 +29,9 @@ import { ModelCache, tierOf } from "./copilot/models.js";
 import { registerCopilot } from "./copilot/register.js";
 import type { ToolDeps } from "./copilot/tools.js";
 import { registerMcp } from "./mcp/server.js";
+import { CopilotMcpBridge } from "./copilot/cli/mcpBridge.js";
+import { SubscriptionStatus } from "./copilot/cli/status.js";
+import type { CliDeps } from "./copilot/cli/base.js";
 import { createMcpToken } from "./mcp/tokens.js";
 import { MachineStateService } from "./machineState.js";
 import { registerMachineState } from "./machineStatePlugin.js";
@@ -168,16 +171,22 @@ const aiUsable = (p: (typeof AI_PROVIDERS)[number]) => {
   const ai = settings.get("ai");
   return keySource(p, ai.providers[p], env).keySource !== "none" || ai.providers[p]?.baseUrl !== undefined;
 };
-// Drafts and suggestions; the copilot pass on repo drafts runs only when an AI key is configured.
-const refineProvider = providerFromSettings(aiSettings);
-const onboarding = createOnboarding({ store, settings, library, jobs, projects, provider: () => (aiUsable(settings.get("ai").provider) ? refineProvider() : undefined) });
+// Subscriptions (Claude Code, Codex): the copilot's tools reach the CLI over a loopback MCP
+// listener; the CLIs run in an empty scratch directory.
+const cliBridge = new CopilotMcpBridge({ log: (type, payload) => store.log("copilot", type, payload) });
+const cliDeps: CliDeps = { bridge: () => cliBridge, workDir: env["COPILOT_CLI_DIR"] ?? fileURLToPath(new URL("../../../data/copilot-cli", import.meta.url)), env };
+const subscriptions = new SubscriptionStatus({ env });
+const onSubscription = () => effectiveAiSettings(settings.get("ai"), env, settings.resolveModel).access === "subscription";
+// Drafts and suggestions; the copilot pass on repo drafts runs only when an AI key (or a subscription) is set up.
+const refineProvider = providerFromSettings(aiSettings, cliDeps);
+const onboarding = createOnboarding({ store, settings, library, jobs, projects, provider: () => (onSubscription() || aiUsable(settings.get("ai").provider) ? refineProvider() : undefined) });
 // part_run commands waiting for Will's OK in the Now bar (Settings → Safety → Copilot)
 const codeAsks = new CodeAsks();
 const copilot = new Copilot({
   store,
   plans,
   tools: toolDeps,
-  provider: providerFromSettings(aiSettings),
+  provider: providerFromSettings(aiSettings, cliDeps),
   approvalMode: () => settings.get("approvalMode"),
   // the open draft sheet (if any) rides along in each turn's context; its tools edit the draft
   agent: withDraftContext(copilotAgentHooks(projects, projectViews), onboarding),
@@ -222,6 +231,7 @@ const app = await buildApp({
     manualLock: () => (plans.active?.status === "running" ? `Plan "${plans.active.title}" is running` : undefined),
   }),
   aiModels,
+  subscriptions,
   plugins: [
     // a followed tier moved to a newer model: say so once
     async (_a, { broadcast }) => {
@@ -305,6 +315,7 @@ app.log.info({ readOnly, transport, host: host ?? "(discovery)", bind, port }, "
 
 const shutdown = async () => {
   aiModels.stop();
+  await cliBridge.close();
   machineState.stop();
   projects.close();
   await driver.stop();

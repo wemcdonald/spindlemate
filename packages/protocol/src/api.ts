@@ -154,8 +154,32 @@ export const AI_EFFORTS: readonly AiEffort[] = ["low", "medium", "high", "xhigh"
 /** A model value that follows a tier: the newest model in it, resolved from the model cache. */
 export const AI_TIER_PREFIX = "tier:";
 
+/**
+ * How the copilot reaches a provider: an API key, or Will's own plan through the provider's
+ * official CLI (Anthropic: Claude Code, OpenAI: Codex), signed in on the server.
+ */
+export type AiAccess = "key" | "subscription";
+export type AiSubscriptionCli = "claude" | "codex";
+/** The providers that can run on a subscription, and the CLI each uses. */
+export const AI_SUBSCRIPTION_CLI: Partial<Record<AiProvider, AiSubscriptionCli>> = { anthropic: "claude", openai: "codex" };
+/** What the nav and status show while a provider runs on a subscription. */
+export const AI_SUBSCRIPTION_LABEL: Partial<Record<AiProvider, string>> = { anthropic: "Claude subscription", openai: "ChatGPT subscription" };
+
+/** Is the subscription CLI installed and signed in (from its own status command, cached about a minute). */
+export interface AiSubscriptionStatus {
+  cli: AiSubscriptionCli;
+  found: boolean;
+  version: string | undefined;
+  /** undefined: couldn't tell (not found, or the status command failed) */
+  signedIn: boolean | undefined;
+  /** one line for the UI: "Signed in with a Claude Max plan", "Not signed in: run `codex login` once." */
+  detail: string | undefined;
+}
+
 /** One provider's settings. Each provider keeps its own, so switching back is one click. */
 export interface AiProviderSettings {
+  /** Anthropic, OpenAI: "subscription" runs through the CLI. undefined: "key" */
+  access?: AiAccess | undefined;
   /** a model id, or a tier ref (`tier:opus`): the newest model in that tier. "" = not chosen yet */
   model: string;
   apiKey?: string | undefined;
@@ -252,6 +276,10 @@ export interface AiProviderPublic {
   maxTokens: number | undefined;
   /** Anthropic: refusal fallbacks (stored, else the default) */
   fallbacks: boolean;
+  /** "key" unless a provider that can (Anthropic, OpenAI) is set to its subscription */
+  access: AiAccess;
+  /** Anthropic, OpenAI: the CLI's status; undefined for the others, or before the first check */
+  subscription: AiSubscriptionStatus | undefined;
 }
 
 /** Settings as sent to the browser: secrets and hashes are replaced by booleans. */
@@ -275,6 +303,8 @@ export interface PublicSettings {
     effortDefault: AiEffort;
     fallbacks: boolean;
     maxTokens: number | undefined;
+    /** the active provider's access; "subscription": no key needed (label: AI_SUBSCRIPTION_LABEL) */
+    access: AiAccess;
     /** every provider's own settings, active or not */
     providers: Record<AiProvider, AiProviderPublic>;
   };
@@ -333,6 +363,8 @@ export interface AiSettingsInput {
   /** omit to keep; "" or null to use the provider's own address */
   baseUrl?: string | null | undefined;
   apiKey?: string | undefined;
+  /** omit to keep. "subscription": Anthropic and OpenAI only */
+  access?: AiAccess | undefined;
   /** omit to keep; null to go back to the default */
   effort?: AiEffort | null | undefined;
   fallbacks?: boolean | undefined;
