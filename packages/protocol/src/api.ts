@@ -247,12 +247,12 @@ export interface FeatureSettings {
   codePush: CodePush;
   /** Code the copilot runs can reach the network (uv/pip installs). Off: no network inside the sandbox. */
   codeNetwork: boolean;
-  /** When part_run waits for Will's OK in the Now bar: never, for commands outside the usual list (uv run, python, git status…), or always. */
+  /** When part_run waits for Will's OK in the Now bar: never; when the command or the code it runs isn't Will's (the copilot changed it); or always. */
   codeAsk: CodeAsk;
 }
 
 export type CodePush = "off" | "controller" | "upstream";
-export type CodeAsk = "never" | "unlisted" | "always";
+export type CodeAsk = "never" | "changed" | "always";
 
 /** A command the copilot wants to run in a Part, waiting for Will's OK (Settings → Safety → Copilot). */
 export interface CodeRunAsk {
@@ -260,6 +260,10 @@ export interface CodeRunAsk {
   conversationId: string;
   partId: string;
   command: string;
+  /** Why it asks ("runs code the copilot changed", "not one of the usual commands"). */
+  reason: string;
+  /** Code files the copilot changed since Will's last commit (what the command may run). */
+  changed: string[];
   createdAt: number;
   /** Declined automatically after this. */
   expiresAt: number;

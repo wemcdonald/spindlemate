@@ -98,11 +98,11 @@ describe("copilot code tools", () => {
   });
 
   it.runIf(process.platform === "darwin")("ask mode: part_run waits for Will; declined doesn't run, approved does, a stopped turn withdraws it", async () => {
-    const r = await rig({ ask: "unlisted" });
+    const r = await rig({ ask: "changed" });
     // listed: runs straight away
     expect(await r.call("part_run", { command: "ls" })).toMatchObject({ ok: true });
     expect(r.asks.list()).toHaveLength(0);
-    // unlisted: waits; declined
+    // a command the copilot wrote: waits; declined
     const p1 = r.call("part_run", { command: "echo one > one.txt" });
     await new Promise((res) => setTimeout(res, 20));
     expect(r.asks.list()).toMatchObject([{ command: "echo one > one.txt", conversationId: "c" }]);
@@ -120,6 +120,31 @@ describe("copilot code tools", () => {
     await new Promise((res) => setTimeout(res, 20));
     expect(r.asks.cancelConversation("c")).toBe(1);
     expect(await p3).toMatchObject({ ok: false, error: expect.stringMatching(/withdrawn/) });
+  });
+
+  it("only code it changed: Will's code runs, the copilot's code or inline code asks", async () => {
+    const r = await rig({ ask: "changed" });
+    const ask = async (command: string) => {
+      const p = r.call("part_run", { command });
+      await new Promise((res) => setTimeout(res, 30));
+      const a = r.asks.list()[0];
+      if (a) r.asks.answer(a.id, false);
+      await p;
+      return a;
+    };
+    expect(listedCommand("python3 -c 'print(1)'")).toBe(false);
+    expect(listedCommand("python -m pytest -q")).toBe(true);
+    // a new script from the copilot: running it asks, naming the file
+    await r.call("part_write_file", { path: "gen.py", content: "print('hi')\n" });
+    expect(await ask("python3 gen.py")).toMatchObject({ reason: expect.stringMatching(/copilot changed/), changed: ["gen.py"] });
+    // still asks after the copilot commits it
+    await r.call("part_git", { action: "commit", message: "Add gen" });
+    expect(await ask("python3 gen.py")).toMatchObject({ changed: ["gen.py"] });
+    // Will commits (his own commit on top): now it's his code and runs without asking
+    await git(r.root, ["commit", "--allow-empty", "-q", "-m", "Reviewed gen.py"]);
+    expect(await ask("python3 gen.py")).toBeUndefined();
+    // inline code always asks
+    expect(await ask("python3 -c 'print(1)'")).toMatchObject({ reason: expect.stringMatching(/wrote this command/) });
   });
 
   it("push follows the setting: off refuses", async () => {

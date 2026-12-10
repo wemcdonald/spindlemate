@@ -589,7 +589,7 @@ export function CopilotCodeSection({ settings }: { settings: PublicSettings }) {
       </label>
       {radio("codeAsk", "Ask before running a command", [
         ["never", "Never", "Commands run in the sandbox without asking. You see each one in the chat."],
-        ["unlisted", "Unless it's a usual one", "uv run, python, pytest, git status/diff/log and simple reads (ls, cat, grep) run straight away; anything else waits for your OK in the Now bar."],
+        ["changed", "Only code it changed", "Your code runs straight away (uv run, python, pytest on files from your commits, and simple reads). It asks in the Now bar before running code the copilot changed or a command it wrote itself."],
         ["always", "Always", "Every command waits for your OK in the Now bar."],
       ] as const)}
       <label className="feat-toggle">

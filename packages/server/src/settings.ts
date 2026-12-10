@@ -338,7 +338,8 @@ function validateFeatures(v: unknown): FeatureSettings {
   if (codePush !== "off" && codePush !== "controller" && codePush !== "upstream") throw new ValidationError("features.codePush must be off, controller or upstream");
   const codeNetwork = v["codeNetwork"] ?? true;
   if (typeof codeNetwork !== "boolean") throw new ValidationError("features.codeNetwork must be true or false");
-  const codeAsk = v["codeAsk"] ?? "never";
-  if (codeAsk !== "never" && codeAsk !== "unlisted" && codeAsk !== "always") throw new ValidationError("features.codeAsk must be never, unlisted or always");
+  // "unlisted" was the first name of "changed" (2026-12-09)
+  const codeAsk = v["codeAsk"] === "unlisted" ? "changed" : (v["codeAsk"] ?? "never");
+  if (codeAsk !== "never" && codeAsk !== "changed" && codeAsk !== "always") throw new ValidationError("features.codeAsk must be never, changed or always");
   return { suggestions, neverSuggest: never as string[], aiMarksSteps: marks, showGcode, aiCodes, codePush, codeNetwork, codeAsk };
 }

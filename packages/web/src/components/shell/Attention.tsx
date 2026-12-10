@@ -282,7 +282,13 @@ export function attentionItems(s: UiState): AttentionItem[] {
       fromRun: false,
       read: true,
       title: "Run this in the Part?",
-      detail: `${a.command}\nThe copilot asks first (Settings → Safety → Copilot). It runs in ${part}'s sandbox: it can only write inside the Part's folder, and nothing here moves the machine.`,
+      detail: [
+        a.command,
+        a.reason ? `${a.reason}${a.changed.length ? `: ${a.changed.slice(0, 6).join(", ")}${a.changed.length > 6 ? ` and ${a.changed.length - 6} more` : ""}` : ""}.` : undefined,
+        `It runs in ${part}'s sandbox: it can only write inside the Part's folder, and nothing here moves the machine. (Settings → Copilot → Safety)`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
       progress: undefined,
       actions: [
         { label: "Run it", kind: "primary", run: () => send({ type: "codeAnswer", id: a.id, run: true }) },

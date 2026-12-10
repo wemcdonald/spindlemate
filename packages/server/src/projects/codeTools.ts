@@ -9,8 +9,8 @@
  * pip installs) unless Settings turn it off. git push goes through part_git, outside the sandbox,
  * so the sandbox never needs SSH keys. Nothing here talks to the machine.
  *
- * Settings → Safety → Copilot: aiCodes (all writes off), codeNetwork, codeAsk (part_run waits for
- * Will's OK in the Now bar: never, unlisted commands, or always) and codePush (off, the controller
+ * Settings → Copilot → Safety: aiCodes (all writes off), codeNetwork, codeAsk (part_run waits for
+ * Will's OK in the Now bar: never, only code the copilot changed, or always) and codePush (off, the controller
  * branch, or also fast-forward the upstream branch).
  */
 import { randomUUID } from "node:crypto";
@@ -194,7 +194,7 @@ export function copilotCodeTools(d: CodeToolsDeps): CopilotTool[] {
   const p = d.projects;
   const partFor = (conv: string) => p.agents.partOf(conv) ?? p.agents.openPart;
   const need = (conv: string, write: boolean): { id: string; root: string } => {
-    if (write && !d.enabled()) throw new Error("Will turned this off (Settings → Safety → Copilot: edits and runs code in Parts). Tell Will what you'd change instead.");
+    if (write && !d.enabled()) throw new Error("Will turned this off (Settings → Copilot → Safety: edits and runs code in Parts). Tell Will what you'd change instead.");
     const id = partFor(conv);
     if (!id) throw new Error("No Part is open. Ask Will to open one.");
     return { id, root: realpathSync(p.parts.path(id)) };
@@ -260,12 +260,12 @@ export function copilotCodeTools(d: CodeToolsDeps): CopilotTool[] {
     ),
     tool("part_run", DESC.run, z.object({ command: z.string().min(1).max(8000), timeout_sec: z.number().int().min(1).max(900).optional() }), async (i, conv) => {
       const { id, root } = need(conv, true);
-      const mode = d.ask?.() ?? "never";
-      const asked = mode === "always" || (mode === "unlisted" && !listedCommand(i.command));
-      if (asked) {
+      const why = await askReason(d.ask?.() ?? "never", i.command, root);
+      const asked = why !== undefined;
+      if (why) {
         if (!d.asks) throw new Error("This command needs Will's OK, and there's no way to ask here");
-        d.log?.("copilot", "part.run.asked", { id, command: i.command.slice(0, 500) });
-        const answer = await d.asks.request(conv, id, i.command);
+        d.log?.("copilot", "part.run.asked", { id, command: i.command.slice(0, 500), reason: why.reason, changed: why.changed.slice(0, 20) });
+        const answer = await d.asks.request(conv, id, i.command, why);
         if (answer !== "run") {
           d.log?.("copilot", "part.run.declined", { id, answer });
           throw new Error(answer === "expired" ? "Will didn't answer within 10 minutes, so it didn't run. Ask him in the chat if it's still needed." : answer === "cancelled" ? "The request was withdrawn (the turn was stopped or set aside); it didn't run." : "Will said not to run it. Ask what he'd prefer, or do it another way.");
@@ -311,7 +311,7 @@ export function copilotCodeTools(d: CodeToolsDeps): CopilotTool[] {
           }
           case "push": {
             const to = d.push?.() ?? "controller";
-            if (to === "off") throw new Error("Will turned pushing off (Settings → Safety → Copilot). The commits stay local; tell him they're ready to push.");
+            if (to === "off") throw new Error("Will turned pushing off (Settings → Copilot → Safety). The commits stay local; tell him they're ready to push.");
             return p.parts.push(id, { upstream: to === "upstream" });
           }
           case "discard": {
@@ -330,9 +330,10 @@ export function copilotCodeTools(d: CodeToolsDeps): CopilotTool[] {
 }
 
 /**
- * Commands that run without asking when Settings say "ask for commands outside the usual list":
- * one simple command (no ; && | > ` $( ) starting with the Part's usual tools. Python can do
- * anything, so this is about intent, not safety: the sandbox is what keeps it in the Part.
+ * "Only code it changed": a command runs without asking when it is one simple command (no ; && |
+ * > ` $( ) that runs the Part's own code or reads files, and the Part's code is still Will's: no
+ * code file differs from his last commit (the newest commit the copilot didn't write). Inline code
+ * (`python -c`, `python -m` other than pytest) always asks, since the copilot wrote it.
  */
 const LISTED = [
   /^uv run( |$)/,
@@ -343,10 +344,40 @@ const LISTED = [
   /^(ls|cat|head|tail|wc|grep|rg|find|file|du)( |$)/,
 ];
 
+/** One simple command from the usual list, running files (not inline code). */
 export function listedCommand(command: string): boolean {
   const c = command.trim();
   if (/[;&|<>`]|\$\(|\n/.test(c)) return false;
+  if (/(^|\s)python3?\s+(-c|-m(?!\s+pytest\b))/.test(c) || /^uv run\s+(--\S+\s+)*-c\b/.test(c)) return false;
   return LISTED.some((r) => r.test(c));
+}
+
+/** Files that can run as code: what "the Part's code" means for "Only code it changed". */
+const CODE_PATHS = ["*.py", "*.sh", "*.js", "*.mjs", "*.cjs", "*.ts", "pyproject.toml", "uv.lock", "requirements*.txt", "Makefile", "*.mk"];
+/** The copilot's commits carry this line (part_git commit, process edits). */
+const COPILOT_MARK = "(by the copilot)";
+
+/**
+ * Code files that differ from Will's last commit: the newest commit the copilot didn't write,
+ * compared with the working copy (so the copilot's own commits and uncommitted edits count), plus
+ * new untracked code files.
+ */
+export async function codeChangedByCopilot(root: string): Promise<string[]> {
+  const base = (await git(root, ["log", "-1", "--format=%H", "--fixed-strings", "--invert-grep", `--grep=${COPILOT_MARK}`]).catch(() => "")).trim();
+  const out = new Set<string>();
+  if (base) for (const f of (await git(root, ["diff", "--name-only", base, "--", ...CODE_PATHS])).split("\n")) if (f) out.add(f);
+  for (const f of (await git(root, ["ls-files", "--others", "--exclude-standard", "--", ...CODE_PATHS])).split("\n")) if (f) out.add(f);
+  return [...out].sort();
+}
+
+/** Why part_run must ask first under this setting; undefined = it runs now. */
+export async function askReason(mode: CodeAsk | "unlisted", command: string, root: string): Promise<{ reason: string; changed: string[] } | undefined> {
+  if (mode === "never") return undefined;
+  if (mode === "always") return { reason: "You asked to OK every command", changed: [] };
+  if (!listedCommand(command)) return { reason: "The copilot wrote this command (not just running the Part's code)", changed: [] };
+  const changed = await codeChangedByCopilot(root);
+  if (changed.length) return { reason: "It runs code the copilot changed since your last commit", changed };
+  return undefined;
 }
 
 export type CodeAnswer = "run" | "declined" | "expired" | "cancelled";
@@ -362,10 +393,10 @@ export class CodeAsks extends EventEmitter<{ changed: [CodeRunAsk[]] }> {
     return [...this.pending.values()].map((p) => p.ask);
   }
 
-  request(conversationId: string, partId: string, command: string): Promise<CodeAnswer> {
+  request(conversationId: string, partId: string, command: string, why: { reason: string; changed: string[] } = { reason: "", changed: [] }): Promise<CodeAnswer> {
     return new Promise((resolveAsk) => {
       const now = Date.now();
-      const ask: CodeRunAsk = { id: randomUUID(), conversationId, partId, command, createdAt: now, expiresAt: now + this.ttlMs };
+      const ask: CodeRunAsk = { id: randomUUID(), conversationId, partId, command, reason: why.reason, changed: why.changed.slice(0, 30), createdAt: now, expiresAt: now + this.ttlMs };
       const timer = setTimeout(() => this.settle(ask.id, "expired"), this.ttlMs);
       this.pending.set(ask.id, { ask, done: resolveAsk, timer });
       this.emit("changed", this.list());
