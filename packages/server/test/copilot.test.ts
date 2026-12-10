@@ -60,7 +60,7 @@ describe("Copilot", () => {
     const ctx = u.context!;
     expect(ctx).toMatch(/^<machine_context>/);
     expect(ctx).toMatch(/"state":"Alarm"/);
-    expect(ctx).toMatch(/Probe failed/);
+    expect(ctx).toMatch(/Probing failed/);
     expect(ctx).toMatch(/offsets: \{"G54"/);
     expect(ctx).toMatch(/ui command \{"line":"\$H"\}/);
     expect(ctx).toMatch(/recent_captures: .*rodTop/);

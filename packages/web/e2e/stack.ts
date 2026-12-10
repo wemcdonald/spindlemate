@@ -71,7 +71,7 @@ export async function startStack(): Promise<Stack> {
   const makeraLib = join(dir, "makera_library.db");
   const lib = spawnSync(TSX, ["scripts/fake-makera-library.ts", makeraLib], { cwd: ROOT, encoding: "utf8" });
   if (lib.status !== 0) throw new Error(`fake Makera library failed: ${lib.stderr || lib.stdout}`);
-  const fake = run("fake-z1", "packages/fake-z1/src/main.ts", { FAKE_Z1_PORT: String(machinePort), FAKE_Z1_NAME: "Makera_Z1_E2E" }, log);
+  const fake = run("fake-z1", "packages/makera-z1/src/sim/main.ts", { FAKE_Z1_PORT: String(machinePort), FAKE_Z1_NAME: "Makera_Z1_E2E" }, log);
   const server = run(
     "server",
     "packages/server/src/main.ts",

@@ -1,5 +1,5 @@
-import type { JogAxis } from "./api.js";
-import type { SafetyConfig, Vec3 } from "./plan.js";
+import type { Vec3 } from "makera-z1";
+import type { SafetyConfig } from "./plan.js";
 
 /**
  * Manual moves shared by the web UI and the server: the "Move by" amount and the Go to targets
@@ -103,19 +103,6 @@ export function outsideTravel(p: { x: number; y: number }, travel: SafetyConfig[
   return bad.length ? `That's outside the machine's travel: ${bad.join(", ")}` : undefined;
 }
 
-/**
- * Shorten a relative jog so it ends inside the travel envelope (0.001 mm margin). It never lengthens a
- * move: outside the envelope, moving back in is unrestricted and moving further out returns 0. Returns 0
- * at the limit. A/B and unknown position/travel pass through.
- */
-export function clampJog(axis: JogAxis, distance: number, mpos: { x: number; y: number; z: number } | undefined, travel: SafetyConfig["travel"] | undefined): number {
-  if (!travel || !mpos || (axis !== "x" && axis !== "y" && axis !== "z")) return distance;
-  const cur = mpos[axis];
-  const lo = travel.min[axis] + 0.001;
-  const hi = travel.max[axis] - 0.001;
-  const target = distance > 0 ? Math.min(cur + distance, Math.max(cur, hi)) : Math.max(cur + distance, Math.min(cur, lo));
-  return Math.round((target - cur) * 1000) / 1000;
-}
 
 /** Parse a typed move amount: "55", "+55", "-12.5", "−3" (Unicode minus). Undefined if not a number or 0. */
 export function parseAmount(s: string): number | undefined {

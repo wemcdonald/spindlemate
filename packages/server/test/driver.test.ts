@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeZ1 } from "fake-z1";
+import { FakeZ1 } from "makera-z1/sim";
 import WebSocket from "ws";
 import { DEFAULT_SAFETY_CONFIG, type ServerMessage } from "@mc/protocol";
 import { buildApp } from "../src/app.js";
@@ -10,7 +10,7 @@ import { JobService } from "../src/jobs.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tcpTransport } from "../src/transport.js";
+import { tcpTransport } from "makera-z1/node";
 import { Settings } from "../src/settings.js";
 import { Auth } from "../src/auth.js";
 import { CameraBroker, Z1CameraSource } from "../src/camera.js";

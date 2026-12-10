@@ -1,7 +1,7 @@
 import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { FrameDecoder, FrameType, commandFrame, parseActiveWcs, parseM498, parseOffsets, parseStatus, realtimeFrame, type Frame } from "@mc/protocol";
-import { FakeZ1, type FakeZ1Options } from "../src/index.js";
+import { FrameDecoder, FrameType, commandFrame, parseActiveWcs, parseM498, parseOffsets, parseStatus, realtimeFrame, type Frame } from "../src/index.js";
+import { FakeZ1, type FakeZ1Options } from "../src/sim/index.js";
 
 // Firmware behaviours from MakeraZ1Firmware (research/tool-state.md) that the safety rules rely on.
 

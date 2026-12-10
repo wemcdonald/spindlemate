@@ -5,7 +5,7 @@ import { Store } from "./store.js";
 import { Library } from "./library.js";
 import { JobService } from "./jobs.js";
 import { analyzeGcode } from "./analyze.js";
-import { transportFor, type TransportKind } from "./transport.js";
+import { transportFor, type TransportKind } from "makera-z1/node";
 import { keySource, providerEntry, Settings } from "./settings.js";
 import { MachineConfigService } from "./machineConfig.js";
 import { CuttingTools, DEFAULT_MAKERA_LIBRARY, MakeraCatalog } from "./cuttingTools.js";

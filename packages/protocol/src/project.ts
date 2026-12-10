@@ -8,7 +8,8 @@
  * Vocabulary: Part -> Process -> Ops; Run -> Pieces -> Travelers. A Setup is a fixture plus the
  * WCS slot and datum one or more Ops use.
  */
-import type { CaptureSpec, PlanInput, Vec3 } from "./plan.js";
+import type { CaptureSpec, PlanInput } from "./plan.js";
+import type { Vec3 } from "makera-z1";
 import type { RotaryState } from "./rotary.js";
 import type { GcodeTool } from "./cuttingTools.js";
 

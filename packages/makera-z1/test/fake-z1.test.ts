@@ -1,7 +1,7 @@
 import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { FrameDecoder, FrameType, commandFrame, parseStatus, realtimeFrame, type Frame } from "@mc/protocol";
-import { FakeZ1 } from "../src/index.js";
+import { FrameDecoder, FrameType, commandFrame, parseStatus, realtimeFrame, type Frame } from "../src/index.js";
+import { FakeZ1 } from "../src/sim/index.js";
 
 const dec = new TextDecoder();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

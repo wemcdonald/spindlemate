@@ -1,7 +1,7 @@
 /**
  * Browser <-> server WebSocket contract (`/ws`). JSON messages.
  */
-import type { Diagnose, DiscoveryInfo, FileEntry, MachineStatus } from "./status.js";
+import type { ConnectionState, Diagnose, DiscoveryInfo, FileEntry, JogAxis, MachineIdentity, MachineStatus } from "makera-z1";
 import type { ApprovalMode, Plan, PlanStatus, SafetyConfig } from "./plan.js";
 import type { CuttingTool, GcodeTool } from "./cuttingTools.js";
 import type { ProjectClientMessage, ProjectServerMessage, ReadoutExplanation } from "./project.js";
@@ -9,15 +9,7 @@ import type { OnboardingClientMessage, OnboardingServerMessage } from "./onboard
 import type { GoTarget } from "./moves.js";
 import type { LevelingState } from "./leveling.js";
 
-export type ConnectionState = "disconnected" | "connecting" | "connected" | "stale" | "busy" | "released";
 
-export interface MachineIdentity {
-  host: string;
-  name: string | undefined;
-  model: string | undefined;
-  serial: string | undefined;
-  firmware: string | undefined;
-}
 
 export interface ConsoleLine {
   ts: number;
@@ -27,7 +19,6 @@ export interface ConsoleLine {
   text: string;
 }
 
-export type JogAxis = "x" | "y" | "z" | "a";
 
 /** Summary computed from the G-code interpreter (absent if analysis failed). */
 export interface FileStats {

@@ -11,7 +11,7 @@ import { JobService } from "../src/jobs.js";
 import { Library } from "../src/library.js";
 import { Settings } from "../src/settings.js";
 import { Store } from "../src/store.js";
-import { tcpTransport } from "../src/transport.js";
+import { tcpTransport } from "makera-z1/node";
 import { createDemoPart, DEMO_MODEL_PATH } from "../src/projects/demo.js";
 import { contentTypeOf, registerProjects } from "../src/projects/register.js";
 import { MENORAH_PROFILE, menorahInsertStl, revolveStl } from "../src/projects/demoModel.js";

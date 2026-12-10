@@ -13,7 +13,7 @@ import { JobService } from "../src/jobs.js";
 import { Library } from "../src/library.js";
 import { Settings } from "../src/settings.js";
 import { Store } from "../src/store.js";
-import { tcpTransport } from "../src/transport.js";
+import { tcpTransport } from "makera-z1/node";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {

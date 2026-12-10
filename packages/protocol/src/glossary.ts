@@ -1,4 +1,4 @@
-import type { WcsName } from "./probe.js";
+import type { WcsName } from "makera-z1";
 
 /**
  * Human names for machine codes: show the name first and the code as a small detail ("Work origin 1

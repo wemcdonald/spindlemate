@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeZ1 } from "fake-z1";
+import { FakeZ1 } from "makera-z1/sim";
 import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type Plan } from "@mc/protocol";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "../src/driver.js";
 import { PlanService } from "../src/plans.js";
 import { Store } from "../src/store.js";
-import { tcpTransport } from "../src/transport.js";
+import { tcpTransport } from "makera-z1/node";
 import { safetyClassifier } from "../src/classifier.js";
 import { liveSnapshot } from "../src/snapshot.js";
 import { probeZ, cornerXY } from "../src/routines.js";

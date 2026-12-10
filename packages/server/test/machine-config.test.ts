@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeZ1 } from "fake-z1";
+import { FakeZ1 } from "makera-z1/sim";
 import { CAMERA_STREAM_KEY, type MachineConfigChange, type MachineConfigValues } from "@mc/protocol";
 import { buildApp } from "../src/app.js";
 import { Auth } from "../src/auth.js";
@@ -17,7 +17,7 @@ import { Library } from "../src/library.js";
 import { MachineConfigService } from "../src/machineConfig.js";
 import { Settings } from "../src/settings.js";
 import { Store } from "../src/store.js";
-import { tcpTransport } from "../src/transport.js";
+import { tcpTransport } from "makera-z1/node";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {

@@ -22,11 +22,11 @@
     "openai": "^7.65.0",
     "ws": "^8.18.0",
     "yaml": "^2.9.1",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "makera-z1": "workspace:*"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
-    "@types/ws": "^8.5.13",
-    "fake-z1": "workspace:*"
+    "@types/ws": "^8.5.13"
   }
 }

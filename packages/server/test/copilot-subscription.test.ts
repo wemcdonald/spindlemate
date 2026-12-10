@@ -19,7 +19,7 @@ import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "../src/driver.js";
 import { JobService } from "../src/jobs.js";
 import { Library } from "../src/library.js";
 import { Store } from "../src/store.js";
-import { tcpTransport } from "../src/transport.js";
+import { tcpTransport } from "makera-z1/node";
 import type { AiSettings } from "../src/copilot/provider.js";
 
 const noEnv = { PATH: "" } as NodeJS.ProcessEnv;

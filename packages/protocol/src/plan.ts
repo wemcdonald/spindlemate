@@ -1,3 +1,4 @@
+import type { Travel, Vec3 } from "makera-z1";
 /**
  * Plan / step contract shared by the safety classifier, plan executor, copilot, MCP and web UI.
  *
@@ -49,11 +50,6 @@ export type ConfirmCategory =
   | "raw"
   | "unknown";
 
-export interface Vec3 {
-  x: number;
-  y: number;
-  z: number;
-}
 
 export interface SafetyConfig {
   /**
@@ -67,7 +63,7 @@ export interface SafetyConfig {
   /** Tolerance (mm) when comparing Z to clearanceZ. Default 0.05. */
   clearanceTolerance: number;
   /** Machine travel envelope (machine coords, mm). Predicted positions outside it are blocked. */
-  travel: { min: Vec3; max: Vec3 };
+  travel: Travel;
   /** Per-category confirm toggles. true = ask Will. Missing key = true (fail closed). */
   confirm: Partial<Record<ConfirmCategory, boolean>>;
   /**

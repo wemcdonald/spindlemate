@@ -21,11 +21,10 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.7)(tsx@4.23.15)(yaml@2.9.1)
 
-  packages/fake-z1:
+  packages/gcode: {}
+
+  packages/makera-z1:
     dependencies:
-      '@mc/protocol':
-        specifier: workspace:*
-        version: link:../protocol
       ws:
         specifier: ^8.18.0
         version: 8.23.1
@@ -34,9 +33,11 @@ importers:
         specifier: ^8.5.13
         version: 8.18.2
 
-  packages/gcode: {}
-
-  packages/protocol: {}
+  packages/protocol:
+    dependencies:
+      makera-z1:
+        specifier: workspace:*
+        version: link:../makera-z1
 
   packages/safety:
     dependencies:
@@ -76,6 +77,9 @@ importers:
       fastify:
         specifier: ^5.2.0
         version: 5.12.8
+      makera-z1:
+        specifier: workspace:*
+        version: link:../makera-z1
       openai:
         specifier: ^7.65.0
         version: 7.65.0(ws@8.23.1)(zod@4.6.7)
@@ -95,9 +99,6 @@ importers:
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.2
-      fake-z1:
-        specifier: workspace:*
-        version: link:../fake-z1
 
   packages/web:
     dependencies:

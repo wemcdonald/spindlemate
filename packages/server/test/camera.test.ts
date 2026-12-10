@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { FakeCamera, TEST_JPEG } from "fake-z1";
+import { FakeCamera, TEST_JPEG } from "makera-z1/sim";
 import { CameraBroker, ncSocketFactory, Z1CameraSource, type CameraClient, type CameraSource } from "../src/camera.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];

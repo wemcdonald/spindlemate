@@ -65,16 +65,18 @@ pnpm typecheck
 (cd packages/web && pnpm e2e)   # browser tests against the fake-z1 simulator
 ```
 
-`packages/fake-z1` simulates a Z1 well enough for the tests and for trying the app without a machine.
+`makera-z1/sim` simulates a Z1 well enough for the tests and for trying the app without a machine
+(`pnpm fake-z1`).
 
 ## Layout
 
-- `packages/protocol`: shared types, plus the Z1 wire protocol (frames, upload, status parsing).
+- `packages/makera-z1`: talking to a Z1 (frame codec, upload, parsers, the connection client, the
+  camera stream) and the simulator. Meant to become its own open-source library; see its README.
+- `packages/protocol`: the types shared by the server and the web app.
 - `packages/gcode`: G-code interpreter that predicts machine motion.
 - `packages/safety`: the plan safety classifier.
 - `packages/server`: the server (machine driver, jobs, plans, Parts, copilot, MCP).
 - `packages/web`: the web app.
-- `packages/fake-z1`: the simulator.
 
 ## Acknowledgements
 

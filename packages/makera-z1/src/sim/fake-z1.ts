@@ -17,7 +17,7 @@
 import net from "node:net";
 import dgram from "node:dgram";
 import { createHash } from "node:crypto";
-import { FrameDecoder, FrameType, encodeFrame, type Frame } from "@mc/protocol";
+import { FrameDecoder, FrameType, encodeFrame, type Frame } from "../index.js";
 
 /**
  * Simulated stock for probing, in machine coordinates. The stock is the box

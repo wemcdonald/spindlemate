@@ -1,6 +1,6 @@
 /**
  * Parsers for Z1 text payloads. Formats confirmed against a real Z1 on firmware
- * 1.0.12.0.1.8 (see test/fixtures) plus Carvera/HAkera references.
+ * 1.0.12.0.1.8 (see test/fixtures), in use on 1.1.4, and MakeraZ1Firmware (Kernel.cpp status report).
  */
 
 export const MACHINE_STATES = ["Idle", "Run", "Hold", "Home", "Alarm", "Sleep", "Pause", "Wait", "Tool", "Door", "Jog", "Check"] as const;

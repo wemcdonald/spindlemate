@@ -17,7 +17,7 @@
  * 0, static removal); diagnose reports the suction (`G:` light, beep, ext-in Hz, ext-out state,
  * ext-out value) and the probe laser (`T:`).
  */
-import type { Diagnose, MachineStatus } from "./status.js";
+import type { Diagnose, MachineStatus } from "makera-z1";
 
 export interface AccessoryState {
   /** Dust collector socket on (diagnose G[3]). */

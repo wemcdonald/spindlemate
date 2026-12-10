@@ -7,9 +7,9 @@
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm --filter web build",
     "dev": "pnpm --filter server dev",
-    "fake-z1": "pnpm --filter fake-z1 start",
     "demo-part": "tsx scripts/demo-part.ts",
-    "start": "sh scripts/start.sh"
+    "start": "sh scripts/start.sh",
+    "fake-z1": "pnpm --filter makera-z1 sim"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

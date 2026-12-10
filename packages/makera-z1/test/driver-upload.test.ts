@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeZ1 } from "fake-z1";
-import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError } from "../src/driver.js";
-import { tcpTransport } from "../src/transport.js";
+import { FakeZ1 } from "../src/sim/index.js";
+import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError, tcpTransport } from "../src/node/index.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -21,14 +20,10 @@ async function setup(readOnly = false) {
   const fake = new FakeZ1({ tcpPort: 0, playDurationMs: 1500 });
   const { tcpPort } = await fake.start();
   cleanups.push(() => fake.stop());
-  const driver = new MachineDriver({
-    ...DEFAULT_DRIVER_OPTIONS,
-    host: "127.0.0.1",
-    port: tcpPort,
-    transport: tcpTransport,
-    readOnly,
-    discoveryPort: undefined,
-  });
+  const driver = new MachineDriver(
+    { ...DEFAULT_DRIVER_OPTIONS, host: "127.0.0.1", port: tcpPort, transport: tcpTransport, readOnly, discoveryPort: undefined },
+    { default: "test", internal: "driver" },
+  );
   cleanups.push(() => driver.stop());
   driver.start();
   await until(() => driver.connection === "connected" && driver.lastStatus !== undefined);
@@ -85,7 +80,7 @@ describe("play", () => {
     await driver.play("/sd/gcodes/job.nc");
     await new Promise((r) => setTimeout(r, 400));
     expect(driver.lastStatus?.state).toBe("Idle"); // not homed: ignored
-    await driver.home("ui");
+    await driver.home("test");
     await until(() => driver.lastStatus?.state === "Idle" && driver.lastStatus.mpos.x === -1);
     await driver.play("/sd/gcodes/job.nc");
     await until(() => driver.lastStatus?.state === "Run" && (driver.lastStatus.progress?.lines ?? 0) > 0);

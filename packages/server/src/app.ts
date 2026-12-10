@@ -20,7 +20,7 @@ import {
 } from "@mc/protocol";
 import type { WebSocket } from "ws";
 import { MachineDriver } from "./driver.js";
-import { clampJog } from "./jogLimits.js";
+import { clampJog } from "makera-z1";
 import type { Store } from "./store.js";
 import type { Library } from "./library.js";
 import { SD_GCODE_DIR, type JobService } from "./jobs.js";

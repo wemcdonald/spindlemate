@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeZ1 } from "fake-z1";
+import { FakeZ1 } from "makera-z1/sim";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "../src/driver.js";
-import { tcpTransport } from "../src/transport.js";
+import { tcpTransport } from "makera-z1/node";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {

@@ -15,7 +15,7 @@
  *   then a measure) and leaves the probe in. The file's own M6 brings the cutter back.
  * - Without homing, M495 skips leveling silently.
  */
-import type { MachineStatus } from "./status.js";
+import type { MachineStatus } from "makera-z1";
 
 /** Work-coordinate rectangle the grid covers: its first corner and its size, mm. */
 export interface LevelingArea {
