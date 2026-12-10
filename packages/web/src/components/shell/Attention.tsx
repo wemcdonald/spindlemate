@@ -7,6 +7,8 @@ import { openPartView, revealPane, selectStep } from "../../ui.ts";
 import { hms } from "../../util.ts";
 import { toolName, waitingFor } from "../../tools.ts";
 import { send } from "../../ws.ts";
+import { axesWords, probeZeroZ, zeroOrigin } from "../../origin.ts";
+import { workOriginName, type OriginNeed } from "@mc/protocol";
 
 export interface Action {
   label: string;
@@ -32,6 +34,8 @@ export interface AttentionItem {
   read?: boolean | undefined;
   /** The detail as separate items (a checklist): shown as a list wherever there's room for the full text. */
   list?: string[] | undefined;
+  /** A status line under the title, e.g. which work origin this step sets and which axes are done. */
+  note?: string | undefined;
 }
 
 function jobProgress(s: UiState): AttentionItem["progress"] {
@@ -60,6 +64,27 @@ function humanItem(r: HumanRequest, i: number): AttentionItem {
   return item;
 }
 
+/** "Sets work origin 1 (G54): X ✓ · Y ✓ · Z not set" */
+function originNote(o: OriginNeed): string {
+  const marks = o.axes.map((a) => `${a.toUpperCase()} ${o.set.includes(a) ? "✓" : "not set"}`).join(" · ");
+  return `Sets ${workOriginName(o.wcs)} (${o.wcs}): ${marks}`;
+}
+
+/**
+ * A checklist step that sets its setup's work origin: buttons that write that origin (selecting it
+ * first), for the axes not set yet; Done asks first while any are missing.
+ */
+function originActions(o: OriginNeed, done: () => void): Action[] {
+  const missing = o.axes.filter((a) => !o.set.includes(a));
+  const active = useStore.getState().activeWcs;
+  const xy = missing.filter((a) => a !== "z");
+  const out: Action[] = [];
+  if (xy.length) out.push({ label: `Set ${o.wcs} ${axesWords(xy)} here`, kind: "primary", confirm: true, run: () => zeroOrigin(o.wcs, xy, active) });
+  if (missing.includes("z")) out.push({ label: `Probe Z (sets ${o.wcs} Z0)`, kind: xy.length ? "plain" : "primary", run: () => probeZeroZ(o.wcs) });
+  out.push(missing.length ? { label: `Done without ${o.wcs} ${missing.map((a) => a.toUpperCase()).join(" ")}`, kind: "plain", confirm: true, run: done } : { label: "Done", kind: "primary", run: done });
+  return out;
+}
+
 function humanItemBody(r: HumanRequest, i: number): AttentionItem {
   const at = { runId: r.runId, piece: r.piece, opId: r.opId };
   const openRun = { label: "Open Part", kind: "plain" as const, run: () => openRunPart(r.runId) };
@@ -82,8 +107,11 @@ function humanItemBody(r: HumanRequest, i: number): AttentionItem {
           openRun,
         ],
       };
-    case "checklist":
-      return { ...base, read: true, level: "warn", title: `Piece ${r.piece}: checklist`, detail: r.items.join(" · "), list: r.items, actions: [{ label: "Done", kind: "primary", run: () => send({ type: "opChecklistDone", ...at }) }, openRun] };
+    case "checklist": {
+      const done = () => send({ type: "opChecklistDone", ...at });
+      if (!r.origin) return { ...base, read: true, level: "warn", title: `Piece ${r.piece}: checklist`, detail: r.items.join(" · "), list: r.items, actions: [{ label: "Done", kind: "primary", run: done }, openRun] };
+      return { ...base, read: true, level: "warn", title: `Piece ${r.piece}: checklist`, detail: r.items.join(" · "), list: r.items, note: originNote(r.origin), actions: [...originActions(r.origin, done), openRun] };
+    }
     case "measure":
       return { ...base, level: "warn", title: `Piece ${r.piece}: enter measurements`, detail: r.features.map((f) => f.name).join(", "), actions: [{ label: "Measure…", kind: "primary", run: openPartView }] };
     case "approve_adjust":

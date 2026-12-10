@@ -183,9 +183,10 @@ function Idle({ partId }: { partId: string | undefined }) {
 /** `noTitle`: the phone sheet, whose tap line above already shows the title in full (and the detail unclamped). */
 function ItemText({ it, noTitle }: { it: AttentionItem; noTitle?: boolean }) {
   if (noTitle) {
-    if (!it.detail && !it.stale) return null;
+    if (!it.detail && !it.stale && !it.note) return null;
     return (
       <div className="nb-now">
+        {it.note && <span className="nb-note">{it.note}</span>}
         <FullDetail it={it} className="nb-detail" />
         {it.stale && <span className="nb-why">{it.stale}</span>}
       </div>
@@ -246,6 +247,7 @@ function ClampedText({ it }: { it: AttentionItem }) {
   return (
     <div ref={box} className={`nb-now${clamped ? " nb-clamped" : ""}`} onPointerEnter={hoverIn} onPointerLeave={hoverOut}>
       <b className="prewrap nb-title">{it.title}</b>
+      {it.note && <span className="nb-note">{it.note}</span>}
       {it.detail && <span className="dim nb-detail prewrap">{it.detail}</span>}
       {it.stale && <span className="nb-why">{it.stale}</span>}
       {clamped && (
@@ -264,6 +266,7 @@ function ClampedText({ it }: { it: AttentionItem }) {
       <Popover anchor={box} open={open !== false} onClose={() => setOpen(false)} label="Full text" className="nb-full" align="start" arrow>
         <div className="nb-full-body" onPointerEnter={() => window.clearTimeout(timer.current)} onPointerLeave={hoverOut}>
           <b className="prewrap">{it.title}</b>
+          {it.note && <div className="nb-note">{it.note}</div>}
           <FullDetail it={it} />
           {it.stale && <div className="nb-why">{it.stale}</div>}
         </div>
@@ -281,7 +284,7 @@ function MoreList({ items }: { items: AttentionItem[] }) {
             {i.level === "info" ? "i" : "!"}
           </span>
           <div className="attn-text">
-            <b>{i.title}</b> {i.detail && <span className="dim">{i.detail}</span>}
+            <b>{i.title}</b> {i.note && <span className="nb-note">{i.note}</span>} {i.detail && <span className="dim">{i.detail}</span>}
             {i.stale && <div className="nb-why">{i.stale}</div>}
           </div>
           <div className="attn-acts">

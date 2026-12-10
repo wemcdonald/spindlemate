@@ -35,7 +35,19 @@ export async function saveProcessChecked(p: Projects, proc: Process, by: Process
   for (const [i, op] of proc.ops.entries()) {
     if (op.kind !== "cut") continue;
     try {
-      await p.parts.readAt(partId, "HEAD", op.file);
+      const text = (await p.parts.readAt(partId, "HEAD", op.file)).toString("utf8");
+      // the file must cut in its setup's work origin: a run selects the setup's, and the file's own select would override it
+      const setup = proc.setups.find((s) => s.id === op.setupId);
+      const used = fileWorkOrigins(text);
+      const other = setup ? used.filter((w) => w !== setup.wcs) : [];
+      if (setup && other.length)
+        missing.push({
+          where: stepWhere(i, op.id, op.title),
+          opId: op.id,
+          setupId: op.setupId,
+          field: "file",
+          text: `"${op.file}" cuts in ${other.join(", ")}, but its setup (${setup.name}) zeroes ${setup.wcs}. Change the setup's work origin to ${other[0]}, or change the file to select ${setup.wcs}.`,
+        });
     } catch {
       missing.push({
         where: stepWhere(i, op.id, op.title),
@@ -51,6 +63,12 @@ export async function saveProcessChecked(p: Projects, proc: Process, by: Process
   const rel = safeRepoPath(p.parts.manifest(partId).process ?? "process.yaml");
   mkdirSync(dirname(join(p.parts.path(partId), rel)), { recursive: true });
   return p.parts.saveProcess(proc, by);
+}
+
+/** The work origins (G54-G59) a G-code file selects, comments left out. */
+export function fileWorkOrigins(text: string): WcsSlot[] {
+  const code = text.replace(/\([^)\n]*\)/g, "").replace(/;[^\n]*/g, "");
+  return [...new Set(code.match(/\bG5[4-9](?![.\d])/gi)?.map((w) => w.toUpperCase() as WcsSlot) ?? [])];
 }
 
 // ---------------------------------------------------------------------------

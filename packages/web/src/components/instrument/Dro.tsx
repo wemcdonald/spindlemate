@@ -7,6 +7,7 @@ import { useStore, type ReadoutAxis } from "../../store.ts";
 import { fmt3 } from "../../util.ts";
 import { send } from "../../ws.ts";
 import { originDetail, originRows, originUse, originValues } from "../../workOrigins.ts";
+import { useRunOrigin, zeroOrigin, type RunOrigin } from "../../origin.ts";
 import { useOpenPart, usePartProcess } from "../part/usePart.ts";
 import { Code } from "../shell/Code.tsx";
 import { Popover } from "../shell/Popover.tsx";
@@ -190,31 +191,61 @@ function useZeroBlock(): string | undefined {
 }
 
 /**
- * Set the active work origin's axis (or X and Y) to 0 at the current position (G10 L20 P0), then
- * read the offsets back. Two presses: the first arms it for 3 s, the second sets it. The change
- * shows in the Journal, with Undo.
+ * Set a work origin's axis (or X and Y) to 0 at the current position (G10 L20 P0), then read the
+ * offsets back. While a Part run is open it sets the current step's setup's origin (selecting it
+ * first if another is active), otherwise the active one. Two presses: the first arms it for 3 s and
+ * names the origin ("G54 Z0?"), the second sets it. The change shows in the Journal, with Undo.
  */
-function ZeroButton({ axes, armed, onArm, block, className }: { axes: ZeroAxes; armed: boolean; onArm: (a: ZeroAxes | undefined) => void; block: string | undefined; className?: string }) {
+function ZeroButton({ axes, armed, onArm, block, target, className }: { axes: ZeroAxes; armed: boolean; onArm: (a: ZeroAxes | undefined) => void; block: string | undefined; target: RunOrigin | undefined; className?: string }) {
   const active = useStore((s) => s.activeWcs) ?? "G54";
-  const name = isWcs(active) ? workOriginName(active) : active;
-  const letters = axes === "xy" ? ["X", "Y"] : [axes.toUpperCase()];
-  const words = letters.join(" and ");
-  const line = `G10 L20 P0 ${letters.map((l) => `${l}0`).join(" ")}`;
-  const set = () => {
-    onArm(undefined);
-    send({ type: "command", line });
-    send({ type: "command", line: "$#" });
-  };
+  const wcs = target?.wcs ?? (isWcs(active) ? active : "G54");
+  const name = workOriginName(wcs);
+  const switching = wcs !== active;
+  const letters = axes === "xy" ? (["x", "y"] as const) : ([axes] as const);
+  const words = letters.map((l) => l.toUpperCase()).join(" and ");
+  const zeroes = letters.map((l) => `${l.toUpperCase()}0`).join(" ");
+  const why = target ? ` (the zero for ${target.setupName}, this step's setup)` : "";
   return (
     <button
       className={`small zero-btn ${armed ? "primary armed" : ""} ${className ?? ""}`}
       disabled={block !== undefined}
-      aria-label={armed ? `Confirm: set ${name} (${active}) ${words} to 0 here` : `Zero ${words}: set ${name} (${active}) ${words} to 0 here`}
-      title={block ?? (armed ? `Press again to make this spot ${words} 0 of ${name} (${line}). Nothing moves.` : `Make this spot ${words} 0 of ${name} (${active}). Press twice: once to arm, once to set. Nothing moves; Undo is in the Journal.${letters.includes("Z") ? " Z is set with the tool in the spindle now (the Z1 also re-bases its tool length offset)." : ""}`)}
-      onClick={() => (armed ? set() : onArm(axes))}
+      aria-label={armed ? `Confirm: set ${name} (${wcs}) ${words} to 0 here` : `Zero ${words}: set ${name} (${wcs}) ${words} to 0 here`}
+      title={
+        block ??
+        (armed
+          ? `Press again to make this spot ${words} 0 of ${name} (${wcs})${why}.${switching ? ` Switches to ${wcs} first (${active} is active).` : ""} Nothing moves.`
+          : `Make this spot ${words} 0 of ${name} (${wcs})${why}. Press twice: once to arm, once to set. Nothing moves; Undo is in the Journal.${letters.includes("z" as never) ? " Z is set with the tool in the spindle now (the Z1 also re-bases its tool length offset)." : ""}`)
+      }
+      onClick={() => {
+        if (!armed) return onArm(axes);
+        onArm(undefined);
+        if (axes === "a") {
+          if (switching) send({ type: "command", line: wcs });
+          send({ type: "command", line: "G10 L20 P0 A0" });
+          send({ type: "command", line: "$#" });
+        } else zeroOrigin(wcs, letters as readonly ("x" | "y" | "z")[], active);
+      }}
     >
-      {armed ? `Set ${letters.map((l) => `${l}0`).join(" ")}?` : axes === "xy" ? "Zero X and Y" : "Zero"}
+      {armed ? `${wcs} ${zeroes}?` : axes === "xy" ? "Zero X and Y" : "Zero"}
     </button>
+  );
+}
+
+/** The run's step needs another origin than the active one: say so where Will zeroes and reads positions. */
+function OriginMismatch({ target }: { target: RunOrigin }) {
+  const active = useStore((s) => s.activeWcs);
+  const block = useCommandBlock();
+  if (active === undefined || active === target.wcs) return null;
+  const activeName = isWcs(active) ? workOriginName(active) : active;
+  return (
+    <div className="wo-mismatch" role="status">
+      <span>
+        This step's setup, <b>{target.setupName}</b>, uses <b>{target.name}</b> <Code c={target.wcs} />. {activeName} <Code c={active} /> is active.
+      </span>
+      <button className="small" disabled={block !== undefined} title={block ?? `Make ${target.name} (${target.wcs}) the active origin. Nothing moves.`} onClick={() => { send({ type: "command", line: target.wcs }); send({ type: "command", line: "$G" }); }}>
+        Use {target.wcs}
+      </button>
+    </div>
   );
 }
 
@@ -228,6 +259,7 @@ export function Dro() {
   const hasA = status !== undefined && status.wpos.a !== undefined && !Number.isNaN(status.wpos.a) && (rotary.on || status.wpos.a !== 0);
   const axes = AXES.filter((a) => a !== "a" || hasA);
   const zeroBlock = useZeroBlock();
+  const target = useRunOrigin();
   const [armed, setArmed] = useState<ZeroAxes | undefined>(undefined);
   useEffect(() => {
     if (!armed) return;
@@ -248,6 +280,7 @@ export function Dro() {
         <span className="lbl nowrap" title="Big number: work position (from the active work origin). Small number: machine position.">Work · machine</span>
         <WorkOriginPicker />
       </div>
+      {target && <OriginMismatch target={target} />}
       <div className="dro">
         {axes.map((a) => (
           <div key={a} className="dro-row">
@@ -256,12 +289,12 @@ export function Dro() {
               {fmt3(status?.wpos[a])}
             </button>
             <span className="m" title="Machine position">{fmt3(status?.mpos[a])}</span>
-            <ZeroButton axes={a} armed={armed === a} onArm={setArmed} block={zeroBlock} />
+            <ZeroButton axes={a} armed={armed === a} onArm={setArmed} block={zeroBlock} target={target} />
           </div>
         ))}
       </div>
       <div className="dro-zero-all">
-        <ZeroButton axes="xy" armed={armed === "xy"} onArm={setArmed} block={zeroBlock} />
+        <ZeroButton axes="xy" armed={armed === "xy"} onArm={setArmed} block={zeroBlock} target={target} />
       </div>
       {open && <Explain axis={open} onClose={() => setOpen(undefined)} />}
       {live.level !== "live" && (

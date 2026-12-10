@@ -33,6 +33,8 @@ import type {
   OffsetDiff,
   Offsets,
   Op,
+  OriginAxis,
+  OriginNeed,
   OpRecord,
   PlanInput,
   Plan,
@@ -56,7 +58,8 @@ import { ROUTINE_IDS, ROUTINE_SCHEMAS, isRoutine } from "./routineParams.js";
 import { sanitizeName } from "../library.js";
 import { evaluate, ExprError, fillTemplate, fmtNum, refsOf, scopeOf, templateExprs, type Scope } from "./expr.js";
 import { storedSlot, valueLabel, workOriginName } from "@mc/protocol";
-import type { ProcessVersions } from "./process.js";
+import { opWritesWcs, type ProcessVersions } from "./process.js";
+import { OriginLog } from "./originLog.js";
 import type { ActiveFileUse } from "./parts.js";
 
 // ---------------------------------------------------------------------------
@@ -250,6 +253,21 @@ function median(xs: number[]): number | undefined {
 
 const norm360 = (a: number) => ((a % 360) + 360) % 360;
 
+/** Which axes of `slot` a step sets: its setsOrigin, a probe routine's zero (Z, or X Y for a corner or centre), an adjust's targets. */
+function originAxesOf(op: Op, slot: WcsSlot): OriginAxis[] {
+  const out = new Set<OriginAxis>(op.setsOrigin ?? []);
+  if (op.kind === "probe" && op.routine) {
+    if (op.routine === "probeZ" || op.routine === "stockLength") out.add("z");
+    if (op.routine === "cornerXY" || op.routine === "centerXY") (["x", "y"] as const).forEach((a) => out.add(a));
+  }
+  if (op.kind === "adjust")
+    for (const ch of op.changes) {
+      const m = /^(?:set:)?(G5[4-9]|wcs)\.([XYZ])$/i.exec(ch.target.trim());
+      if (m && (m[1]!.toLowerCase() === "wcs" || m[1]!.toUpperCase() === slot)) out.add(m[2]!.toLowerCase() as OriginAxis);
+    }
+  return [...out];
+}
+
 /** Stub preflight: passes, warns about WCS mismatches, G10 L2, and Z lowered before the file moves over the work. */
 export const stubPreflight: Preflight = async ({ text, setup }) => {
   const code = text.replace(/\([^)\n]*\)/g, "").replace(/;[^\n]*/g, "");
@@ -350,8 +368,11 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   private refreshTimer: NodeJS.Timeout | undefined;
   private lastRefresh = 0;
 
+  private origins: OriginLog;
+
   constructor(private deps: RunEngineDeps) {
     super();
+    this.origins = new OriginLog(deps.store);
     const db = deps.store.db;
     db.exec(`CREATE TABLE IF NOT EXISTS runs (
       id TEXT PRIMARY KEY, created INTEGER NOT NULL, updated INTEGER NOT NULL, status TEXT NOT NULL, part TEXT, json TEXT NOT NULL
@@ -1290,7 +1311,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     if (r.status !== "awaiting_human") return undefined;
     switch (c.op.kind) {
       case "manual":
-        return { kind: "checklist", ...base, items: c.op.checklist };
+        return { kind: "checklist", ...base, items: c.op.checklist, origin: this.originNeed(c) };
       case "measure":
         return { kind: "measure", ...base, features: c.op.features };
       case "check":
@@ -1971,9 +1992,50 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     }
     const origin = this.originUnset.get(c.key);
     if (origin) w.push(origin);
+    const notSet = c.op.kind === "cut" ? this.originNotSet(c, idx) : undefined;
+    if (notSet) w.push(notSet);
     // A cut's preflight warnings (a file that plunges onto the tool setter, a WCS it doesn't own) are acknowledged at Start.
     if (c.op.kind === "cut") for (const x of this.preflights.get(c.key)?.warnings ?? []) w.push(/[.!?]$/.test(x) ? x : `${x}.`);
     return w;
+  }
+
+  /** A step that has Will set its setup's work origin: which one, and the axes set since the step began. */
+  private originNeed(c: Ctx): OriginNeed | undefined {
+    if (!c.op.setsOrigin?.length || !c.setup) return undefined;
+    const set = this.origins.setSince(c.setup.wcs, c.rec.startedAt ?? Date.now());
+    return { wcs: c.setup.wcs, setupName: c.setup.name, axes: c.op.setsOrigin, set: c.op.setsOrigin.filter((a) => set.has(a)) };
+  }
+
+  /**
+   * Before a cut: if the process sets its setup's origin in a step (a setsOrigin step, a probe that
+   * zeroes it, an adjust), each of those axes must have been set since this setup began on this
+   * piece. Otherwise the cut would run on an old zero (another board's, yesterday's).
+   */
+  private originNotSet(c: Ctx, idx: number): string | undefined {
+    const setup = c.setup;
+    if (!setup) return undefined;
+    const own = c.proc.ops.filter((o) => o.setupId === setup.id);
+    const axes = new Set<OriginAxis>();
+    for (const o of own) {
+      if (!opWritesWcs(o, setup.wcs, setup.wcs)) continue;
+      for (const a of originAxesOf(o, setup.wcs)) axes.add(a);
+    }
+    if (axes.size === 0) return undefined;
+    const began = own
+      .filter((o) => o.id !== c.op.id && c.proc.ops.indexOf(o) < idx)
+      .map((o) => c.trav.ops.find((r) => r.opId === o.id)?.startedAt)
+      .filter((t): t is number => t !== undefined);
+    const since = began.length ? Math.min(...began) : undefined;
+    if (since === undefined) return undefined; // nothing of this setup has happened on this piece yet: the out-of-order warning covers it
+    const set = this.origins.setSince(setup.wcs, since);
+    const missing = [...axes].filter((a) => !set.has(a)).sort();
+    if (missing.length === 0) return undefined;
+    const last = this.origins.lastSet(setup.wcs);
+    const when = (t: number | undefined) => (t === undefined ? "no record of being set" : `last set ${new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
+    const groups = new Map<string, OriginAxis[]>();
+    for (const a of missing) groups.set(when(last[a]), [...(groups.get(when(last[a])) ?? []), a]);
+    const parts = [...groups].map(([w, as]) => `${as.map((a) => a.toUpperCase()).join(" and ")} ${w}`);
+    return `${workOriginName(setup.wcs)} (${setup.wcs}), the zero for ${setup.name}, hasn't been set on this piece: ${parts.join("; ")}. Set it before cutting, or this cut runs on that old zero.`;
   }
 
   /** For a cut: is its setup's work origin set? (Reads it; the answer is kept for warningsSync.) */

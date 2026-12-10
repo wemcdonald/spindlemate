@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import { storedSlot, workOriginName, type CaptureSpec, type ExpectedFeature, type Gate, type Op, type OpKind, type PartDetail, type PlanInput, type Process, type Requirement, type StepInput, type StoredValue, type WcsSlot } from "@mc/protocol";
+import { storedSlot, workOriginName, type CaptureSpec, type ExpectedFeature, type Gate, type Op, type OpKind, type OriginAxis, type PartDetail, type PlanInput, type Process, type Requirement, type StepInput, type StoredValue, type WcsSlot } from "@mc/protocol";
 import { NumIn, NumOrExprIn, ProblemList } from "./bits.tsx";
 import { ROUTINES, routineInfo } from "./routines.ts";
 import { blankFeature, changeKind, earlierValues, exprRefs, KIND_INFO, KIND_ORDER, ownValues, WCS_SLOTS, type ValueRef } from "./stepModel.ts";
@@ -130,6 +130,41 @@ function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   const [x] = out.splice(from, 1);
   if (x !== undefined) out.splice(to, 0, x);
   return out;
+}
+
+/**
+ * "In this step Will sets the setup's work origin on these axes." The Now bar then offers buttons
+ * for that origin and shows which axes are set; a cut warns when they weren't set on the piece.
+ */
+function SetsOrigin({ op, process, onChange }: { op: Op; process: Process; onChange: (op: Op) => void }) {
+  const setup = process.setups.find((s) => s.id === op.setupId);
+  const axes = op.setsOrigin ?? [];
+  const toggle = (a: OriginAxis, on: boolean) => {
+    const next = (["x", "y", "z"] as const).filter((x) => (x === a ? on : axes.includes(x)));
+    onChange({ ...op, setsOrigin: next.length ? next : undefined });
+  };
+  return (
+    <div className="pv-list" role="group" aria-label="Sets the work origin">
+      <span className="lbl">Sets the work origin</span>
+      {setup ? (
+        <>
+          <span className="pv-inline">
+            {(["x", "y", "z"] as const).map((a) => (
+              <label key={a} className="check">
+                <input type="checkbox" checked={axes.includes(a)} onChange={(e) => toggle(a, e.target.checked)} />
+                {a.toUpperCase()}
+              </label>
+            ))}
+          </span>
+          <p className="pv-note">
+            Tick the axes this step zeroes in {workOriginName(setup.wcs)} ({setup.wcs}), {setup.name}'s origin. The Now bar then shows buttons that set that origin (not whichever is active) and which axes are done, and a cut warns if they weren't set on this piece.
+          </p>
+        </>
+      ) : (
+        <p className="pv-note">Give the step a setup first: the origin it sets is the setup's.</p>
+      )}
+    </div>
+  );
 }
 
 function Checklist({ items, onChange }: { items: string[]; onChange: (v: string[]) => void }) {
@@ -675,7 +710,12 @@ function KindFields({ op, process, index, part, onChange }: { op: Op; process: P
         </>
       );
     case "manual":
-      return <Checklist items={op.checklist} onChange={(checklist) => onChange({ ...op, checklist })} />;
+      return (
+        <>
+          <Checklist items={op.checklist} onChange={(checklist) => onChange({ ...op, checklist })} />
+          <SetsOrigin op={op} process={process} onChange={onChange} />
+        </>
+      );
     case "measure":
       return (
         <>

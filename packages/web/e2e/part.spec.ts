@@ -193,4 +193,54 @@ test.describe.serial("Part view", () => {
     await expect(pv.locator(".pv-row")).toHaveCount(8);
     expect((await processYaml(id)).includes("op60.stem_d * 0.5")).toBe(false);
   });
+  test("a step that sets the setup's work origin: Steps editor, Now bar buttons for that origin, readout warning", async ({ page }) => {
+    await open(page, "dark");
+    let pv = await openPartView(page);
+    await section(page, "Steps");
+    const bar = pv.getByRole("region", { name: "Save steps" });
+    await expect(bar).toContainText(/Saved · v\d+/);
+    const v0 = Number(/v(\d+)/.exec((await bar.textContent()) ?? "")?.[1]);
+    // op20 (a checklist in setup 2, the rotary, work origin 2 / G55): Will sets X and Y there
+    await pv.getByRole("button", { name: /^Move the bar to the rotary chuck/ }).click();
+    const sets = pv.getByRole("group", { name: "Sets the work origin" });
+    await expect(sets).toContainText("Work origin 2 (G55)");
+    await sets.getByRole("checkbox", { name: "X" }).check();
+    await sets.getByRole("checkbox", { name: "Y" }).check();
+    await pv.getByRole("button", { name: "Save steps" }).click();
+    await expect(bar).toContainText(`Saved · v${v0 + 1}`, { timeout: 10000 });
+    expect(await processYaml(id)).toMatch(/setsOrigin:\n\s+- x\n\s+- y/);
+
+    // a run at that step, with work origin 1 (G54) active
+    await wsSend([{ type: "command", line: "G54" }, { type: "command", line: "$G" }, { type: "runCreate", processId: `${id}:main`, quantity: 1, order: "piece_major", name: "e2e origin", startAt: { opId: "op20", earlier: "skipped" } }]);
+    const nowbar = page.getByRole("region", { name: "Now bar" });
+    await expect(nowbar).toContainText("Sets Work origin 2 (G55): X not set · Y not set", { timeout: 10000 });
+    // the Part view collapses the Instrument pane: open it to see the readout
+    const collapsed = page.getByRole("region", { name: "Instrument (collapsed)" });
+    if (await collapsed.isVisible()) await collapsed.getByRole("button").first().click();
+    const mismatch = page.locator(".wo-mismatch");
+    await expect(mismatch).toContainText("uses Work origin 2");
+    await expect(mismatch.getByRole("button", { name: "Use G55" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Zero Z: set Work origin 2 \(G55\) Z to 0 here$/ })).toBeVisible();
+    await page.screenshot({ path: `${OUT}origin-step-dark.png` });
+    // the step's button writes G55 (switching to it), not the active G54
+    await nowbar.getByRole("button", { name: "Set G55 X0 Y0 here…" }).click();
+    await nowbar.getByRole("button", { name: "Yes" }).click();
+    await expect(nowbar).toContainText("X ✓ · Y ✓", { timeout: 10000 });
+    await expect(nowbar.getByRole("button", { name: "Done", exact: true })).toBeVisible();
+    await expect(mismatch).toBeHidden();
+    await page.screenshot({ path: `${OUT}origin-step-set-dark.png` });
+
+    // put things back for the other specs: end the run, untick, save, G54 active
+    const runs = (await (await fetch(`${base()}/api/runs`)).json()) as { id: string; name: string }[];
+    const run = runs.find((r) => r.name === "e2e origin");
+    await wsSend([...(run ? [{ type: "runAbort", runId: run.id }] : []), { type: "command", line: "G54" }, { type: "command", line: "$G" }]);
+    pv = await openPartView(page);
+    await section(page, "Steps");
+    if (!(await pv.getByRole("group", { name: "Sets the work origin" }).isVisible())) await pv.getByRole("button", { name: /^Move the bar to the rotary chuck/ }).click();
+    await pv.getByRole("group", { name: "Sets the work origin" }).getByRole("checkbox", { name: "X" }).uncheck();
+    await pv.getByRole("group", { name: "Sets the work origin" }).getByRole("checkbox", { name: "Y" }).uncheck();
+    await pv.getByRole("button", { name: "Save steps" }).click();
+    await expect(pv.getByRole("region", { name: "Save steps" })).toContainText(`Saved · v${v0 + 2}`, { timeout: 10000 });
+    expect((await processYaml(id)).includes("setsOrigin")).toBe(false);
+  });
 });

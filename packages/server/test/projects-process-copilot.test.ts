@@ -62,6 +62,10 @@ describe("copilot edits a saved process", () => {
     await ok("process_update", { setups: [{ id: "setup2", clearanceZ: -3 }] });
     cur = p.processes.forPart(demo.id)[0]!;
     expect(cur.setups.find((s) => s.id === "setup2")).toMatchObject({ name: "Rotary chuck, dish toward tailstock", clearanceZ: -3 });
+    // a step where Will sets the setup's origin
+    await ok("process_update", { steps: [{ id: "op25", set: { setsOrigin: ["x", "y"] } }] });
+    cur = p.processes.forPart(demo.id)[0]!;
+    expect(cur.ops.find((o) => o.id === "op25")?.setsOrigin).toEqual(["x", "y"]);
     await ok("process_update", { steps: [{ id: "op25", remove: true }] });
     cur = p.processes.forPart(demo.id)[0]!;
     expect(cur.ops.some((o) => o.id === "op25")).toBe(false);

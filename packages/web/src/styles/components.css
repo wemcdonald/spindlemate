@@ -38,16 +38,35 @@
   grid-template-columns: 20px 1fr auto auto;
   align-items: baseline;
   row-gap: 1px;
-  column-gap: 6px;
+  column-gap: 4px;
 }
 /* zero buttons: quiet until armed (first press), then the primary colour for 3 s */
 .dro .zero-btn {
   align-self: baseline;
-  width: 54px;
+  width: 48px;
   padding: 2px 0;
   font-size: 11px;
   white-space: nowrap;
   text-align: center;
+}
+/* the run's step needs another origin than the active one */
+.wo-mismatch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+.wo-mismatch > span {
+  flex: 1 1 180px;
+  min-width: 0;
 }
 .dro-zero-all {
   display: flex;

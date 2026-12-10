@@ -333,7 +333,7 @@ const processPatchFields = {
         set: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe("Op fields to replace, e.g. {title}, {notes}, {checklist}, {file}, {passIf: [{label, expr}]}, {changes: [{target, expr, label}]}, {features}, {setupId}, {requires}. id and kind can't change."),
+          .describe("Op fields to replace, e.g. {title}, {notes}, {checklist}, {file}, {passIf: [{label, expr}]}, {changes: [{target, expr, label}]}, {features}, {setupId}, {requires}, {setsOrigin: [\"x\", \"y\", \"z\"]} (Will sets the setup's work origin on these axes in this step). id and kind can't change."),
         remove: z.boolean().optional().describe("Delete the step"),
       }),
     )

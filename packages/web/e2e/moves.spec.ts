@@ -147,7 +147,7 @@ test("Zero buttons: press twice to set the work origin's axis to 0 here; the Jou
   // armed, then it times out without sending anything
   await zero.click();
   const confirm = page.getByRole("button", { name: /^Confirm: set .* Z to 0 here$/ });
-  await expect(confirm).toHaveText("Set Z0?");
+  await expect(confirm).toHaveText(/^G5[4-9] Z0\?$/);
   await page.screenshot({ path: `${OUT}dro-zero-armed-dark.png` });
   await expect(confirm).toBeHidden({ timeout: 4000 });
   await expect(zRead).toHaveText(before);

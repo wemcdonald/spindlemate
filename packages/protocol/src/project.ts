@@ -215,6 +215,21 @@ interface OpBase {
   notes: string | undefined;
   /** Human names for the values this step produces, by key: { top_z: "Bar top Z" }. Shown first; the key is the detail. */
   labels?: Record<string, string> | undefined;
+  /**
+   * Will sets the step's setup's work origin on these axes during this step (by eye, a jog, a probe).
+   * The Now bar offers buttons that write that origin (not whichever is active) and shows which axes are set.
+   */
+  setsOrigin?: OriginAxis[] | undefined;
+}
+
+export type OriginAxis = "x" | "y" | "z";
+
+/** A step that sets its setup's work origin: which one, and which axes have been set since the step began. */
+export interface OriginNeed {
+  wcs: WcsSlot;
+  setupName: string;
+  axes: OriginAxis[];
+  set: OriginAxis[];
 }
 
 /** Run a G-code file (from the Part repo), after preflight. A human starts it. */
@@ -366,7 +381,7 @@ export interface Run {
 export type HumanRequest =
   /** blockedBy: why it can't start. warnings: what to check first (Start asks to confirm them). */
   | { kind: "start_op"; runId: string; piece: number; opId: string; title: string; blockedBy: string[]; warnings: string[] }
-  | { kind: "checklist"; runId: string; piece: number; opId: string; items: string[] }
+  | { kind: "checklist"; runId: string; piece: number; opId: string; items: string[]; origin?: OriginNeed | undefined }
   | { kind: "measure"; runId: string; piece: number; opId: string; features: ExpectedFeature[] }
   | { kind: "approve_adjust"; runId: string; piece: number; opId: string; diff: OffsetDiff[] }
   | { kind: "align"; runId: string; piece: number; opId: string; round: number; magnitude: number; angleDeg: number | undefined; instruction: string; trend: number[] }

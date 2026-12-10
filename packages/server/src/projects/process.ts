@@ -143,6 +143,8 @@ const base = {
   passIf: z.array(gateSchema).default([]),
   notes: z.string().optional(),
   labels: z.record(ident, z.string().min(1)).optional(),
+  /** Will sets this step's setup's work origin on these axes (Now bar buttons, and checked before a cut). */
+  setsOrigin: z.array(z.enum(["x", "y", "z"])).optional(),
 };
 
 const storedSchema = z.object({
@@ -225,6 +227,7 @@ function toOp(o: OpIn): Op {
     passIf: o.passIf.map(toGate),
     notes: o.notes,
     labels: o.labels,
+    setsOrigin: o.setsOrigin?.length ? [...new Set(o.setsOrigin)] : undefined,
   };
   switch (o.kind) {
     case "cut":
@@ -533,8 +536,9 @@ function planWritesWcs(plan: PlanInput, slot: WcsSlot, setupSlot: WcsSlot): bool
   return false;
 }
 
-/** A probe or adjust op writes `slot` (its setup uses `setupSlot`, which "wcs" refers to). */
-function opWritesWcs(op: Op, slot: WcsSlot, setupSlot: WcsSlot): boolean {
+/** A probe or adjust op writes `slot` (its setup uses `setupSlot`, which "wcs" refers to), or Will sets it in the step (setsOrigin). */
+export function opWritesWcs(op: Op, slot: WcsSlot, setupSlot: WcsSlot): boolean {
+  if (op.setsOrigin?.length && setupSlot === slot) return true;
   if (op.kind === "probe") {
     const z = op.params?.["zeroWcs"];
     if (typeof z === "string" && (z.toUpperCase() === slot || (z.toLowerCase() === "wcs" && setupSlot === slot))) return true;
@@ -625,6 +629,7 @@ export function validateProcess(p: Process): void {
   for (const [i, op] of p.ops.entries()) {
     const where = stepWhere(i, op.id, op.title);
     const add = (field: string | undefined, text: string) => issues.push({ where, opId: op.id, setupId: op.setupId, field, text });
+    if (op.setsOrigin?.length && !op.setupId) add("setsOrigin", "It sets a work origin, but it has no setup, so there's no origin to set. Give it a setup.");
     const laterOrMissing = (ref: string): string => {
       const j = allOps.get(ref);
       return j === undefined ? `there's no step ${ref}` : j === i ? `${ref} is this step` : `${ref} is step ${j + 1}, which comes later`;
@@ -729,6 +734,7 @@ function opOut(op: Op): unknown {
     passIf: op.passIf.map((g) => (g.label === g.expr ? g.expr : { label: g.label, expr: g.expr })),
     notes: op.notes,
     labels: op.labels && Object.keys(op.labels).length ? op.labels : undefined,
+    setsOrigin: op.setsOrigin?.length ? op.setsOrigin : undefined,
   };
   switch (op.kind) {
     case "cut":

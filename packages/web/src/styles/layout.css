@@ -366,6 +366,11 @@ body.resizing-y * {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.nb-note {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
 .nb-why {
   font-size: 12px;
   color: var(--accent);
