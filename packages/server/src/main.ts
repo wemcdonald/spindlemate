@@ -321,7 +321,8 @@ const shutdownWaitMs = Number(env["SHUTDOWN_WAIT_S"] ?? 600) * 1000;
 const busyReasons = (): string[] => {
   const out: string[] = [];
   const plan = plans.active;
-  if (plan?.status === "running") out.push(`plan "${plan.title}" is running a step`);
+  // A step only watching a file the machine plays doesn't hold the stop: the plan re-attaches after.
+  if (plan?.status === "running" && !plans.watchingFile) out.push(`plan "${plan.title}" is running a step`);
   const job = jobs.state;
   if (job.phase === "uploading" || job.phase === "starting") out.push(`${job.path ?? "a file"} is ${job.phase === "uploading" ? "uploading to" : "starting on"} the machine`);
   if (copilot.busyCount > 0) out.push(`the copilot is answering (${copilot.busyCount} conversation${copilot.busyCount > 1 ? "s" : ""})`);

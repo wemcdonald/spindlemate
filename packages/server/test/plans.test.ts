@@ -542,6 +542,78 @@ describe("PlanService", () => {
     expect(driver.sent.slice(sent)).toContain("G53 G0 Z-21");
   });
 
+  describe("a step playing a file when the server stopped", () => {
+    const rough = { title: "rough", summary: "", steps: [{ description: "Rough", gcode: ["G54", "play /sd/gcodes/rough.nc"] }, { description: "after", gcode: ["G0 X1"] }] };
+    /** The plan as saved by a server that died while step 1's file played. */
+    const diedMidFile = async (svc: PlanService, store: Store) => {
+      const p = await svc.submit(rough, "copilot");
+      const mid = JSON.parse(JSON.stringify(p)) as Plan;
+      mid.status = "running";
+      mid.current = 0;
+      mid.steps[0]!.status = "running";
+      mid.steps[0]!.startedAt = Date.now();
+      store.db.prepare("UPDATE plans SET status = ?, json = ? WHERE id = ?").run(mid.status, JSON.stringify(mid), mid.id);
+      return p.id;
+    };
+
+    it("doesn't hold up a stop once the file plays", async () => {
+      const { svc, driver } = setup();
+      driver.onLine = (l) => {
+        if (l.startsWith("play ")) driver.progress = { lines: 10, percent: 5, elapsedSec: 1, extra: [] };
+      };
+      const p = await svc.submit(rough, "copilot");
+      await svc.approve(p.id);
+      await until(() => p.steps[0]!.status === "running" && driver.progress !== undefined);
+      await until(() => svc.watchingFile);
+      driver.progress = undefined;
+      await until(() => p.status === "done");
+      expect(svc.watchingFile).toBe(false);
+    });
+
+    it("re-attaches and watches it end, sends nothing again, then waits before the next step", async () => {
+      const { svc, store, driver } = setup();
+      const id = await diedMidFile(svc, store);
+      driver.progress = { lines: 500, percent: 40, elapsedSec: 600, extra: [] };
+      const sent = driver.sent.length;
+      const svc2 = restart(svc, driver, store);
+      const back = svc2.get(id)!;
+      expect(back.status).toBe("running");
+      expect(back.steps[0]!.status).toBe("running");
+      await until(() => svc2.watchingFile);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(back.status).toBe("running");
+      driver.progress = undefined; // the file ended
+      await until(() => back.status === "paused");
+      expect(back.steps[0]!.status).toBe("done");
+      expect(back.pause).toMatchObject({ kind: "restarted", step: 1, partial: false });
+      expect(back.pause?.kind === "restarted" && back.pause.message).toMatch(/played its file to the end after the server restarted\. Continue to run step 2 \(after\)/);
+      expect(driver.sent.slice(sent)).toEqual([]);
+      svc2.continue(id);
+      await until(() => back.status === "done");
+      expect(driver.sent.slice(sent)).toContain("G0 X1");
+      expect(driver.sent.slice(sent).some((l) => l.startsWith("play"))).toBe(false);
+    });
+
+    it("a file that ended unseen says so; one stopped by an alarm fails the plan", async () => {
+      const { svc, store, driver } = setup();
+      const id = await diedMidFile(svc, store);
+      const sent = driver.sent.length;
+      const back = restart(svc, driver, store).get(id)!;
+      await until(() => back.status === "paused");
+      expect(back.pause?.kind === "restarted" && back.pause.message).toMatch(/ended while the server was restarting, so the server didn't see how\. Check the part\. Then Continue to run step 2/);
+      expect(driver.sent.slice(sent)).toEqual([]);
+
+      const id2 = await diedMidFile(svc, store);
+      store.db.prepare("UPDATE plans SET status = 'aborted' WHERE id = ?").run(id);
+      driver.state = "Alarm";
+      driver.haltReason = 10;
+      const failed = restart(svc, driver, store).get(id2)!;
+      await until(() => failed.status === "failed");
+      expect(failed.message).toMatch(/Step 1: the machine is in alarm 10; its file stopped while the server was restarting/);
+      expect(driver.sent.slice(sent)).toEqual([]);
+    });
+  });
+
   it("after a restart, proposed plans still wait for approval, and Cancel ends a restarted plan without touching the machine", async () => {
     const { svc, store, driver } = setup();
     const proposed = await svc.submit(zProbe, "copilot");

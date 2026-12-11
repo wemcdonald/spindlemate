@@ -103,6 +103,15 @@ class Interrupt extends Error {
 const sourceOf = (s: PlanSource): CommandSource => (s === "ui" ? "ui" : s);
 
 /**
+ * A step whose last line starts a file (`play`). Once the file is playing, the step only waits for
+ * it to end, and the machine plays it on its own: a restart re-attaches instead of sending it again.
+ */
+export function playsFileLast(step: Pick<PlanStep, "gcode">): boolean {
+  const lines = step.gcode.map((l) => l.trim()).filter((l) => l !== "");
+  return lines.length > 0 && /^play\b/i.test(lines[lines.length - 1]!);
+}
+
+/**
  * A step that only reads (every finding is "read", or nothing but auto no-ops such as modal words or
  * accessory switches) may run while the link is stale; anything else moves or writes and must not
  * (brief section 8: no motion on stale state).
@@ -185,6 +194,17 @@ export class PlanService extends EventEmitter<PlanEvents> {
   get active(): Plan | undefined {
     return this.running ? this.plans.get(this.running) : undefined;
   }
+  /**
+   * The running plan's step only waits for a file the machine is playing (see playsFileLast). The
+   * server can stop then: after a restart the plan re-attaches to the file and watches it end.
+   */
+  get watchingFile(): boolean {
+    const plan = this.active;
+    if (plan?.status !== "running" || plan.current === undefined) return false;
+    const step = plan.steps[plan.current];
+    return step !== undefined && step.status === "running" && step.startedAt !== undefined && playsFileLast(step) && this.deps.driver.lastStatus?.progress !== undefined;
+  }
+
 
   get(id: string): Plan | undefined {
     return this.plans.get(id) ?? this.load(id);
@@ -751,6 +771,21 @@ export class PlanService extends EventEmitter<PlanEvents> {
       return;
     }
     const step = plan.steps[pause.step];
+    if (pause.kind === "restarted" && pause.partial && step && playsFileLast(step)) {
+      // The step had sent its file, which plays on without the server: watch it end, don't send it again.
+      plan.status = "running";
+      plan.pause = undefined;
+      plan.current = pause.step;
+      step.status = "running";
+      step.error = undefined;
+      this.running = plan.id;
+      this.stopRequested = false;
+      this.confirmed.set(plan.id, new Set());
+      this.deps.store.log("server", "plan.restored", { id: plan.id, reattach: pause.step });
+      this.update(plan);
+      void this.reattachFile(plan, step);
+      return;
+    }
     if (pause.kind === "restarted" && step) {
       step.status = "pending";
       if (pause.partial) step.error = "Interrupted by a server restart";
@@ -764,6 +799,55 @@ export class PlanService extends EventEmitter<PlanEvents> {
     this.deps.store.log("server", "plan.restored", { id: plan.id, pause });
     this.update(plan);
     void this.resumeRestored(plan);
+  }
+
+  /**
+   * After a restart, a step whose file was playing: wait for the machine to report, watch the file
+   * to its end if it still plays, then pause before the next step (a restored plan never moves the
+   * machine on its own). A file that already ended is reported as unseen, for Will to check the part.
+   */
+  private async reattachFile(plan: Plan, step: PlanStep): Promise<void> {
+    const n = step.index + 1;
+    try {
+      const first = await this.statusAfterRestart(plan);
+      if (first.state === "Alarm") throw new Error(`Step ${n}: the machine is in alarm${first.haltReason !== undefined ? ` ${first.haltReason}` : ""}; its file stopped while the server was restarting`);
+      const seen = first.progress !== undefined || first.state !== "Idle";
+      if (seen) await this.waitIdleThroughHolds(plan, step);
+      step.status = "done";
+      step.finishedAt = Date.now();
+      this.deps.store.log(plan.source, "plan.step.done", { id: plan.id, step: step.index, reattached: true, ended: seen ? "watched" : "unseen" });
+      const unseen = `The file from step ${n} ended while the server was restarting, so the server didn't see how. Check the part.`;
+      const next = plan.steps[step.index + 1];
+      if (!next) {
+        this.finish(plan, "done", seen ? undefined : unseen);
+        this.emit("notify", seen ? "success" : "warning", `Plan finished: ${plan.title}`, seen ? undefined : unseen);
+        return;
+      }
+      plan.current = next.index;
+      const message = seen
+        ? `Step ${n} played its file to the end after the server restarted. Continue to run step ${next.index + 1} (${next.description}).`
+        : `${unseen} Then Continue to run step ${next.index + 1} (${next.description}).`;
+      await this.pauseFor(plan, { kind: "restarted", step: next.index, partial: false, message });
+      this.skipRestarted = false;
+      await this.loop(plan, next.index);
+    } catch (e) {
+      if (plan.status === "aborted") return;
+      const msg = e instanceof Interrupt ? (e.fail ?? (e.pause && "message" in e.pause ? `Step ${n}: ${e.pause.message}` : "interrupted")) : e instanceof Error ? e.message : String(e);
+      this.finish(plan, "failed", msg);
+      this.emit("notify", "error", `Plan failed: ${plan.title}`, msg);
+    }
+  }
+
+  /** The first status from the machine after now (it may still be connecting after a restart). */
+  private async statusAfterRestart(plan: Plan): Promise<MachineStatus> {
+    const since = Date.now();
+    for (;;) {
+      this.checkStop(plan);
+      const st = this.deps.driver.lastStatus;
+      const at = this.deps.driver.statusAt;
+      if (this.deps.driver.connection === "connected" && st && at !== undefined && at >= since) return st;
+      await this.nextStatus();
+    }
   }
 
   /** Wait for Will's Continue (or Skip), then carry on in the normal loop. */
