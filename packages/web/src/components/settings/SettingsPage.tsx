@@ -5,7 +5,6 @@ import { useCuttingTools } from "../../cuttingTools.ts";
 import { CuttingToolsSection } from "../tools/CuttingToolsSection.tsx";
 import { closeSettings, openSettings, useUi, type SettingsSection } from "../../ui.ts";
 import { Icon } from "../shell/icons.tsx";
-import { StopButton } from "../shell/TopBar.tsx";
 import { CopilotSettings, copilotStatus } from "./CopilotSettings.tsx";
 import { AccountSection, CameraSection, FeaturesSection, MachineSection, McpSection, RotarySection, SafetySection } from "./sections.tsx";
 
@@ -132,7 +131,6 @@ export function SettingsPage({ phone }: { phone: boolean }) {
             <Nav active={undefined} statuses={statuses} />
           </>
         )}
-        <StopButton className="mstop" />
       </main>
     );
   }

@@ -5,9 +5,9 @@ import { NowBar } from "./components/shell/NowBar.tsx";
 import { ConceptHost } from "./components/shell/Overlays.tsx";
 import { AddToolHost } from "./components/tools/AddToolDialog.tsx";
 import { Palette } from "./components/shell/Palette.tsx";
-import { PhoneMain } from "./components/shell/Phone.tsx";
+import { PhoneMain, PhoneNav } from "./components/shell/Phone.tsx";
 import { TopBar } from "./components/shell/TopBar.tsx";
-import { useViewport } from "./components/shell/useViewport.ts";
+import { useHideOnScroll, useKeyboardInset, useViewport } from "./components/shell/useViewport.ts";
 import { Workspace } from "./components/shell/Workspace.tsx";
 import { SettingsPage } from "./components/settings/SettingsPage.tsx";
 import { Toasts } from "./components/Toasts.tsx";
@@ -50,20 +50,25 @@ export function App() {
   useGlobalKeys();
   const settingsOpen = useUi((s) => s.settingsOpen);
   const session = useStore((s) => s.session);
-  const { mode } = useViewport();
+  const { mode, landscape } = useViewport();
+  const phone = mode === "phone";
+  const keyboard = useKeyboardInset(phone);
+  const scrolled = useHideOnScroll(phone && !landscape);
   if (!session) return <div className="login dim">Connecting…</div>;
   if (session.authRequired && !session.loggedIn) return <LoginScreen />;
-  const phone = mode === "phone";
+  const cls = ["app", phone && "is-phone", phone && landscape && "is-landscape", phone && (keyboard || scrolled) && "tabs-hidden", keyboard && "kb-open"].filter(Boolean).join(" ");
   return (
-    <div className={`app ${phone ? "is-phone" : ""}`}>
-      <TopBar phone={phone} />
+    <div className={cls}>
+      {/* phone: the Now bar line is the top bar (machine state, what's waiting, STOP, a menu) */}
+      {!phone && <TopBar />}
       <PasswordBanner />
-      <NowBar phone={phone} />
+      <NowBar phone={phone} landscape={landscape} />
       {settingsOpen && <SettingsPage phone={phone} />}
       {/* kept mounted under Settings so unsaved edits and the copilot's draft survive */}
       <div className="app-body" hidden={settingsOpen}>
         {phone ? <PhoneMain /> : <Workspace mode={mode} />}
       </div>
+      {phone && <PhoneNav landscape={landscape} />}
       <ConceptHost />
       <AddToolHost />
       <Toasts />

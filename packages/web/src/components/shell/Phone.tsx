@@ -2,7 +2,7 @@ import { workOriginName } from "@mc/protocol";
 import { useRef } from "react";
 import { useLive } from "../../live.ts";
 import { useStore } from "../../store.ts";
-import { useUi, type MobileTab } from "../../ui.ts";
+import { closeSettings, useUi, type MobileTab } from "../../ui.ts";
 import { fmt3 } from "../../util.ts";
 import { BedCanvas } from "../bed/BedCanvas.tsx";
 import { BedControls } from "../bed/BedControls.tsx";
@@ -14,7 +14,7 @@ import { JobCard } from "../job/JobStrip.tsx";
 import { OtherBody, OtherTabsHeader } from "../other/OtherPane.tsx";
 import { Icon } from "./icons.tsx";
 import { SheetHost } from "./Overlays.tsx";
-import { StopButton } from "./TopBar.tsx";
+import { Band, StopButton } from "./TopBar.tsx";
 import { useCopilotUnread } from "./Workspace.tsx";
 
 /** Bed bottom sheet: XYZ at a glance; swipe up (or tap) for a jog pad over the bed. */
@@ -78,10 +78,9 @@ const NAV: [MobileTab, string, () => JSX.Element][] = [
   ["more", "More", Icon.more],
 ];
 
-/** Phone (<820 px): one section at a time, bottom nav, floating STOP (P9). */
+/** Phone (<820 px, or a phone on its side): one section at a time; STOP is in the Now bar line or the rail. */
 export function PhoneMain() {
   const m = useUi((s) => s.mobile);
-  const unread = useUi((s) => s.copilotUnread);
   useCopilotUnread(m === "copilot");
   return (
     <>
@@ -114,7 +113,7 @@ export function PhoneMain() {
               <CopilotHeader />
             </div>
             <div className="body copilot-body">
-              <CopilotBody inlineStop />
+              <CopilotBody />
             </div>
           </section>
         )}
@@ -130,16 +129,42 @@ export function PhoneMain() {
         )}
       </main>
       <SheetHost right={undefined} phone />
-      {m !== "copilot" && <StopButton className="mstop" />}
-      <nav className="mnav" aria-label="Sections">
-        {NAV.map(([id, label, Ico]) => (
-          <button key={id} className={m === id ? "on" : ""} title={`Go to ${label}`} aria-current={m === id ? "page" : undefined} onClick={() => useUi.setState({ mobile: id })}>
+    </>
+  );
+}
+
+/**
+ * The sections, as icons along the bottom (they slide away while a page scrolls down, and while the
+ * keyboard is up), or on its side as a rail down the left with the machine's state at the top and
+ * STOP at the foot.
+ */
+export function PhoneNav({ landscape }: { landscape: boolean }) {
+  const m = useUi((s) => s.mobile);
+  const settingsOpen = useUi((s) => s.settingsOpen);
+  const unread = useUi((s) => s.copilotUnread);
+  return (
+    <nav className={`mnav ${landscape ? "rail" : ""}`} aria-label="Sections">
+      {landscape && <Band />}
+      {NAV.map(([id, label, Ico]) => {
+        const on = m === id && !settingsOpen;
+        return (
+          <button
+            key={id}
+            className={on ? "on" : ""}
+            title={label}
+            aria-label={label}
+            aria-current={on ? "page" : undefined}
+            onClick={() => {
+              if (settingsOpen) closeSettings();
+              useUi.setState({ mobile: id });
+            }}
+          >
             <Ico />
-            {label}
             {id === "copilot" && unread && <span className="unread" aria-label="unread" />}
           </button>
-        ))}
-      </nav>
-    </>
+        );
+      })}
+      {landscape && <StopButton className="rstop" />}
+    </nav>
   );
 }

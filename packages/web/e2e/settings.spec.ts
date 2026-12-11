@@ -26,7 +26,8 @@ async function open(page: Page, theme: "dark" | "light" = "dark"): Promise<void>
     }
   }, theme);
   await page.goto(base());
-  await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
+  // the phone has no Live pill while something waits: its state chip says the link is live instead
+  await expect(page.locator(".live-pill", { hasText: /Live/ }).or(page.locator(".nowbar.phone .stateband:not(.tone-off):not(.is-stale)")).first()).toBeVisible({ timeout: 20000 });
 }
 
 const aiNow = async (page: Page) => ((await (await page.request.get(`${base()}/api/settings`)).json()) as PublicSettings).ai;
@@ -129,17 +130,18 @@ test("plan approval sits under Copilot → Safety, for every plan; the side tabs
   await expect(settings.getByRole("heading", { name: "Access", level: 1 })).toBeVisible();
 });
 
-test("phone: the gear opens the list of sections, then a section; the floating STOP stays", async ({ page }) => {
+test("phone: Settings (in the ⋯ menu) opens the list of sections, then a section; STOP stays on top", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page);
+  await page.getByRole("button", { name: "Machine, search and settings" }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("main", { name: "Settings" });
   await expect(settings.getByRole("heading", { name: "Settings" })).toBeVisible();
-  await expect(page.locator(".set-page .mstop")).toBeVisible();
+  await expect(page.locator(".nowbar.phone .lstop")).toBeVisible();
   await page.screenshot({ path: `${OUT}settings-phone-list-dark.png` });
   await settings.getByRole("button", { name: /^Copilot/ }).click();
   await expect(settings.getByRole("heading", { name: "Copilot", level: 1 })).toBeVisible();
-  await expect(page.locator(".set-page .mstop")).toBeVisible();
+  await expect(page.locator(".nowbar.phone .lstop")).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
   await page.screenshot({ path: `${OUT}settings-phone-copilot-dark.png` });

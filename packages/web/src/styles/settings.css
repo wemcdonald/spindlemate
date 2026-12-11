@@ -380,9 +380,6 @@
 .set-page.phone .set-sec h1 {
   font-size: 20px;
 }
-.app.is-phone .set-page .mstop {
-  bottom: calc(14px + env(safe-area-inset-bottom));
-}
 @media (max-width: 1100px) {
   .set-main {
     padding: 18px 20px 60px;

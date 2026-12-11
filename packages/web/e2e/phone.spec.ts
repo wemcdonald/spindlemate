@@ -80,20 +80,39 @@ for (const size of [
     const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     await page.goto(base());
-    await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
-    await page.waitForTimeout(1500);
+    const landscape = size.width > size.height;
+    await expect(page.locator(landscape ? ".mnav.rail .stateband" : ".nowbar.phone .stateband")).toContainText(/IDLE/, { timeout: 20000 });
+    await page.waitForTimeout(1000);
+    // one line on top (no separate top bar); STOP in it, or at the foot of the rail on its side
+    await expect(page.locator("header.top")).toHaveCount(0);
+    await expect(page.locator(landscape ? ".mnav.rail .stop" : ".nowbar.phone .stop")).toBeVisible();
     await page.screenshot({ path: `${OUT}/phone-${size.name}.png` });
     expect(await overflowing(page)).toEqual([]);
-    const line = page.locator(".nb-line");
-    if (await line.isVisible().catch(() => false)) {
-      // the opened sheet: details, the Part and its steps, everything else waiting
-      await line.click();
-      await expect(page.locator(".nb-sheet")).toBeVisible();
-      await page.screenshot({ path: `${OUT}/phone-${size.name}-open.png` });
-      expect(await overflowing(page)).toEqual([]);
-      await page.locator(".mnav button", { hasText: "Copilot" }).click();
-      expect(await overflowing(page)).toEqual([]);
+    const tab = (name: string) => page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name, exact: true });
+    if (!landscape) {
+      // the tabs slide away while the page scrolls down, and come back scrolling up
+      const body = page.locator(".phone-main .instrument-body");
+      await body.evaluate((el) => el.scrollBy(0, 300));
+      await expect(page.locator(".app.tabs-hidden")).toHaveCount(1);
+      await page.waitForTimeout(100);
+      await body.evaluate((el) => el.scrollBy(0, -100));
+      await expect(page.locator(".app.tabs-hidden")).toHaveCount(0);
     }
+    // the opened sheet: details, the Part and its steps, everything else waiting
+    await page.locator(".nb-line").click();
+    await expect(page.locator(".nb-sheet")).toBeVisible();
+    await page.screenshot({ path: `${OUT}/phone-${size.name}-open.png` });
+    expect(await overflowing(page)).toEqual([]);
+    await page.locator(".nb-line").click();
+    await tab("Copilot").click();
+    await expect(page.getByRole("textbox", { name: "Message the copilot" })).toBeVisible();
+    await page.screenshot({ path: `${OUT}/phone-${size.name}-copilot.png` });
+    expect(await overflowing(page)).toEqual([]);
+    // the ⋯ menu holds the rest of the top bar
+    await page.getByRole("button", { name: "Machine, search and settings" }).click();
+    await expect(page.getByRole("button", { name: "Search and commands" })).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${OUT}/phone-${size.name}-menu.png` });
     await ctx.close();
   });
 }

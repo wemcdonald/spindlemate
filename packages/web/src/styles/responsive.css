@@ -30,40 +30,144 @@
 }
 
 /* ---------- phone ---------- */
-.mnav,
-.mstop {
+.mnav {
   display: none;
 }
 
-.app.is-phone .top {
-  gap: 8px;
-  padding-right: 8px;
+/* The app fills what the on-screen keyboard leaves (--vv-h from useKeyboardInset), so whatever
+   sits at its foot, like the copilot's message box, stays above the keyboard. */
+.app.is-phone {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vv-h, 100dvh);
 }
-.app.is-phone .stateband {
+/* while typing, the password banner only stays if it's what you're typing into */
+.app.kb-open .banner:not(:focus-within) {
+  display: none;
+}
+
+/* the Now bar line is the top bar: state, what's waiting and its button, STOP, ⋯ */
+.nowbar.phone {
+  min-height: 44px;
+  padding: 0 6px 0 0;
+  padding-top: env(safe-area-inset-top);
+  gap: 6px;
+  flex-wrap: wrap;
+  z-index: 30;
+}
+.nowbar.phone .stateband {
+  align-self: stretch;
   min-width: 0;
-  max-width: 116px;
-  padding: 0 10px;
+  max-width: 84px;
+  padding: 0 8px;
+  margin-top: calc(-1 * env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
 }
-.app.is-phone .stateband b {
-  font-size: 11.5px;
+.nowbar.phone .stateband b {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.nowbar.phone .stateband small {
+  max-width: 70px;
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-line.idle {
+  cursor: default;
+}
+/* portrait is tight: the state chip already says how urgent it is, and the question gets two lines */
+.app.is-phone:not(.is-landscape) .nowbar.phone .nb-line .ic {
+  display: none;
+}
+.app.is-phone:not(.is-landscape) .nowbar.phone .nb-line {
+  padding-left: 6px;
+}
+.app.is-phone:not(.is-landscape) .nowbar.phone .nb-line:not(.open) .nb-title {
   white-space: normal;
-}
-.app.is-phone .stateband small {
-  max-width: 100px;
-  font-size: 10px;
-}
-.app.is-phone .ident span {
-  display: none;
-}
-.app.is-phone .ident b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-size: 12.5px;
-  max-width: 110px;
+  line-height: 1.25;
 }
-.app.is-phone .live-pill {
+.nb-line.idle .live-pill {
+  flex: none;
+}
+.nowbar.phone .iconbtn {
+  padding: 5px 6px;
+  flex: none;
+}
+.stop.lstop {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  border-radius: 7px;
+}
+.pm-btn {
+  position: relative;
+}
+.pm-btn.flag::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.phone-menu .pm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 8px;
+  min-width: 240px;
+  max-width: calc(100vw - 32px);
+}
+.pm-id {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pm-id .ident {
   min-width: 0;
 }
-.app.is-phone .ailock .pill {
-  display: none;
+.pm-id .ident span {
+  display: block;
+}
+.pm-pills {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.pm-pills .ailock .pill {
+  display: inline-flex;
+}
+.pm-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.pm-acts button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-start;
+  border: 0;
+  background: transparent;
+  padding: 9px 6px;
+  text-align: left;
 }
 
 .phone-main {
@@ -71,7 +175,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(var(--mnav-h) + env(safe-area-inset-bottom));
 }
 .phone-main > .pane {
   flex: 1;
@@ -84,33 +187,12 @@
 .phone-main .pane-copilot .pane-h .cp-head {
   justify-content: flex-end;
 }
-.phone-main .instrument-body {
-  padding-bottom: 84px; /* room for the floating STOP */
-}
 .phone-main .dro .w {
   font-size: 36px;
 }
-.phone-main .composer:not(:has(.cstop)) {
-  padding-right: 86px; /* keep Send clear of the floating STOP */
-}
-/* Copilot tab: STOP sits beside the message box, no taller than it, instead of floating over the chat */
-.composer:has(.cstop) {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-.composer:has(.cstop) .box {
-  flex: 1;
-  min-width: 0;
-}
-.stop.cstop {
-  height: 46px;
-  padding: 0 14px;
-  letter-spacing: 0.12em;
-  font-size: 12px;
-}
-.phone-main .mdi {
-  padding-right: 86px;
+/* room to see what you type, but the conversation keeps most of the screen */
+.app.is-phone .box textarea {
+  max-height: calc(var(--vv-h, 100dvh) * 0.4);
 }
 .app.is-phone .quick {
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -119,31 +201,43 @@
   font-size: 11px;
 }
 
+/* tabs: icons along the bottom, in the page's flow; they slide away while a page scrolls down
+   or the keyboard is up */
 .app.is-phone .mnav {
   display: flex;
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  flex: none;
   height: calc(var(--mnav-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--s1);
   border-top: 1px solid var(--line);
+  overflow: hidden;
+  transition: height 0.18s ease;
   z-index: 40;
+}
+.app.is-phone.tabs-hidden .mnav:not(.rail) {
+  height: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app.is-phone .mnav {
+    transition: none;
+  }
 }
 .mnav button {
   flex: 1;
   border: 0;
   background: transparent;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  font-size: 11px;
   color: var(--dim);
   border-radius: 0;
   position: relative;
+}
+.mnav button svg {
+  width: 22px;
+  height: 22px;
 }
 .mnav button.on {
   color: var(--accent);
@@ -153,19 +247,52 @@
   top: 8px;
   right: calc(50% - 18px);
 }
-.app.is-phone .mstop {
-  display: block;
+
+/* on its side: the tabs are a rail down the left, with the state at the top and STOP at the foot */
+.app.is-phone.is-landscape {
+  padding-left: calc(var(--rail-w) + env(safe-area-inset-left));
+}
+.app.is-phone .mnav.rail {
   position: fixed;
-  right: 14px;
-  bottom: calc(var(--mnav-h) + 14px + env(safe-area-inset-bottom));
-  z-index: 70;
-  width: 64px;
-  height: 64px;
+  left: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vv-h, 100dvh);
+  width: calc(var(--rail-w) + env(safe-area-inset-left));
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: env(safe-area-inset-top) 0 calc(6px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  border-top: 0;
+  border-right: 1px solid var(--line);
+}
+.mnav.rail .stateband {
+  flex: none;
+  min-width: 0;
+  padding: 6px 2px;
+  text-align: center;
+  align-items: center;
+}
+.mnav.rail .stateband b {
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+.mnav.rail .stateband small {
+  display: none;
+}
+.mnav.rail button {
+  flex: none;
+  height: 44px;
+}
+.mnav.rail .stop.rstop {
+  flex: none;
+  background: var(--bad);
+  color: #fff;
+  margin: auto 6px 0;
+  height: 40px;
   padding: 0;
-  border-radius: 50%;
-  letter-spacing: 0.12em;
-  font-size: 12px;
-  box-shadow: 0 10px 24px -8px #ff4d4faa;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  border-radius: 8px;
 }
 
 /* bed bottom sheet (phone only) */
@@ -176,7 +303,7 @@
   display: block;
   position: absolute;
   left: 10px;
-  right: 86px;
+  right: 10px;
   bottom: 10px;
   z-index: 5;
   background: var(--s2);
@@ -249,7 +376,7 @@
 }
 .app.is-phone .toasts {
   top: auto;
-  bottom: calc(var(--mnav-h) + 90px);
+  bottom: calc(var(--mnav-h) + 12px + env(safe-area-inset-bottom));
   right: 10px;
   width: calc(100vw - 20px);
 }
@@ -257,23 +384,18 @@
   grid-template-columns: 1fr;
 }
 
-/* draft sheet: the whole screen under the top bar; the floating STOP (z 70) stays above it */
+/* draft sheet: the whole screen under the Now bar line, which keeps STOP in reach */
 .sheet-host.phone {
   position: fixed;
-  inset: var(--top-h) 0 0 0;
-  z-index: 60;
+  inset: calc(var(--attn-h, 44px) + var(--vv-top, 0px)) 0 0 0;
+  z-index: 45;
   border-right: 0;
   box-shadow: none;
-  padding-bottom: 96px;
+  padding-bottom: 16px;
 }
 .popover.full {
   width: auto;
 }
 .app.is-phone .pane-bed > .job-card {
   margin-bottom: 0;
-}
-
-/* Let scrolled content clear the floating STOP so it never permanently covers a control. */
-.app.is-phone .phone-main .body:not(.bed-body):not(.copilot-body) {
-  padding-bottom: 96px;
 }

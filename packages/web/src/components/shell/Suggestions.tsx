@@ -112,14 +112,15 @@ function NoSuggestions({ onDone }: { onDone: () => void }) {
 }
 
 /** Top-bar lightbulb with a count; its popover shows the newest suggestion. Hidden when suggestions are off. */
-export function SuggestionsBulb() {
+/** `onlyWhenAny`: the phone's crowded line shows the bulb only while there's a suggestion. */
+export function SuggestionsBulb({ onlyWhenAny }: { onlyWhenAny?: boolean } = {}) {
   const enabled = useStore((s) => s.settings?.features.suggestions !== false);
   const list = useProjectStore((s) => s.suggestions);
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
-  if (!enabled) return null;
   const top = list[0];
   const n = list.length;
+  if (!enabled || (onlyWhenAny && n === 0 && !open)) return null;
   const close = () => setOpen(false);
   return (
     <>

@@ -14,6 +14,8 @@ import { RunFileButton } from "../job/RunFile.tsx";
 import { Popover, useEscape } from "./Popover.tsx";
 import { ActionButton, attentionItems, type AttentionItem } from "./Attention.tsx";
 import { Icon } from "./icons.tsx";
+import { SuggestionsBulb } from "./Suggestions.tsx";
+import { Band, LivePill, PhoneMenu, StopButton } from "./TopBar.tsx";
 import "../run/run.css";
 
 /**
@@ -442,38 +444,56 @@ function DesktopBar() {
   );
 }
 
-/** Phone: one line (the question and its main button); tap it for details, progress and the queue. */
-function PhoneBar() {
+/**
+ * Phone: the top bar and the Now bar in one line. The machine's state, the question waiting and its
+ * main button, STOP, and ⋯ for the rest of the top bar. Tap the question for details, progress and
+ * the queue. On its side the phone has a rail on the left with the state and STOP instead.
+ */
+function PhoneBar({ landscape }: { landscape: boolean }) {
   const s = useStore();
   const partId = useProjectStore((x) => x.openPartId);
+  const name = useStore((x) => x.identity?.name ?? x.identity?.host ?? "No machine");
   const items = attentionItems(s);
   const [open, setOpen] = useState(false);
-  const ref = useBarHeight(items.length > 0);
+  const ref = useBarHeight(true);
   useEscape(open, () => setOpen(false));
   const top = items[0];
-  if (!top) return null;
-  const primary = top.actions.find((a) => a.kind === "primary") ?? top.actions[0];
+  const primary = top ? (top.actions.find((a) => a.kind === "primary") ?? top.actions[0]) : undefined;
   const more = items.slice(1);
+  const shown = open && top !== undefined;
   return (
-    <div ref={ref} className={`nowbar phone lvl-${top.level}`} role="region" aria-label="Now bar" aria-live={top.level === "bad" ? "assertive" : "polite"}>
-      <button className={`nb-line${open ? " open" : ""}`} aria-expanded={open} title={open ? "Hide details" : "Show details"} onClick={() => setOpen(!open)}>
-        <span className="ic" aria-hidden="true">
-          {top.level === "info" ? "i" : "!"}
-        </span>
-        <b className="nb-title">{top.title}</b>
-        {more.length > 0 && <span className="chip more">+{more.length}</span>}
-        <span className="nb-chev" aria-hidden="true">
-          {open ? "▴" : "▾"}
-        </span>
-      </button>
-      {!open && primary && !top.read && <ActionButton a={primary} />}
-      {!open && top.read && (
+    <div ref={ref} className={`nowbar phone lvl-${top?.level ?? "idle"}`} role="region" aria-label="Now bar" aria-live={top?.level === "bad" ? "assertive" : "polite"}>
+      {!landscape && <Band />}
+      {top ? (
+        <button className={`nb-line${shown ? " open" : ""}`} aria-expanded={shown} title={shown ? "Hide details" : "Show details"} onClick={() => setOpen(!open)}>
+          <span className="ic" aria-hidden="true">
+            {top.level === "info" ? "i" : "!"}
+          </span>
+          <b className="nb-title">{top.title}</b>
+          {more.length > 0 && <span className="chip more">+{more.length}</span>}
+          <span className="nb-chev" aria-hidden="true">
+            {shown ? "▴" : "▾"}
+          </span>
+        </button>
+      ) : (
+        <div className="nb-line idle">
+          <b className="nb-title" title={name}>
+            {name}
+          </b>
+          <LivePill compact />
+        </div>
+      )}
+      {top && !shown && primary && !top.read && <ActionButton a={primary} />}
+      {top && !shown && top.read && (
         <button className="small" onClick={() => setOpen(true)} title="Read it first: the buttons are inside">
           Read
         </button>
       )}
-      {top.progress && !open && <i className="nb-pbar" style={{ width: `${top.progress.pct}%` }} aria-hidden="true" />}
-      {open && (
+      <SuggestionsBulb onlyWhenAny />
+      {!landscape && <StopButton className="lstop" />}
+      <PhoneMenu />
+      {top?.progress && !shown && <i className="nb-pbar" style={{ width: `${top.progress.pct}%` }} aria-hidden="true" />}
+      {shown && (
         <div className="nb-sheet">
           <ItemText it={top} noTitle />
           {top.progress && (
@@ -502,6 +522,6 @@ function PhoneBar() {
   );
 }
 
-export function NowBar({ phone }: { phone: boolean }) {
-  return phone ? <PhoneBar /> : <DesktopBar />;
+export function NowBar({ phone, landscape = false }: { phone: boolean; landscape?: boolean }) {
+  return phone ? <PhoneBar landscape={landscape} /> : <DesktopBar />;
 }

@@ -1,4 +1,5 @@
 import type { AiLock } from "@mc/protocol";
+import { useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { fmtAge, useLive, useNow } from "../../live.ts";
 import { stateBand, stopAll } from "../../machine.ts";
@@ -9,6 +10,7 @@ import { closeSettings, openSettings, setTheme, useUi } from "../../ui.ts";
 import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
 import { Icon } from "./icons.tsx";
+import { Popover } from "./Popover.tsx";
 import { SuggestionsBulb } from "./Suggestions.tsx";
 
 export function StopButton({ className }: { className?: string | undefined }) {
@@ -19,7 +21,7 @@ export function StopButton({ className }: { className?: string | undefined }) {
   );
 }
 
-function Band() {
+export function Band() {
   const band = useStore(useShallow((s) => stateBand(s)));
   const live = useLive();
   // never show a stale state as if it were live (brief incident [7]): mark it and say how old it is
@@ -36,7 +38,7 @@ function Band() {
   );
 }
 
-function Ident() {
+export function Ident() {
   const identity = useStore((s) => s.identity);
   const name = identity?.name ?? identity?.host ?? "No machine";
   const sub = identity ? [identity.firmware && `fw ${identity.firmware}`, identity.host].filter(Boolean).join(" · ") : "waiting for discovery";
@@ -131,14 +133,71 @@ function ThemeToggle() {
   );
 }
 
-export function TopBar({ phone }: { phone: boolean }) {
+/**
+ * Phone: what the desktop top bar shows besides the state and STOP, behind ⋯ at the end of the Now
+ * bar line. The button is marked when something in it needs a look (link not live, read-only, an
+ * AI holding the lock, leveling on).
+ */
+export function PhoneMenu() {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const readOnly = useStore((s) => s.readOnly);
+  const lock = useStore((s) => s.aiLock?.holder !== undefined);
+  const leveling = useLeveling((s) => s.state?.active === true || s.state?.grid?.status === "probing");
+  const settingsOpen = useUi((s) => s.settingsOpen);
+  const live = useLive();
+  const t = useResolvedTheme();
+  const next = t === "dark" ? "light" : "dark";
+  const flag = readOnly || lock || leveling || live.level !== "live";
+  const close = () => setOpen(false);
+  return (
+    <>
+      <button ref={btn} className={`iconbtn pm-btn ${flag ? "flag" : ""}`} aria-label="Machine, search and settings" aria-haspopup="dialog" aria-expanded={open} title="Machine, search and settings" onClick={() => setOpen(!open)}>
+        <Icon.more />
+      </button>
+      <Popover anchor={btn} open={open} onClose={close} label="Machine, search and settings" className="phone-menu" align="end" arrow>
+        <div className="pm">
+          <div className="pm-id">
+            <Ident />
+            <LivePill />
+          </div>
+          {(readOnly || lock || leveling) && (
+            <div className="pm-pills">
+              {readOnly && (
+                <span className="pill warn ro" title={RO_TIP}>
+                  Read-only
+                </span>
+              )}
+              <AiLockPill />
+              <LevelingPill />
+            </div>
+          )}
+          <div className="pm-acts">
+            <button onClick={() => { close(); useUi.setState({ paletteOpen: true }); }}>
+              <Icon.search /> Search and commands
+            </button>
+            <button onClick={() => { close(); if (settingsOpen) closeSettings(); else openSettings(); }}>
+              <Icon.gear /> {settingsOpen ? "Back to the machine" : "Settings"}
+            </button>
+            <button onClick={() => { close(); setTheme(next); }}>
+              {t === "dark" ? <Icon.sun /> : <Icon.moon />} {next === "light" ? "Light theme" : "Dark theme"}
+            </button>
+          </div>
+        </div>
+      </Popover>
+    </>
+  );
+}
+
+/** The desktop and tablet top bar. The phone folds it into the Now bar line (NowBar.tsx). */
+export function TopBar() {
   const readOnly = useStore((s) => s.readOnly);
   return (
     <header className="top">
       <Band />
       <Ident />
-      <LivePill compact={phone} />
-      {readOnly && !phone && (
+      <LivePill />
+      {readOnly && (
         <span className="pill warn ro" title={RO_TIP}>
           Read-only
         </span>
@@ -147,21 +206,14 @@ export function TopBar({ phone }: { phone: boolean }) {
       <LevelingPill />
       <div className="sp" />
       <SuggestionsBulb />
-      {!phone && (
-        <button className="kbar" onClick={() => useUi.setState({ paletteOpen: true })} aria-label="Open command palette" aria-keyshortcuts="Meta+K Control+K" title="Command palette: run commands, open files, ask the copilot (Cmd/Ctrl+K)">
+      <button className="kbar" onClick={() => useUi.setState({ paletteOpen: true })} aria-label="Open command palette" aria-keyshortcuts="Meta+K Control+K" title="Command palette: run commands, open files, ask the copilot (Cmd/Ctrl+K)">
           <Icon.search />
           <span>Command or ask…</span>
           <kbd>⌘K</kbd>
         </button>
-      )}
-      {phone && (
-        <button className="iconbtn" onClick={() => useUi.setState({ paletteOpen: true })} aria-label="Open command palette" title="Command palette">
-          <Icon.search />
-        </button>
-      )}
       <SettingsButton />
       <ThemeToggle />
-      {!phone && <StopButton />}
+      <StopButton />
     </header>
   );
 }

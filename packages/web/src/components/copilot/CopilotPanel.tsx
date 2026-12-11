@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CopilotDisplayMessage, ProcessDraft } from "@mc/protocol";
 import { isPlanPending, planActions, usePlanBusy, usePlanList } from "../../plans.ts";
 import { useProjectStore } from "../../projectStore.ts";
@@ -9,7 +9,6 @@ import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
 import { Markdown } from "./Markdown.tsx";
 import { PlanCard } from "./PlanCard.tsx";
-import { StopButton } from "../shell/TopBar.tsx";
 
 function ToolLine({ m }: { m: CopilotDisplayMessage }) {
   const [open, setOpen] = useState(false);
@@ -156,8 +155,20 @@ export function sendToCopilot(text: string): boolean {
   return true;
 }
 
-/** `inlineStop`: the phone puts STOP beside the message box instead of floating it over the chat. */
-export function CopilotBody({ inlineStop }: { inlineStop?: boolean } = {}) {
+/**
+ * The message box grows with what you type, up to its CSS max-height, so you can see it all. CSS
+ * `field-sizing: content` does this where the browser has it; this covers the rest (older Safari).
+ */
+function useGrowWithText(ref: React.RefObject<HTMLTextAreaElement | null>, text: string): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || (typeof CSS !== "undefined" && CSS.supports("field-sizing", "content"))) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [ref, text]);
+}
+
+export function CopilotBody() {
   const messages = useStore((s) => s.messages);
   const streaming = useStore((s) => s.streaming);
   const turnRunning = useStore((s) => s.turnRunning);
@@ -166,6 +177,8 @@ export function CopilotBody({ inlineStop }: { inlineStop?: boolean } = {}) {
   const readOnly = useStore((s) => s.readOnly);
   const off = useStore((s) => s.link !== "open");
   const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  useGrowWithText(input, text);
   const log = useRef<HTMLDivElement>(null);
   const draft = useOpenDraft();
   // the draft note sits where the conversation was when the sheet opened
@@ -216,6 +229,7 @@ export function CopilotBody({ inlineStop }: { inlineStop?: boolean } = {}) {
       <div className="composer">
         <div className="box">
           <textarea
+            ref={input}
             value={text}
             rows={1}
             disabled={off}
@@ -246,7 +260,6 @@ export function CopilotBody({ inlineStop }: { inlineStop?: boolean } = {}) {
             </button>
           )}
         </div>
-        {inlineStop && <StopButton className="cstop" />}
       </div>
     </div>
   );

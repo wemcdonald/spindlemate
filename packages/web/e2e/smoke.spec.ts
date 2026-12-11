@@ -66,7 +66,8 @@ async function open(page: Page, opts: { theme: "dark" | "light"; wide?: boolean;
     }
   }, saved);
   await page.goto(base());
-  await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
+  // the phone has no Live pill while something waits: its state chip says the link is live instead
+  await expect(page.locator(".live-pill", { hasText: /Live/ }).or(page.locator(".nowbar.phone .stateband:not(.tone-off):not(.is-stale)")).first()).toBeVisible({ timeout: 20000 });
 }
 
 /** STOP is visible, enabled, and nothing covers its centre. */
@@ -494,23 +495,23 @@ for (const theme of THEMES) {
     await open(page, { theme });
     await showFileOnBed(page);
     for (const [id, label] of PHONE_TABS) {
-      await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: label }).click();
+      await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: label, exact: true }).click();
       await page.waitForTimeout(400);
       if (id === "machine" || id === "bed") await expect(page.locator(".job-card")).toContainText("pocket-e2e.nc");
       if (id === "more") await expect(page.getByRole("tablist", { name: "Panels" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools", "Probe", "Camera"]);
-      // Copilot tab: STOP sits beside the message box instead of floating
-      await stopReachable(page, id === "copilot" ? ".cstop" : ".mstop");
+      // STOP is in the line on top on every tab, well away from the copilot's Send button
+      await stopReachable(page, ".lstop");
       if (id === "copilot") {
-        const [stop, box] = await Promise.all([page.locator(".cstop").boundingBox(), page.locator(".composer .box").boundingBox()]);
-        expect(stop!.height).toBeLessThanOrEqual(box!.height + 1);
+        const [stop, box] = await Promise.all([page.locator(".lstop").boundingBox(), page.locator(".composer .box").boundingBox()]);
+        expect(box!.y - (stop!.y + stop!.height)).toBeGreaterThan(300);
       }
       await noHorizontalScroll(page);
       await page.screenshot({ path: `${OUT}phone-${id}-${theme}.png` });
     }
-    await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Bed" }).click();
+    await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Bed", exact: true }).click();
     await page.getByRole("button", { name: "Show jog pad" }).click();
     await expect(page.getByRole("button", { name: "Jog Z+" })).toBeVisible();
-    await stopReachable(page, ".mstop");
+    await stopReachable(page, ".lstop");
     await page.screenshot({ path: `${OUT}phone-bed-jog-${theme}.png` });
   });
 }
@@ -527,7 +528,7 @@ test("phone: the suggestion popover fits the screen", async ({ page }) => {
   const b = await pop.boundingBox();
   expect(b && b.x >= 0 && b.x + b.width <= 390).toBeTruthy();
   await noHorizontalScroll(page);
-  await stopReachable(page, ".mstop");
+  await stopReachable(page, ".lstop");
   await page.screenshot({ path: `${OUT}phone-suggestion-dark.png`, animations: "disabled" });
 });
 
@@ -696,7 +697,7 @@ test.describe.serial("4th axis and part model", () => {
       await expect(card).toContainText("Menorah insert", { timeout: 10000 });
       await expect(card).toContainText("piece 1/1");
       await expect(card).toContainText("You now: Move the bar to the rotary chuck");
-      await stopReachable(page, ".mstop");
+      await stopReachable(page, ".lstop");
       await noHorizontalScroll(page);
       await page.screenshot({ path: `${OUT}phone-part-run-${theme}.png` });
     });

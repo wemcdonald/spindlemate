@@ -9,7 +9,8 @@
   --pane-h: 38px;
   --rail: 44px;
   --split: 6px;
-  --mnav-h: 58px;
+  --mnav-h: 46px;
+  --rail-w: 56px;
   color-scheme: dark;
 }
 
