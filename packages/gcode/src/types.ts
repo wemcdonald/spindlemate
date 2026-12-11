@@ -1,3 +1,5 @@
+import type { MotionLimits } from "./timing.js";
+
 /** Linear axes are mm, A is degrees. Vec4 objects are never mutated once created. */
 export interface Vec4 {
   readonly x: number;
@@ -108,6 +110,11 @@ export interface InterpreterOptions {
   g28Mode?: "smoothie" | "grbl";
   /** Z1 measures tool length after M6 (and moves to do so): mark position + Z tool offset uncertain. Default true. */
   toolChangeUncertain?: boolean;
+  /**
+   * Machine motion limits for run()'s time estimate (makera-z1 Z1_MOTION_LIMITS for a Z1). Default:
+   * no acceleration or overheads, rapids at rapidRate.
+   */
+  motion?: MotionLimits;
 }
 
 export type MoveKind = "rapid" | "feed" | "arc" | "probe" | "home" | "jog";

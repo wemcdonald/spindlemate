@@ -26,6 +26,8 @@ export interface FileStats {
   /** work-coordinate bounds, mm */
   bounds: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } } | undefined;
   estimatedSec: number;
+  /** Version of the time estimate behind estimatedSec; older stats are recomputed. Absent before version 2. */
+  estimateVersion?: number | undefined;
   tools: number[];
   wcs: string[];
   spindleMax: number;
@@ -60,6 +62,50 @@ export interface JobState {
   message: string | undefined;
   startedAt: number | undefined;
   endedAt: number | undefined;
+  /** The file's estimated run time, for "time left". Absent when the file isn't in the library. */
+  estimate?: JobEstimate | undefined;
+}
+
+/** A job's estimated run time and how it spreads over the file's lines. */
+export interface JobEstimate {
+  totalSec: number;
+  /** [line, seconds from the start to the end of that line], ascending, from [0, 0] to [last line, totalSec]. */
+  curve: [number, number][];
+}
+
+/** Seconds into the file at `line`, interpolated along a JobEstimate curve. */
+export function timeAtLine(curve: readonly (readonly [number, number])[], line: number): number {
+  if (curve.length === 0) return 0;
+  if (line <= curve[0]![0]) return curve[0]![1];
+  let lo = 0;
+  let hi = curve.length - 1;
+  if (line >= curve[hi]![0]) return curve[hi]![1];
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (curve[mid]![0] <= line) lo = mid;
+    else hi = mid;
+  }
+  const [l0, t0] = curve[lo]!;
+  const [l1, t1] = curve[hi]!;
+  return t0 + ((t1 - t0) * (line - l0)) / (l1 - l0);
+}
+
+/**
+ * Estimated seconds left in a job at the line the machine reports (status P: lines played). The
+ * planner reads a few moves ahead of the cut, so this runs slightly early.
+ */
+export function jobSecondsLeft(estimate: JobEstimate, line: number): number {
+  return Math.max(0, estimate.totalSec - timeAtLine(estimate.curve, line));
+}
+
+/**
+ * Seconds left in a running job: from its estimate at the current line, else (a file not in the
+ * library) from the pace so far. Undefined before there is progress to go on.
+ */
+export function jobTimeLeft(estimate: JobEstimate | undefined, progress: { lines: number; percent: number; elapsedSec: number } | undefined): number | undefined {
+  if (!progress) return undefined;
+  if (estimate) return jobSecondsLeft(estimate, progress.lines);
+  return progress.percent > 0 ? (progress.elapsedSec * (100 - progress.percent)) / progress.percent : undefined;
 }
 
 /** server -> browser */

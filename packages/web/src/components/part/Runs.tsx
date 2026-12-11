@@ -1,6 +1,6 @@
 import { OpStockChips } from "../tools/StockChips.tsx";
 import { useRef, useState } from "react";
-import type { Op, PartDetail, Process, Run, RunOrder, Traveler } from "@mc/protocol";
+import { jobTimeLeft, type Op, type PartDetail, type Process, type Run, type RunOrder, type Traveler } from "@mc/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { send } from "../../ws.ts";
@@ -65,6 +65,7 @@ function NowCard({ run, process }: { run: Run; process: Process }) {
   const request = useProjectStore((s) => requestForRun(s.humanRequests, run.id));
   const partFiles = useProjectStore((s) => (s.part !== undefined && s.part.id === run.partId ? s.part.files : undefined));
   const progress = useStore((s) => s.status?.progress);
+  const estimate = useStore((s) => s.job.estimate);
   const cursor = run.cursor;
   const curIdx = cursor ? process.ops.findIndex((o) => o.id === cursor.opId) : -1;
   const op = curIdx >= 0 ? process.ops[curIdx] : undefined;
@@ -101,7 +102,7 @@ function NowCard({ run, process }: { run: Run; process: Process }) {
   const actor = actorOf(op);
   const running = rec?.status === "running";
   const pct = running && op.kind === "cut" && progress ? Math.min(100, Math.max(0, progress.percent)) : undefined;
-  const left = pct !== undefined && progress && pct > 0 ? (progress.elapsedSec * (100 - pct)) / pct : undefined;
+  const left = pct !== undefined ? jobTimeLeft(estimate, progress) : undefined;
   const started = rec !== undefined && rec.status !== "pending" && rec.status !== "blocked" && rec.status !== "ready";
   const prev = curIdx > 0 ? process.ops[curIdx - 1] : undefined;
   const prevRec = prev ? recordFor(piece, prev.id) : undefined;

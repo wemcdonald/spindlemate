@@ -11,3 +11,4 @@ export * from "./readonly.js";
 export * from "./probe.js";
 export * from "./toolstate.js";
 export * from "./jog.js";
+export * from "./motion.js";

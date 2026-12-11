@@ -1,4 +1,4 @@
-import type { HumanRequest, JobState, LibraryFile, MachineStatus, Op, Process, Run, Setup } from "@mc/protocol";
+import { jobTimeLeft, type HumanRequest, type JobState, type LibraryFile, type MachineStatus, type Op, type Process, type Run, type Setup } from "@mc/protocol";
 import { isJobActive } from "../../gate.ts";
 
 /** What the job strip says about plain jobs and Part runs. Pure (unit-tested). */
@@ -43,7 +43,7 @@ export function toolsText(tools: readonly number[]): string | undefined {
 
 export interface JobProgress {
   pct: number;
-  /** seconds left, from the elapsed time and percent done */
+  /** seconds left: from the file's estimate at the current line, else from the pace so far */
   remainingSec: number | undefined;
   label: string;
 }
@@ -56,7 +56,7 @@ export function jobProgress(job: JobState, status: MachineStatus | undefined): J
   const p = status?.progress;
   if (!p) return { pct: 0, remainingSec: undefined, label: job.phase === "starting" ? "starting" : "" };
   const pct = Math.min(100, Math.max(0, p.percent));
-  const remainingSec = p.percent > 0 ? (p.elapsedSec * (100 - p.percent)) / p.percent : undefined;
+  const remainingSec = jobTimeLeft(job.estimate, p);
   return { pct, remainingSec, label: `${pct.toFixed(0)}%` };
 }
 

@@ -4,6 +4,7 @@
  * - parseLine(): tokenize one line (comments, N, *checksum, $-commands, console/shell lines).
  * - Interpreter: modal state machine; step(line) -> { moves, events, warnings, unsupported, error, state }.
  * - run(text): whole file -> moves, bounds, time estimate, tools, WCS, spindle max, errors.
+ * - estimateTime(): run time under a machine's motion limits (acceleration, corner speeds, lookahead).
  * - toPolyline(moves): typed arrays for a three.js preview.
  *
  * Fail-closed contract: nothing throws on input. Unknown codes/words produce `unsupported` warnings,
@@ -27,4 +28,5 @@ export { parseLine, parseWords, type ParsedLine, type Word } from "./parse.js";
 export { Interpreter } from "./interpreter.js";
 export { entryPlunges, entryPlungeText, type EntryPlunge } from "./entry.js";
 export { run, summarize, toPolyline, MOVE_KIND_INDEX, type RunResult, type Polyline } from "./run.js";
+export { estimateTime, simpleLimits, timeCurve, type MotionLimits, type TimeEstimate } from "./timing.js";
 export * from "./types.js";

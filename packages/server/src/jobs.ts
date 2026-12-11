@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { JobState, MachineStatus } from "@mc/protocol";
+import type { JobEstimate, JobState, MachineStatus } from "@mc/protocol";
 import type { CommandSource, MachineDriver } from "./driver.js";
 import type { Library } from "./library.js";
 
@@ -38,6 +38,8 @@ export class JobService extends EventEmitter<JobEvents> {
     private library: Library,
     private startTimeoutMs = 4000,
     private memory: JobMemory | undefined = undefined,
+    /** A file's run-time estimate (analyze.ts estimateJob), for "time left". */
+    private estimator: ((text: string) => JobEstimate) | undefined = undefined,
   ) {
     super();
     const saved = memory?.load();
@@ -59,8 +61,28 @@ export class JobService extends EventEmitter<JobEvents> {
   }
 
   private changed(): void {
+    if (this.s.libraryId !== undefined && this.s.estimate === undefined) {
+      const estimate = this.estimateFor(this.s.libraryId);
+      if (estimate) this.s = { ...this.s, estimate };
+    }
     this.memory?.save(this.s);
     this.emit("job", this.s);
+  }
+
+  private estimates = new Map<string, JobEstimate | undefined>();
+
+  private estimateFor(id: string): JobEstimate | undefined {
+    if (!this.estimator) return undefined;
+    if (!this.estimates.has(id)) {
+      let e: JobEstimate | undefined;
+      try {
+        e = this.estimator(new TextDecoder().decode(this.library.bytes(id)));
+      } catch {
+        e = undefined;
+      }
+      this.estimates.set(id, e);
+    }
+    return this.estimates.get(id);
   }
 
   private busy(): boolean {
@@ -83,7 +105,7 @@ export class JobService extends EventEmitter<JobEvents> {
     const file = this.library.get(id);
     if (!file) throw new Error("File not found");
     const path = `${SD_GCODE_DIR}/${file.name}`;
-    this.s = { ...IDLE, phase: "uploading", path, libraryId: id, upload: { sent: 0, total: file.size } };
+    this.s = { ...IDLE, phase: "uploading", path, libraryId: id, upload: { sent: 0, total: file.size }, estimate: this.estimateFor(id) };
     this.emit("job", this.s);
     try {
       const { skipped } = await this.driver.upload(path, this.library.bytes(id), (sent, total) => this.set({ upload: { sent, total } }));

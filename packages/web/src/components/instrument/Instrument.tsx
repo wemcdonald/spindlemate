@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { jobTimeLeft } from "@mc/protocol";
 import { useCommandBlock, useLive, useMotionBlock } from "../../live.ts";
 import { feedHold } from "../../machine.ts";
 import { useStore } from "../../store.ts";
@@ -97,7 +98,7 @@ function JobCard() {
   const live = job.phase === "running" || job.phase === "paused" || job.phase === "toolchange";
   const p = st?.progress;
   const pct = p ? Math.min(100, Math.max(0, p.percent)) : 0;
-  const remaining = p && p.percent > 0 ? (p.elapsedSec * (100 - p.percent)) / p.percent : undefined;
+  const remaining = jobTimeLeft(job.estimate, p);
   const up = job.upload && job.upload.total > 0 ? (job.upload.sent / job.upload.total) * 100 : undefined;
   const tone = job.phase === "toolchange" || job.phase === "paused" ? "warn" : job.phase === "failed" || job.phase === "aborted" ? "bad" : job.phase === "done" ? "ok" : "run";
   const name = job.path?.split("/").pop() ?? "Job";

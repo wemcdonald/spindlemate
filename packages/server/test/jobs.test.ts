@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FakeZ1 } from "makera-z1/sim";
 import type { JobState } from "@mc/protocol";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "../src/driver.js";
+import { estimateJob } from "../src/analyze.js";
 import { JobService } from "../src/jobs.js";
 import { Library, sanitizeName } from "../src/library.js";
 import { Store } from "../src/store.js";
@@ -105,6 +106,25 @@ describe("JobService vs fake-z1", () => {
     expect(jobs.state).toMatchObject({ path: "/sd/gcodes/plate_one.nc", libraryId: f.id, message: undefined });
     await until(() => jobs.state.phase === "done");
     expect(phases).toEqual(["running", "done"]);
+  });
+
+  it("a job carries its file's time estimate, whether it uploads the file or adopts a play", async () => {
+    const { driver, library, fake } = await setup();
+    const jobs = new JobService(driver, library, 1500, undefined, estimateJob);
+    await driver.home("ui");
+    await until(() => fake.homed && driver.lastStatus?.state === "Idle");
+    const f = library.add("est.nc", GCODE);
+    await jobs.runLibraryFile(f.id, "ui");
+    await until(() => jobs.state.phase === "running");
+    const est = jobs.state.estimate;
+    expect(est?.totalSec).toBeGreaterThan(0);
+    expect(est?.curve[0]).toEqual([0, 0]);
+    expect(est?.curve.at(-1)?.[0]).toBe(200);
+    await until(() => jobs.state.phase === "done");
+    await driver.command("play /sd/gcodes/est.nc", "copilot", { expectReply: false });
+    await until(() => jobs.state.phase === "running");
+    expect(jobs.state.estimate).toEqual(est);
+    await until(() => jobs.state.phase === "done");
   });
 
   it("fails clearly when play is ignored (not homed)", async () => {

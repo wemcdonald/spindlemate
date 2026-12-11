@@ -1,5 +1,6 @@
 import { Interpreter } from "./interpreter.js";
 import { parseLine } from "./parse.js";
+import { estimateTime, simpleLimits } from "./timing.js";
 import type {
   Bounds,
   GEvent,
@@ -22,8 +23,10 @@ export interface RunResult {
   /** Number of lines with an unsupported/error warning. */
   unsupportedLines: number;
   bounds: { machine: Bounds | null; work: Bounds | null };
-  /** Simple estimate: no acceleration, rapids at rapidRate, feeds at F, plus dwells. */
+  /** Run time from opts.motion (see estimateTime); without it, rapids at rapidRate and feeds at F, plus dwells. */
   estimatedSeconds: number;
+  /** Seconds from the start to the end of each line: index = line number, [0] = 0. */
+  timeAtLine: Float64Array;
   toolsUsed: number[];
   wcsUsed: WcsName[];
   spindleMax: number;
@@ -76,6 +79,7 @@ export function run(text: string, init: InitialState = {}, opts: InterpreterOpti
   }
   const st = it.state;
   const s = summarize(moves, events, it.rapid, it.defaultFeed);
+  const time = estimateTime(moves, events, lineCount, opts.motion ?? simpleLimits(it.rapid), it.defaultFeed);
   return {
     moves,
     events,
@@ -83,7 +87,8 @@ export function run(text: string, init: InitialState = {}, opts: InterpreterOpti
     errors: warnings.filter((w) => w.error),
     unsupportedLines,
     bounds: { machine: s.machine, work: s.work },
-    estimatedSeconds: s.seconds,
+    estimatedSeconds: time.seconds,
+    timeAtLine: time.atLine,
     toolsUsed: [...tools].sort((a, b) => a - b),
     wcsUsed: [...wcs].sort(),
     spindleMax: Math.max(spindleMax, st.spindle !== "off" ? st.spindleSpeed : 0),

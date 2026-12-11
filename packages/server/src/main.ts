@@ -4,7 +4,7 @@ import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "./driver.js";
 import { Store } from "./store.js";
 import { Library } from "./library.js";
 import { JobService } from "./jobs.js";
-import { analyzeGcode } from "./analyze.js";
+import { analyzeGcode, ESTIMATE_VERSION, estimateJob } from "./analyze.js";
 import { transportFor, type TransportKind } from "makera-z1/node";
 import { keySource, providerEntry, Settings } from "./settings.js";
 import { MachineConfigService } from "./machineConfig.js";
@@ -62,8 +62,8 @@ const driver = new MachineDriver({
   discoveryPort,
   homedMemory: { load: () => settings.get("homed"), save: (r) => settings.set("homed", r) },
 });
-const library = new Library(store.db, env["FILES_DIR"] ?? fileURLToPath(new URL("../../../data/files", import.meta.url)), analyzeGcode);
-const jobs = new JobService(driver, library, undefined, { load: () => store.getState<JobState>("job"), save: (s) => store.setState("job", s) });
+const library = new Library(store.db, env["FILES_DIR"] ?? fileURLToPath(new URL("../../../data/files", import.meta.url)), analyzeGcode, ESTIMATE_VERSION);
+const jobs = new JobService(driver, library, undefined, { load: () => store.getState<JobState>("job"), save: (s) => store.setState("job", s) }, estimateJob);
 const auth = new Auth(store.db, settings);
 const leveling = new LevelingService({
   driver,

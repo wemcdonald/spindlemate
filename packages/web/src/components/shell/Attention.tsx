@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RECOVERY_TEXT, alarmInfo, type HumanRequest } from "@mc/protocol";
+import { RECOVERY_TEXT, alarmInfo, jobTimeLeft, type HumanRequest } from "@mc/protocol";
 import { isPlanActive, planActions } from "../../plans.ts";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore, type UiState } from "../../store.ts";
@@ -42,7 +42,7 @@ function jobProgress(s: UiState): AttentionItem["progress"] {
   const p = s.status?.progress;
   if (!p) return undefined;
   const pct = Math.min(100, Math.max(0, p.percent));
-  const rem = p.percent > 0 ? (p.elapsedSec * (100 - p.percent)) / p.percent : undefined;
+  const rem = jobTimeLeft(s.job.estimate, p);
   return { pct, meta: `${pct.toFixed(0)}% · L${p.lines.toLocaleString()}${rem !== undefined ? ` · ~${hms(rem)} left` : ""}` };
 }
 

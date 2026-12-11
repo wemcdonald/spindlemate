@@ -13,6 +13,8 @@ export class Library {
     private db: Database.Database,
     private dir: string,
     private analyze: Analyzer,
+    /** Stats with another estimateVersion are recomputed at startup. Undefined: never. */
+    private estimateVersion: number | undefined = undefined,
   ) {
     mkdirSync(dir, { recursive: true });
     db.exec(`CREATE TABLE IF NOT EXISTS files (
@@ -22,18 +24,34 @@ export class Library {
     this.backfillHeaderTools();
   }
 
-  /** Files analysed before stats had headerTools or entryPlunges get them now (header tools from the first 64 KB). */
+  /**
+   * Files analysed before stats had headerTools or entryPlunges get them now (header tools from the
+   * first 64 KB), and files with an older time estimate are analysed again.
+   */
   private backfillHeaderTools(): void {
     const rows = this.db.prepare("SELECT id, stats FROM files WHERE stats IS NOT NULL").all() as { id: string; stats: string }[];
     const upd = this.db.prepare("UPDATE files SET stats = ? WHERE id = ?");
     for (const r of rows) {
       const stats = JSON.parse(r.stats) as FileStats;
-      if (stats.headerTools !== undefined && stats.entryPlunges !== undefined) continue;
+      const staleEstimate = this.estimateVersion !== undefined && stats.estimateVersion !== this.estimateVersion;
+      if (stats.headerTools !== undefined && stats.entryPlunges !== undefined && !staleEstimate) continue;
       let text: string;
       try {
         text = readFileSync(join(this.dir, r.id)).toString("utf8");
       } catch {
         continue;
+      }
+      if (staleEstimate) {
+        let fresh: FileStats | undefined;
+        try {
+          fresh = this.analyze(text);
+        } catch {
+          fresh = undefined;
+        }
+        if (fresh) {
+          upd.run(JSON.stringify(fresh), r.id);
+          continue;
+        }
       }
       upd.run(JSON.stringify({ ...stats, headerTools: stats.headerTools ?? parseGcodeTools(text.slice(0, 65536)), entryPlunges: stats.entryPlunges ?? entryPlunges(text) }), r.id);
     }

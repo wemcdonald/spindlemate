@@ -8,6 +8,7 @@ import {
   alarmInfo,
   escapePath,
   isReadOnlyCommand,
+  jobSecondsLeft,
   RECOVERY_TEXT,
   type ConnectionState,
   type Diagnose,
@@ -202,9 +203,19 @@ export function statusView(deps: ToolDeps) {
     units: s?.config ? (s.config.inch ? "inch" : "mm") : undefined,
     // Dust and air helpers and the probe laser (undefined = not reported yet)
     helpers: accessoryState(s, deps.machine.lastDiagnose),
-    job: deps.job?.(),
+    job: jobView(deps.job?.(), s?.progress?.lines),
   };
 }
+
+/** The job without its estimate curve (too long for context), with the estimated time left instead. */
+function jobView(j: JobState | undefined, line: number | undefined) {
+  if (!j) return undefined;
+  const { estimate, ...rest } = j;
+  if (!estimate) return rest;
+  return { ...rest, estimatedSec: estimate.totalSec, secondsLeft: line !== undefined && ACTIVE_JOB.has(j.phase) ? Math.round(jobSecondsLeft(estimate, line)) : undefined };
+}
+
+const ACTIVE_JOB: ReadonlySet<JobState["phase"]> = new Set(["running", "paused", "toolchange"]);
 
 export function diagnoseView(d: Diagnose | undefined) {
   if (!d) return undefined;
