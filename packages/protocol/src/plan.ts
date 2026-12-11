@@ -262,6 +262,13 @@ export interface SafetySnapshot {
    * sets it to the laser's offset (Z -7 on Will's Z1). Missing = none.
    */
   g92Offset?: Vec3 | undefined;
+  /**
+   * Work origins whose Z zero predates a move of the tool setter's reference: origin -> mm that
+   * tools measured since sit lower against it (see zRebasedText). Missing = none known.
+   */
+  zRebased?: Record<string, number> | undefined;
+  /** SD path -> the work origins a library file selects (its stats), for warnings before it plays. */
+  fileWcs?: Record<string, string[]> | undefined;
   /** Laser mode is on (status `L:`): `M3 S` fires the laser at that power instead of starting the spindle. Missing = unknown. */
   laserMode?: boolean | undefined;
   /** State string from the machine (Idle, Run, Alarm...). */

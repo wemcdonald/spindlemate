@@ -482,6 +482,8 @@ export type ProjectServerMessage =
   | { type: "toolState"; tool: ToolState; probe: ProbeState }
   | { type: "rotary"; rotary: RotaryState }
   | { type: "offsetChange"; change: OffsetChange }
+  /** Work origins whose Z zero predates a tool-setter reference move: origin -> mm (see zRebasedText). On connect and after every offset change. */
+  | { type: "zRebased"; origins: Record<string, number> }
   | { type: "aiLock"; lock: AiLock };
 
 export type ProjectClientMessage =

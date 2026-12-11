@@ -12,7 +12,7 @@ import { CuttingTools, DEFAULT_MAKERA_LIBRARY, MakeraCatalog } from "./cuttingTo
 import { copilotCuttingTools, mcpCuttingTools, registerCuttingTools } from "./cuttingToolsPlugin.js";
 import { LevelingService } from "./leveling.js";
 import { copilotLevelingTools, mcpLevelingTools, registerLeveling } from "./levelingPlugin.js";
-import { entryWarnings, JobFiles } from "./jobFiles.js";
+import { entryWarnings, fileWorkOrigins, JobFiles } from "./jobFiles.js";
 import { dirname } from "node:path";
 import { CodeAsks, copilotCodeTools, registerCodeAsks } from "./projects/codeTools.js";
 import { copilotJobFileTools, mcpJobFileTools, registerJobFiles } from "./jobFilesPlugin.js";
@@ -90,7 +90,9 @@ const plans: PlanService = new PlanService({
       surfaces: () => machineState.surfaces,
       setup: () => currentSetup(),
       wcsZRebased: (wcs) => machineState.wcsZRebased(wcs),
+      wcsZShift: (wcs) => machineState.wcsZShift(wcs),
       fileEntries: () => entryWarnings(library.list()),
+      fileWcs: () => fileWorkOrigins(library.list()),
     }),
   parseProbe: parseProbeLine,
   readOnly: () => readOnly,
@@ -140,6 +142,7 @@ const projects = createProjects({
   machine: driver,
   machineState: () => ({ tool: machineState.tool, probe: machineState.probe }),
   readWcs,
+  wcsZShift: (wcs) => machineState.wcsZShift(wcs),
   readOffsets: () => driver.readOffsets("server"),
   onStatus: (fn) => driver.on("status", fn),
   aiMarksSteps: () => settings.get("features").aiMarksSteps,

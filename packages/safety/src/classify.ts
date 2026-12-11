@@ -16,6 +16,7 @@ import {
 import {
   isReadOnlyCommand,
   parseLevelingCommand,
+  zRebasedText,
   TRUST_DEFAULTS,
   type ClassifiedPlan,
   type ConfirmCategory,
@@ -103,6 +104,11 @@ interface World {
   tool: number | undefined;
   /** Laser mode (status L:, then M321 / M322 in the plan); undefined = unknown. */
   laserMode: boolean | undefined;
+  /** Work origins whose Z zero predates a tool-setter reference move: origin -> mm (snapshot zRebased). */
+  zRebased: Map<string, number>;
+  /** Origins already warned about in this plan. */
+  zRebasedWarned: Set<string>;
+  fileWcs: Record<string, string[]> | undefined;
   /** Probe registration (undefined = unknown: probing blocked). */
   probe: { registered: boolean; alive: boolean | undefined } | undefined;
   /** Tool length offset from the snapshot, if known (to predict the G10 L2 readout jump). */
@@ -285,6 +291,9 @@ function makeWorld(snapshot: SafetySnapshot): World {
     activeKnown: activeOk,
     tool: finite(snap.tool) ? snap.tool : undefined,
     laserMode: typeof snap.laserMode === "boolean" ? snap.laserMode : undefined,
+    zRebased: new Map(Object.entries(typeof snap.zRebased === "object" && snap.zRebased !== null ? snap.zRebased : {}).filter((e): e is [string, number] => finite(e[1]))),
+    zRebasedWarned: new Set(),
+    fileWcs: snap.fileWcs && typeof snap.fileWcs === "object" ? snap.fileWcs : undefined,
     probe,
     tlo: tloOk ? snap.toolOffsetZ : undefined,
     q: undefined,
@@ -561,6 +570,7 @@ function runLine(ctx: LineCtx, line: string): void {
             "this file runs with that grid's Z correction. On new stock or another area, clear it first (M370) or level again",
         });
       }
+      for (const o of w.fileWcs?.[parsed.args.trim()] ?? [w.p.state.activeWcs]) zRebasedFinding(ctx, o, "job_start");
       const entry = w.fileEntries?.[parsed.args.trim()];
       if (entry) {
         out.push({
@@ -667,6 +677,8 @@ function runLine(ctx: LineCtx, line: string): void {
         break;
     }
   }
+  // Lowering Z in a work origin whose Z zero no longer matches the tools measured since.
+  if (!codes.has("G530") && r.moves.some((m) => m.to.z < m.from.z - EPS)) zRebasedFinding(ctx, r.state.activeWcs, "z_down");
   if ([...codes].some((c) => OFFSET_CODES.has(c))) {
     out.push({ verdict: "confirm", category: "offset_write", reason: offsetText(t, parsed, codes, r, [before, sBefore, qBefore], [r.state, rs.state, rq?.state]) });
   }
@@ -1003,6 +1015,14 @@ function z1MCode(c: number): Z1Code | undefined {
   if (c === 3230) return { kind: "laser", name, text: "Turn on the laser test beam (M323)" };
   if (c === 3240) return { kind: "laser", name, text: "Laser test (M324)" };
   return undefined;
+}
+
+/** Ask once per plan before cutting with a work origin whose Z zero predates a tool-setter reference move. */
+function zRebasedFinding(ctx: LineCtx, wcs: string, category: "job_start" | "z_down"): void {
+  const shift = ctx.w.zRebased.get(wcs);
+  if (shift === undefined || ctx.w.zRebasedWarned.has(wcs)) return;
+  ctx.w.zRebasedWarned.add(wcs);
+  ctx.out.push({ verdict: "confirm", category, reason: zRebasedText(wcs as WcsName, shift) });
 }
 
 const LASER_TOOL = 8888;

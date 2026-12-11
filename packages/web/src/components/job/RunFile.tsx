@@ -1,6 +1,6 @@
 import { useMissingTools } from "../tools/StockChips.tsx";
 import { useMemo, useState } from "react";
-import { DEFAULT_SAFETY_CONFIG, type LibraryFile } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, zRebasedText, type LibraryFile, type WcsName } from "@mc/protocol";
 import { useRunBlock } from "../../gate.ts";
 import { useStore } from "../../store.ts";
 import { send } from "../../ws.ts";
@@ -57,6 +57,11 @@ export function RunFileButton({ file, label = "Run", className }: { file: Librar
   const check = useTravelCheck(file);
   const missing = useMissingTools(file.stats?.headerTools);
   const [asking, setAsking] = useState(false);
+  const zRebased = useStore((s) => s.zRebased);
+  const activeWcs = useStore((s) => s.activeWcs);
+  // Origins the file cuts in whose Z zero no longer matches tools measured since (a later Z zero with another tool in).
+  const uses: string[] = file.stats?.wcs.length ? file.stats.wcs : activeWcs ? [activeWcs] : [];
+  const rebased = uses.flatMap((w) => (zRebased[w] !== undefined ? [`${zRebasedText(w as WcsName, zRebased[w])}.`] : []));
   const out = check.kind === "outside" && check.clearly ? check : undefined;
   // Things to confirm before running: a clearly-outside toolpath, tools Will has none of, a Z plunge
   // before the file moves over the work (onto the tool setter after a tool change).
@@ -65,6 +70,7 @@ export function RunFileButton({ file, label = "Run", className }: { file: Librar
     ...(plunge ? [`Line ${plunge.line} (${plunge.text}) lowers Z before moving over the work${plunge.afterToolChange ? ": after M6 the head is over the tool setter" : ""}.`] : []),
     ...(out ? ["Outside travel."] : []),
     ...(missing ? [`Needs ${missing}, and your tools have none.`] : []),
+    ...rebased,
   ];
   if (asking && block === undefined) {
     return (
@@ -87,7 +93,7 @@ export function RunFileButton({ file, label = "Run", className }: { file: Librar
       </span>
     );
   }
-  const why = [...(plunge ? [`Line ${plunge.line} (${plunge.text}) lowers Z before the file moves over the work, so the tool goes down wherever the head is (over the tool setter after a tool change).`] : []), ...(out ? [`The toolpath goes past machine travel (${overrunText(out.over)}).`] : []), ...(missing ? [`It needs ${missing}, which your tools don't have.`] : [])];
+  const why = [...(plunge ? [`Line ${plunge.line} (${plunge.text}) lowers Z before the file moves over the work, so the tool goes down wherever the head is (over the tool setter after a tool change).`] : []), ...(out ? [`The toolpath goes past machine travel (${overrunText(out.over)}).`] : []), ...(missing ? [`It needs ${missing}, which your tools don't have.`] : []), ...rebased];
   return (
     <button
       className={`primary ${className ?? ""}`}

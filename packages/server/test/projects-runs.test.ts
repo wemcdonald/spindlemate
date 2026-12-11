@@ -61,7 +61,7 @@ interface T extends Rig, ProjectsRig {
   processId: string;
 }
 
-async function setup(opts: { process?: string; store?: Store; readOffsets?: () => Promise<Offsets>; aiMarksSteps?: () => boolean } = {}): Promise<T> {
+async function setup(opts: { process?: string; store?: Store; readOffsets?: () => Promise<Offsets>; aiMarksSteps?: () => boolean; wcsZShift?: (w: string) => number | undefined } = {}): Promise<T> {
   const r = rig(opts.store ? { store: opts.store } : {});
   cleanups.push(r.cleanup);
   const jobs = new FakeJobs(r.library);
@@ -74,7 +74,7 @@ async function setup(opts: { process?: string; store?: Store; readOffsets?: () =
     },
     homed: true as boolean | undefined,
   };
-  const pr = projectsRig({ store: r.store, plans: r.plans, jobs, library: r.library, machine, ...(opts.readOffsets ? { readOffsets: opts.readOffsets } : {}), ...(opts.aiMarksSteps ? { aiMarksSteps: opts.aiMarksSteps } : {}) });
+  const pr = projectsRig({ store: r.store, plans: r.plans, jobs, library: r.library, machine, ...(opts.readOffsets ? { readOffsets: opts.readOffsets } : {}), ...(opts.aiMarksSteps ? { aiMarksSteps: opts.aiMarksSteps } : {}), ...(opts.wcsZShift ? { wcsZShift: opts.wcsZShift } : {}) });
   cleanups.push(pr.cleanup);
   const part = await pr.projects.parts.create("unit part");
   await pr.projects.parts.commitFiles(part.id, { "process.yaml": opts.process ?? PROCESS, "gcode/finish.nc": "( finish )\nG55\nG1 X1 F100\nM2\n" }, "test process");
@@ -224,6 +224,22 @@ describe("RunEngine", () => {
     const check = await t.projects.runs.checkOp(run.id, 1, cut.id);
     expect(check.warnings.join(" ")).toMatch(/Line 4 \(G0 Z5\) lowers Z right after a tool change/);
     await expect(t.projects.runs.startOp(run.id, 1, cut.id, "ui")).rejects.toThrow(/Check first: .*tool setter/);
+  });
+
+  it("a cut whose work origin's Z zero predates a tool-setter reference move warns at Start", async () => {
+    const t = await setup({ wcsZShift: (w) => (w === "G55" ? 12.385 : 0) });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    const proc = t.projects.processes.latest(t.processId)!;
+    const cut = proc.ops.find((o) => o.kind === "cut")!;
+    for (const o of proc.ops.slice(0, proc.ops.indexOf(cut))) await t.projects.runs.mark(o.id, "skipped", "", "ui", { runId: run.id, piece: 1 });
+    await until(() => t.projects.runs.get(run.id)!.cursor?.opId === cut.id);
+    let check = await t.projects.runs.checkOp(run.id, 1, cut.id);
+    for (let i = 0; i < 100 && !check.warnings.some((w) => /tool setter's reference/.test(w)); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      check = await t.projects.runs.checkOp(run.id, 1, cut.id);
+    }
+    expect(check.warnings).toContain("Work origin 2 (G55)'s Z zero was set before the tool setter's reference moved 12.385 mm (a Z zero set later with another tool in, such as the laser). Tools measured since go 12.385 mm deeper than that zero meant. Set its Z zero again first.");
   });
 
   it("align loop: instructs with angle + trend until the gate passes", async () => {

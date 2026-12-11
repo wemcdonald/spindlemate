@@ -119,6 +119,24 @@ describe("MachineStateService", () => {
     expect(state.tool.refMz).toBe(-62);
   });
 
+  it("a Z zero set with another tool in shifts every older Z zero by the tool setter reference's move", async () => {
+    const { driver, state, changes, fake } = await setup({ fake: { tool: 1, toolLengths: { 1: -62 } } });
+    fake.mpos = { x: -10, y: -10, z: -20 };
+    fake.toolMz = -62;
+    await driver.command("G10 L20 P0 Z5", "ui"); // G54 Z, REFMZ -> -62
+    await until(() => changes.length > 0);
+    expect(state.wcsZShift("G54")).toBe(0);
+    expect(state.wcsZShift("G56")).toBeUndefined(); // never set in the journal
+    // As with the laser on 2026-12-10: another tool's reading becomes the reference.
+    fake.toolMz = -49.615;
+    await driver.command("G55", "ui");
+    await driver.command("G10 L20 P0 Z5", "ui"); // G55 Z, REFMZ -> -49.615
+    await until(() => changes.some((c) => c.diffs.some((d) => d.target === "G55.Z")));
+    expect(state.wcsZShift("G54")).toBeCloseTo(12.385, 3);
+    expect(state.wcsZShift("G55")).toBe(0);
+    expect(state.zRebased()).toEqual({ G54: 12.385 });
+  });
+
   it("an offset changed behind our back is 'unexplained' and raises a warning", async () => {
     const { fake, state, changes, notes } = await setup({ idlePollMs: 150 });
     fake.wcs[0] = { x: 0, y: 0, z: -33.3, a: 0, b: 0 };

@@ -168,6 +168,9 @@ function handleCore(msg: ServerMessage): void {
     case "toolState":
       set({ toolState: msg.tool, probeState: msg.probe });
       break;
+    case "zRebased":
+      useStore.setState({ zRebased: msg.origins });
+      break;
     case "offsetChange":
       addOffsetChange(msg.change);
       break;

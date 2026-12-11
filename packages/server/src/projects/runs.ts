@@ -57,7 +57,7 @@ import { buildRoutine, type RoutineParams } from "../routines.js";
 import { ROUTINE_IDS, ROUTINE_SCHEMAS, isRoutine } from "./routineParams.js";
 import { sanitizeName } from "../library.js";
 import { evaluate, ExprError, fillTemplate, fmtNum, refsOf, scopeOf, templateExprs, type Scope } from "./expr.js";
-import { storedSlot, valueLabel, workOriginName } from "@mc/protocol";
+import { storedSlot, valueLabel, workOriginName, zRebasedText } from "@mc/protocol";
 import { opWritesWcs, type ProcessVersions } from "./process.js";
 import { OriginLog } from "./originLog.js";
 import type { ActiveFileUse } from "./parts.js";
@@ -121,6 +121,8 @@ export interface RunEngineDeps {
   machine: EngineMachine;
   machineState: () => MachineStateView | undefined;
   readWcs: (wcs: WcsSlot) => Promise<Vec3 | undefined>;
+  /** mm the tool setter's reference moved since the WCS's Z was set (undefined = unknown). */
+  wcsZShift?: (wcs: WcsSlot) => number | undefined;
   /** All offsets (`$#`): a cut's stored values are read from them when its file ends. */
   readOffsets?: () => Promise<Offsets>;
   preflight?: Preflight;
@@ -2038,11 +2040,16 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     return `${workOriginName(setup.wcs)} (${setup.wcs}), the zero for ${setup.name}, hasn't been set on this piece: ${parts.join("; ")}. Set it before cutting, or this cut runs on that old zero.`;
   }
 
-  /** For a cut: is its setup's work origin set? (Reads it; the answer is kept for warningsSync.) */
+  /**
+   * For a cut: is its setup's work origin set, and does its Z zero still match tools measured now?
+   * (Reads it; the answer is kept for warningsSync.)
+   */
   private async checkOrigin(c: Ctx): Promise<void> {
     if (c.op.kind !== "cut" || !c.setup) return;
     const o = await this.deps.readWcs(c.setup.wcs).catch(() => undefined);
+    const shift = o && o.z !== 0 ? this.deps.wcsZShift?.(c.setup.wcs) : undefined;
     if (o && [o.x, o.y, o.z].every((v) => Math.abs(v) < 1e-6)) this.originUnset.set(c.key, `${workOriginName(c.setup.wcs)} (${c.setup.wcs}), the zero for ${c.setup.name}, isn't set: it reads 0.`);
+    else if (shift !== undefined && Math.abs(shift) >= 0.05) this.originUnset.set(c.key, `${zRebasedText(c.setup.wcs, shift)}.`);
     else this.originUnset.delete(c.key);
   }
 

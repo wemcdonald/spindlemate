@@ -17,6 +17,10 @@ export interface SnapshotSources {
   wcsZRebased?: (wcs: string) => boolean;
   /** SD files that lower Z before moving over the work (library stats): SD path -> sentence. */
   fileEntries?: () => Record<string, string>;
+  /** mm the tool setter's reference moved since the WCS's Z was set (MachineStateService.wcsZShift). */
+  wcsZShift?: (wcs: string) => number | undefined;
+  /** SD path -> the work origins a library file selects. */
+  fileWcs?: () => Record<string, string[]>;
 }
 
 /**
@@ -57,6 +61,14 @@ export async function liveSnapshot(driver: MachineDriver, probes?: ProbeStateSou
   const rotary = tlo !== undefined && offsets && extra.setup ? rotaryFor(extra.setup(), offsets, tlo, extra.wcsZRebased) : undefined;
   // Auto-leveling compensation on (status O:): the checker notes it before a file plays.
   const levelDelta = live ? levelingMaxDelta(st) : undefined;
+  // Work origins whose Z zero predates a move of the tool setter's reference (only set ones).
+  let zRebased: Record<string, number> | undefined;
+  if (extra.wcsZShift) {
+    for (const [w, o] of Object.entries(wcsOffsets)) {
+      const shift = o.z !== 0 ? extra.wcsZShift(w) : undefined;
+      if (shift !== undefined && Math.abs(shift) >= 0.05) (zRebased ??= {})[w] = shift;
+    }
+  }
   return {
     mpos: st && live ? { x: st.mpos.x, y: st.mpos.y, z: st.mpos.z } : undefined,
     homed: driver.homed === true,
@@ -73,6 +85,8 @@ export async function liveSnapshot(driver: MachineDriver, probes?: ProbeStateSou
     ...(rotary !== undefined ? { rotary } : {}),
     ...(levelDelta !== undefined ? { leveling: { maxDelta: levelDelta } } : {}),
     ...(extra.fileEntries ? { fileEntries: extra.fileEntries() } : {}),
+    ...(extra.fileWcs ? { fileWcs: extra.fileWcs() } : {}),
+    ...(zRebased !== undefined ? { zRebased } : {}),
   };
 }
 

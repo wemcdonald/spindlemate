@@ -51,6 +51,7 @@ import {
   type StepInput,
   type ToolState,
   type WcsOffset,
+  WORK_ORIGINS,
 } from "@mc/protocol";
 import type { CommandSource } from "./driver.js";
 import type { ProbeStateSource } from "./snapshot.js";
@@ -244,6 +245,30 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
    * than the last change to `<wcs>.Z`. On the Z1 any G10 with Z re-bases REFMZ, which shifts every
    * other WCS's Z readout by the old TLO.
    */
+  /**
+   * How far the tool setter's reference (REFMZ) has moved since `<wcs>.Z` was last set, mm: tools
+   * measured since sit that much lower (positive) against that Z zero. Undefined when the journal
+   * doesn't reach back to when it was set; 0 when nothing moved.
+   */
+  wcsZShift(wcs: string): number | undefined {
+    let shift = 0;
+    for (const c of this.changes({ targets: ["REFMZ", `${wcs}.Z`], limit: 500 })) {
+      if (c.diffs.some((d) => d.target === `${wcs}.Z`)) return Math.round(shift * 1000) / 1000;
+      for (const d of c.diffs) if (d.target === "REFMZ" && typeof d.before === "number" && typeof d.after === "number") shift += d.after - d.before;
+    }
+    return undefined;
+  }
+
+  /** Every work origin whose Z zero predates a tool-setter reference move of 0.05 mm or more. */
+  zRebased(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const w of WORK_ORIGINS) {
+      const shift = this.wcsZShift(w);
+      if (shift !== undefined && Math.abs(shift) >= 0.05) out[w] = shift;
+    }
+    return out;
+  }
+
   wcsZRebased(wcs: string): boolean {
     const last = this.changes({ targets: ["REFMZ", `${wcs}.Z`], limit: 1 })[0];
     return last !== undefined && !last.diffs.some((d) => d.target === `${wcs}.Z`);

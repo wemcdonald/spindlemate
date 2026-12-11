@@ -74,6 +74,7 @@ export function projectsRig(o: {
   machine: EngineMachine;
   readWcs?: (w: WcsSlot) => Promise<Vec3 | undefined>;
   readOffsets?: () => Promise<Offsets>;
+  wcsZShift?: (w: WcsSlot) => number | undefined;
   aiLockIdleMs?: number;
   aiMarksSteps?: () => boolean;
 }): ProjectsRig {
@@ -90,6 +91,7 @@ export function projectsRig(o: {
     machineState: () => ms,
     readWcs: o.readWcs ?? (async (w) => (wcs[w] ? { ...wcs[w]! } : undefined)),
     ...(o.readOffsets ? { readOffsets: o.readOffsets } : {}),
+    ...(o.wcsZShift ? { wcsZShift: o.wcsZShift } : {}),
     ...(o.aiLockIdleMs !== undefined ? { aiLockIdleMs: o.aiLockIdleMs } : {}),
     ...(o.aiMarksSteps ? { aiMarksSteps: o.aiMarksSteps } : {}),
   });

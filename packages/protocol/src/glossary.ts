@@ -24,6 +24,19 @@ export function workOriginName(w: WcsName): string {
   return `Work origin ${workOriginNumber(w)}`;
 }
 
+/**
+ * A work origin whose Z zero was set before the tool setter's reference (REFMZ) moved by `shift` mm.
+ * On the Z1 any Z zero (`G10 .. Z`) re-bases that reference to the tool in the spindle, so tools
+ * measured afterwards sit `shift` mm lower (positive) or higher against older Z zeros.
+ */
+export function zRebasedText(w: WcsName, shift: number): string {
+  const mm = Math.abs(shift).toFixed(3).replace(/\.?0+$/, "");
+  return (
+    `${workOriginName(w)} (${w})'s Z zero was set before the tool setter's reference moved ${mm} mm (a Z zero set later with another tool in, such as the laser). ` +
+    `Tools measured since go ${mm} mm ${shift > 0 ? "deeper" : "higher"} than that zero meant. Set its Z zero again first`
+  );
+}
+
 const WORK_ORIGIN_MEANING = "A saved zero point. Programs measure X, Y and Z from the active one.";
 
 export const GLOSSARY: Readonly<Record<string, CodeInfo>> = {

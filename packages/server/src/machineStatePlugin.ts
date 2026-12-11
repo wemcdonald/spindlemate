@@ -22,7 +22,10 @@ export function registerMachineState(app: FastifyInstance, w: MachineStateWiring
   const { state, broadcast } = w;
   state.on("toolState", (tool, probe) => broadcast({ type: "toolState", tool, probe }));
   state.on("rotary", (rotary) => broadcast({ type: "rotary", rotary }));
-  state.on("offsetChange", (change) => broadcast({ type: "offsetChange", change }));
+  state.on("offsetChange", (change) => {
+    broadcast({ type: "offsetChange", change });
+    broadcast({ type: "zRebased", origins: state.zRebased() });
+  });
   state.on("notify", (level, title, body) => {
     w.log?.("server", "notify", { level, title, body });
     broadcast({ type: "notify", level, title, body });
@@ -44,6 +47,7 @@ export function registerMachineState(app: FastifyInstance, w: MachineStateWiring
     onConnect(send) {
       send({ type: "toolState", tool: state.tool, probe: state.probe });
       send({ type: "rotary", rotary: state.rotary });
+      send({ type: "zRebased", origins: state.zRebased() });
     },
     async handle(m: ClientMessage, reply) {
       switch (m.type) {

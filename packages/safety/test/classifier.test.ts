@@ -457,6 +457,22 @@ describe("laser mode", () => {
   });
 });
 
+describe("a Z zero older than the tool setter's reference", () => {
+  const rebased = { zRebased: { G54: 12.385 } };
+  it("asks before a file that uses that origin plays, and before lowering Z in it, once per plan", () => {
+    const v = classifyStep(snap({ ...rebased, fileWcs: { "/sd/gcodes/a.nc": ["G54"] } }), step(["play /sd/gcodes/a.nc"]), CFG);
+    expect(v.verdict).toBe("confirm");
+    expect(v.reasons.join(" ")).toMatch(/Work origin 1 \(G54\)'s Z zero was set before the tool setter's reference moved 12\.385 mm.*go 12\.385 mm deeper.*Set its Z zero again first/);
+    const other = classifyStep(snap({ ...rebased, fileWcs: { "/sd/gcodes/b.nc": ["G55"] } }), step(["play /sd/gcodes/b.nc"]), CFG);
+    expect(other.reasons.join(" ")).not.toMatch(/tool setter's reference/);
+    const plan = classifyPlan(snap(rebased), [step(["G90 G0 Z5"]), step(["G90 G0 Z2"])], CFG);
+    expect(plan.steps[0]!.reasons.join(" ")).toMatch(/tool setter's reference moved 12\.385 mm/);
+    expect(plan.steps[1]!.reasons.join(" ")).not.toMatch(/tool setter's reference/);
+    // a machine-coordinate move doesn't depend on the work origin
+    expect(classifyStep(snap(rebased), step(["G53 G0 Z-5"]), CFG).reasons.join(" ")).not.toMatch(/tool setter's reference/);
+  });
+});
+
 describe("defaultConfirmPrompt", () => {
   const ask = (lines: string[], s: Partial<SafetySnapshot> = {}): string => {
     const st = step(lines);

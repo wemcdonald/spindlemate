@@ -78,6 +78,8 @@ export interface UiState {
   probeState: ProbeState | undefined;
   /** offset/TLO changes with their cause, oldest first */
   offsetChanges: OffsetChange[];
+  /** Work origins whose Z zero predates a tool-setter reference move: origin -> mm (server `zRebased`). */
+  zRebased: Record<string, number>;
   /** latest server answer to `explainReadout`, per axis */
   explanations: Partial<Record<ReadoutAxis, ReadoutExplanation>>;
   aiLock: AiLock | undefined;
@@ -141,6 +143,7 @@ export const useStore = create<UiState>(() => ({
   toolState: undefined,
   probeState: undefined,
   offsetChanges: [],
+  zRebased: {},
   explanations: {},
   aiLock: undefined,
   humanRequests: [],

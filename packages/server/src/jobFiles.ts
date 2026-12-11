@@ -88,6 +88,18 @@ export function entryWarnings(files: readonly LibraryFile[]): Record<string, str
   return out;
 }
 
+/** SD path -> the work origins a library file selects (its stats; the newest file of a name wins). */
+export function fileWorkOrigins(files: readonly LibraryFile[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const f of [...files].sort((a, b) => a.addedAt - b.addedAt)) {
+    for (const p of [`${SD_GCODE_DIR}/${f.name}`, `${SD_GCODE_DIR}/${sdName(f.name)}`]) {
+      if (f.stats) out[p] = f.stats.wcs;
+      else delete out[p];
+    }
+  }
+  return out;
+}
+
 const MAX_GCODE_BYTES = 20 * 1024 * 1024;
 
 export class JobFiles extends EventEmitter<JobFilesEvents> {
