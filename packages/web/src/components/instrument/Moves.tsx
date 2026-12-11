@@ -29,7 +29,7 @@ export function GoToButton() {
   const btn = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button ref={btn} className="small ghost goto-btn" aria-haspopup="dialog" aria-expanded={open} title="Raise Z and go to the work origin, park, an anchor, or an X/Y" onClick={() => setOpen(!open)}>
+      <button ref={btn} className="small goto-btn" aria-haspopup="dialog" aria-expanded={open} title="Raise Z and go to the work origin, park, an anchor, or an X/Y" onClick={() => setOpen(!open)}>
         Go to <span className="caret" aria-hidden="true">▾</span>
       </button>
       <Popover anchor={btn} open={open} onClose={() => setOpen(false)} label="Go to" className="gopop" align="end" arrow>
