@@ -6,6 +6,14 @@
 #   scripts/install-service.sh --print    print the service file, change nothing
 #   scripts/install-service.sh --uninstall
 #
+# Once installed:
+#   scripts/install-service.sh --restart  stop gracefully, then start (after a server code change)
+#   scripts/install-service.sh --stop     stop it until --start or the next login/boot
+#   scripts/install-service.sh --start
+#   scripts/install-service.sh --status
+#   scripts/install-service.sh --logs     follow the server's output
+# A web app change needs only `pnpm build`: the server reads packages/web/dist from disk.
+#
 # macOS: a LaunchAgent (~/Library/LaunchAgents/dev.makera-controller.server.plist). It is a user
 # agent, not a system daemon: the copilot CLIs (Claude Code, Codex) use the logged-in user's own
 # sign-in. Output goes to data/logs/server.log.
@@ -79,12 +87,14 @@ WantedBy=default.target
 EOF
 }
 
-case "$(uname -s)" in
+os="$(uname -s)"
+case "$os" in
   Darwin)
     target="$HOME/Library/LaunchAgents/$label.plist"
     content="$(plist)"
+    service="gui/$(id -u)/$label"
     load="launchctl bootstrap gui/$(id -u) $target"
-    unload="launchctl bootout gui/$(id -u)/$label"
+    unload="launchctl bootout $service"
     ;;
   Linux)
     target="$HOME/.config/systemd/user/$unit"
@@ -98,11 +108,91 @@ case "$(uname -s)" in
     ;;
 esac
 
+installed() {
+  [ -f "$target" ] || { echo "install-service.sh: not installed; run $0 --load first" >&2; exit 1; }
+}
+
+# launchd: is the job loaded, and its pid when running
+loaded() { launchctl print "$service" >/dev/null 2>&1; }
+pid_of() { launchctl print "$service" 2>/dev/null | awk '$1 == "pid" { print $3; exit }'; }
+
+# `launchctl bootout` returns while the server is still finishing its work, so wait for it to go.
+wait_unloaded() {
+  waited=0
+  while loaded; do
+    if [ $((waited % 15)) -eq 0 ] && [ "$waited" -gt 0 ]; then
+      echo "Still stopping after ${waited}s (it waits for a running plan step, upload or copilot turn)..."
+    fi
+    sleep 1
+    waited=$((waited + 1))
+    [ "$waited" -le "$stop_timeout" ] || { echo "install-service.sh: still running after ${stop_timeout}s" >&2; exit 1; }
+  done
+}
+
 case "$mode" in
+  --start)
+    installed
+    if [ "$os" = Darwin ]; then
+      if loaded; then launchctl kickstart "$service"; else launchctl bootstrap "gui/$(id -u)" "$target"; fi
+    else
+      systemctl --user start "$unit"
+    fi
+    echo "Started"
+    ;;
+  --stop)
+    installed
+    if [ "$os" = Darwin ]; then
+      if loaded; then
+        echo "Stopping..."
+        launchctl bootout "$service" 2>/dev/null || true
+        wait_unloaded
+      fi
+    else
+      systemctl --user stop "$unit"
+    fi
+    echo "Stopped (it starts again at the next login, or with --start)"
+    ;;
+  --restart)
+    installed
+    echo "Restarting (waits for a running plan step, upload or copilot turn)..."
+    if [ "$os" = Darwin ]; then
+      # kickstart -k sends SIGTERM, waits for the exit (up to ExitTimeOut), then starts it again
+      if loaded; then launchctl kickstart -k "$service"; else launchctl bootstrap "gui/$(id -u)" "$target"; fi
+    else
+      systemctl --user restart "$unit"
+    fi
+    echo "Restarted"
+    ;;
+  --status)
+    installed
+    if [ "$os" = Darwin ]; then
+      if ! loaded; then
+        echo "Stopped"
+      elif pid="$(pid_of)" && [ -n "$pid" ]; then
+        echo "Running (pid $pid)"
+      else
+        echo "Loaded but not running; last exit:"
+        launchctl print "$service" | awk '/last exit/'
+      fi
+    else
+      systemctl --user status "$unit" --no-pager
+    fi
+    ;;
+  --logs)
+    if [ "$os" = Darwin ]; then
+      tail -n 50 -F "$repo/data/logs/server.log"
+    else
+      journalctl --user -u "$unit" -n 50 -f
+    fi
+    ;;
   --print)
     printf '%s\n' "$content"
     ;;
   install | --load)
+    if [ "$mode" = "--load" ] && [ "$os" = Darwin ] && loaded; then
+      echo "install-service.sh: already running; use --restart (or --uninstall first)" >&2
+      exit 1
+    fi
     mkdir -p "$(dirname "$target")" "$env_dir" "$repo/data/logs"
     if [ ! -f "$env_dir/env" ]; then
       cp "$repo/scripts/env.example" "$env_dir/env"
@@ -113,10 +203,9 @@ case "$mode" in
     echo "Wrote $target"
     if [ "$mode" = "--load" ]; then
       sh -c "$load"
-      echo "Started. Stop with: $unload"
+      echo "Started. Manage it with: $0 --status | --restart | --stop | --start | --logs"
     else
-      echo "Start it with: $load"
-      echo "Stop it with:  $unload"
+      echo "Start it with: $0 --start"
     fi
     ;;
   --uninstall)
@@ -125,7 +214,7 @@ case "$mode" in
     echo "Removed $target (settings in $env_dir kept)"
     ;;
   *)
-    echo "usage: $0 [--load | --print | --uninstall]" >&2
+    echo "usage: $0 [--load | --print | --uninstall | --start | --stop | --restart | --status | --logs]" >&2
     exit 2
     ;;
 esac

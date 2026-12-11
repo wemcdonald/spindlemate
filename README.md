@@ -49,11 +49,25 @@ scripts/install-service.sh --load   # same, and starts it
 scripts/install-service.sh --uninstall
 ```
 
+Once it's installed, the same script runs it:
+
+```sh
+scripts/install-service.sh --restart   # after a server code change: stops gracefully, then starts
+scripts/install-service.sh --stop      # stopped until --start or the next login
+scripts/install-service.sh --start
+scripts/install-service.sh --status
+scripts/install-service.sh --logs      # follows data/logs/server.log (the journal on Linux)
+```
+
+A change to the web app needs only `pnpm build`; the server reads `packages/web/dist` from disk, so
+reloading the page picks it up. The machine takes one connection at a time, so stop the service
+before running `pnpm dev` against the real machine.
+
 Stopping the server waits for a running plan step, an upload or a copilot turn to finish (up to
 10 minutes, `SHUTDOWN_WAIT_S`); stop it a second time to stop at once. A job the machine is playing
 keeps running while the server is down, and the server picks it up again when it starts.
 
-After pulling an update: `pnpm install && pnpm build`, then restart.
+After pulling an update: `pnpm install && pnpm build`, then `scripts/install-service.sh --restart`.
 
 ## Development
 
