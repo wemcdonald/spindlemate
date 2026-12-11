@@ -135,6 +135,25 @@ describe("JobService vs fake-z1", () => {
     expect(jobs.state.message).toMatch(/homed/);
   });
 
+  it("a failed job's toast has a topic, and the next job takes it down", async () => {
+    const { driver, library, jobs, fake } = await setup();
+    const topics: (string | undefined)[] = [];
+    const resolved: string[] = [];
+    jobs.on("notify", (_l, _t, _b, topic) => topics.push(topic));
+    jobs.on("resolved", (t) => resolved.push(t));
+    const f = library.add("a.nc", GCODE);
+    await jobs.runLibraryFile(f.id, "ui");
+    await until(() => jobs.state.phase === "failed");
+    expect(topics).toEqual(["job:ended"]);
+    expect(resolved).toEqual([]);
+    await driver.home("ui");
+    await until(() => fake.homed && driver.lastStatus?.state === "Idle");
+    await jobs.runLibraryFile(f.id, "ui");
+    await until(() => jobs.state.phase === "running");
+    expect(resolved).toEqual(["job:ended"]);
+    await jobs.abort("ui");
+  });
+
   it("pause, resume, abort", async () => {
     const { driver, library, jobs, fake } = await setup();
     await driver.home("ui");

@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import type { JobEstimate, JobState, MachineStatus } from "@mc/protocol";
 import type { CommandSource, MachineDriver } from "./driver.js";
 import type { Library } from "./library.js";
+import { OpenTopics, type NoticeEvents, type NoticeLevel } from "./notices.js";
 
 export const SD_GCODE_DIR = "/sd/gcodes";
 
@@ -9,10 +10,13 @@ const ACTIVE: ReadonlySet<JobState["phase"]> = new Set(["uploading", "starting",
 
 const IDLE: JobState = { phase: "idle", path: undefined, libraryId: undefined, upload: undefined, message: undefined, startedAt: undefined, endedAt: undefined };
 
-export interface JobEvents {
+export interface JobEvents extends NoticeEvents {
   job: [JobState];
-  notify: ["info" | "success" | "warning" | "error", string, string | undefined];
 }
+
+/** Toast topics: how the last job ended (failed, aborted, lost in a restart), and a waiting tool change. */
+const ENDED = "job:ended";
+const TOOLCHANGE = "job:toolchange";
 
 /**
  * Job lifecycle on top of the driver: upload (md5-skip) -> play -> watch status.
@@ -32,6 +36,7 @@ export class JobService extends EventEmitter<JobEvents> {
   private before: JobState | undefined;
   /** A `play` someone else sent (a plan step, the console), so the job it starts keeps its file name. */
   private sentPlay: { path: string; at: number } | undefined;
+  private topics = new OpenTopics((t) => this.emit("resolved", t));
 
   constructor(
     private driver: MachineDriver,
@@ -67,6 +72,14 @@ export class JobService extends EventEmitter<JobEvents> {
     }
     this.memory?.save(this.s);
     this.emit("job", this.s);
+    // a new job moves past how the last one ended; the tool change is over once the phase moves on
+    if (ACTIVE.has(this.s.phase)) this.topics.resolve(ENDED);
+    if (this.s.phase !== "toolchange") this.topics.resolve(TOOLCHANGE);
+  }
+
+  private notice(level: NoticeLevel, title: string, body: string | undefined, topic?: string): void {
+    if (topic) this.topics.opened(topic);
+    this.emit("notify", level, title, body, topic);
   }
 
   private estimates = new Map<string, JobEstimate | undefined>();
@@ -154,7 +167,7 @@ export class JobService extends EventEmitter<JobEvents> {
     if (this.busy()) {
       clearTimeout(this.startTimer);
       this.set({ phase: "aborted", endedAt: Date.now(), message: "Aborted" });
-      this.emit("notify", "warning", "Job aborted", this.s.path);
+      this.notice("warning", "Job aborted", this.s.path, ENDED);
     }
   }
 
@@ -171,7 +184,7 @@ export class JobService extends EventEmitter<JobEvents> {
   private fail(message: string): void {
     clearTimeout(this.startTimer);
     this.set({ phase: "failed", message, endedAt: Date.now() });
-    this.emit("notify", "error", "Job failed", message);
+    this.notice("error", "Job failed", message, ENDED);
   }
 
   private onStatus(st: MachineStatus): void {
@@ -197,7 +210,7 @@ export class JobService extends EventEmitter<JobEvents> {
         const msg = before.phase === "uploading" || before.phase === "starting" ? `${name} didn't start: the server restarted first` : `${name} ended while the server was restarting, so it couldn't see how`;
         this.s = { ...before, phase: "idle", upload: undefined, message: msg, endedAt: Date.now() };
         this.changed();
-        this.emit("notify", "warning", "Job ended during a restart", msg);
+        this.notice("warning", "Job ended during a restart", msg, ENDED);
       }
       return;
     }
@@ -213,13 +226,13 @@ export class JobService extends EventEmitter<JobEvents> {
       }
       if (st.state === "Idle" && !st.progress) {
         this.set({ phase: "done", endedAt: Date.now() });
-        this.emit("notify", "success", "Job finished", this.s.path);
+        this.notice("success", "Job finished", this.s.path);
         return;
       }
       const next = phaseFor(st.state);
       if (next !== p) {
         this.set({ phase: next });
-        if (next === "toolchange") this.emit("notify", "warning", "Tool change needed", `Tool ${st.tool?.extra[0] ?? st.tool?.number ?? "?"}`);
+        if (next === "toolchange") this.notice("warning", "Tool change needed", `Tool ${st.tool?.extra[0] ?? st.tool?.number ?? "?"}`, TOOLCHANGE);
       }
     }
   }

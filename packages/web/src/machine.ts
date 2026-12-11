@@ -59,7 +59,7 @@ export function stateBand(s: Pick<UiState, "link" | "connection" | "status" | "j
 export function stopAll(): void {
   const s = useStore.getState();
   if (s.link !== "open") {
-    addToast({ level: "error", title: "STOP not sent: server unreachable", body: "Use the E-stop on the machine." });
+    addToast({ level: "error", title: "STOP not sent: server unreachable", body: "Use the E-stop on the machine.", sticky: true });
     return;
   }
   send({ type: "realtime", action: "hold" });

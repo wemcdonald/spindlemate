@@ -22,6 +22,7 @@ import { confirmText, isReadOnlyCommand } from "@mc/protocol";
 import { matchRepeat, REPEATABLE } from "@mc/safety";
 import type { CommandSource } from "./driver.js";
 import type { Store } from "./store.js";
+import { OpenTopics, type NoticeEvents, type NoticeLevel } from "./notices.js";
 
 /** The slice of MachineDriver the executor needs (lets tests script a driver). */
 export interface PlanDriver {
@@ -73,10 +74,12 @@ export interface PlanServiceDeps {
   settlePolls?: number;
 }
 
-export interface PlanEvents {
+export interface PlanEvents extends NoticeEvents {
   plan: [Plan];
-  notify: ["info" | "success" | "warning" | "error", string, string | undefined];
 }
+
+/** A plan's toasts (paused, failed, ended unseen) share one topic. */
+const planTopic = (id: string) => `plan:${id}`;
 
 export interface SubmitOptions {
   mode?: ApprovalMode;
@@ -161,6 +164,7 @@ const HOLD_GRACE_MS = 3000;
 
 export class PlanService extends EventEmitter<PlanEvents> {
   private plans = new Map<string, Plan>();
+  private topics = new OpenTopics((t) => this.emit("resolved", t));
   /** When the machine last reported Alarm (a clean repeat needs none since its original). */
   private lastAlarmAt: number | undefined;
   private confirmed = new Map<string, Set<number>>();
@@ -468,12 +472,12 @@ export class PlanService extends EventEmitter<PlanEvents> {
         await this.runStep(plan, step);
       }
       this.finish(plan, "done", undefined);
-      this.emit("notify", "success", `Plan finished: ${plan.title}`, undefined);
+      this.notice("success", `Plan finished: ${plan.title}`, undefined);
     } catch (e) {
       if (plan.status === "aborted") return;
       const msg = e instanceof Error ? e.message : String(e);
       this.finish(plan, "failed", msg);
-      this.emit("notify", "error", `Plan failed: ${plan.title}`, msg);
+      this.notice("error", `Plan failed: ${plan.title}`, msg, planTopic(plan.id));
     }
   }
 
@@ -719,7 +723,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
     plan.pause = pause;
     this.deps.store.log(plan.source, "plan.paused", { id: plan.id, pause });
     this.update(plan);
-    if (pause.kind !== "confirm") this.emit("notify", "warning", `Plan paused: ${plan.title}`, pause.message);
+    if (pause.kind !== "confirm") this.notice("warning", `Plan paused: ${plan.title}`, pause.message, planTopic(plan.id));
     return this.waitWake(plan);
   }
 
@@ -820,7 +824,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
       const next = plan.steps[step.index + 1];
       if (!next) {
         this.finish(plan, "done", seen ? undefined : unseen);
-        this.emit("notify", seen ? "success" : "warning", `Plan finished: ${plan.title}`, seen ? undefined : unseen);
+        this.notice(seen ? "success" : "warning", `Plan finished: ${plan.title}`, seen ? undefined : unseen, seen ? undefined : planTopic(plan.id));
         return;
       }
       plan.current = next.index;
@@ -834,7 +838,7 @@ export class PlanService extends EventEmitter<PlanEvents> {
       if (plan.status === "aborted") return;
       const msg = e instanceof Interrupt ? (e.fail ?? (e.pause && "message" in e.pause ? `Step ${n}: ${e.pause.message}` : "interrupted")) : e instanceof Error ? e.message : String(e);
       this.finish(plan, "failed", msg);
-      this.emit("notify", "error", `Plan failed: ${plan.title}`, msg);
+      this.notice("error", `Plan failed: ${plan.title}`, msg, planTopic(plan.id));
     }
   }
 
@@ -936,6 +940,29 @@ export class PlanService extends EventEmitter<PlanEvents> {
     plan.updatedAt = Date.now();
     this.persist(plan);
     this.emit("plan", plan);
+    this.resolveTopics(plan);
+  }
+
+  /**
+   * A plan running again (resumed, or the pause answered) ends its own pause toast, and one stopped
+   * by Will ends all of its toasts. A new plan, proposed or running, moves past earlier plans that
+   * failed or ended unseen.
+   */
+  private resolveTopics(plan: Plan): void {
+    const own = planTopic(plan.id);
+    if (plan.status === "running" || plan.status === "aborted" || plan.status === "rejected" || plan.status === "declined") this.topics.resolve(own);
+    if (plan.status === "proposed" || plan.status === "running") {
+      this.topics.resolveWhere((t) => {
+        if (t === own || !t.startsWith("plan:")) return false;
+        const other = this.plans.get(t.slice("plan:".length))?.status;
+        return other !== "running" && other !== "paused";
+      });
+    }
+  }
+
+  private notice(level: NoticeLevel, title: string, body: string | undefined, topic?: string): void {
+    if (topic) this.topics.opened(topic);
+    this.emit("notify", level, title, body, topic);
   }
 
   private persist(plan: Plan): void {

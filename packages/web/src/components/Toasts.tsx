@@ -1,12 +1,24 @@
 import { useEffect, useState } from "react";
 import { dismissToast, useStore, type Toast } from "../store.ts";
 
+/**
+ * How long a toast stays, in ms; undefined until dismissed. Notices go after a few seconds. An error
+ * about something that can clear (it has a topic) stays until the server says it cleared; any other
+ * error reports one action that failed, and goes after a while.
+ */
+export function toastLifetime(t: Pick<Toast, "level" | "topic" | "sticky">): number | undefined {
+  if (t.sticky) return undefined;
+  if (t.level !== "error") return 6000;
+  return t.topic === undefined ? 20_000 : undefined;
+}
+
 function Item({ t }: { t: Toast }) {
+  const ms = toastLifetime(t);
   useEffect(() => {
-    if (t.level === "error") return;
-    const timer = setTimeout(() => dismissToast(t.id), 6000);
+    if (ms === undefined) return;
+    const timer = setTimeout(() => dismissToast(t.id), ms);
     return () => clearTimeout(timer);
-  }, [t.id, t.level]);
+  }, [t.id, ms]);
   return (
     <div className={`toast toast-${t.level}`} role={t.level === "error" ? "alert" : "status"}>
       <div className="toast-main">

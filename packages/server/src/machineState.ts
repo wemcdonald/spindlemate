@@ -56,6 +56,7 @@ import {
 import type { CommandSource } from "./driver.js";
 import type { ProbeStateSource } from "./snapshot.js";
 import type { Store } from "./store.js";
+import { OpenTopics, type NoticeEvents, type NoticeLevel } from "./notices.js";
 
 /** The slice of MachineDriver this service needs. */
 export interface MachineStateDriver {
@@ -95,12 +96,15 @@ export interface MachineStateDeps {
   options?: Partial<MachineStateOptions>;
 }
 
-export interface MachineStateEvents {
+export interface MachineStateEvents extends NoticeEvents {
   toolState: [ToolState, ProbeState];
   rotary: [RotaryState];
   offsetChange: [OffsetChange];
-  notify: ["info" | "success" | "warning" | "error", string, string | undefined];
 }
+
+/** Toast topics: the tool in the spindle hasn't been measured; the probe failed its signal check. */
+const UNMEASURED = "tool:unmeasured";
+const PROBE_DEAD = "probe:dead";
 
 type Axis = "x" | "y" | "z" | "a";
 
@@ -163,6 +167,7 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
   private measuredAt = 0;
   /** The tool number changed with no tool change or measure around it (M493.2 relabels only). */
   private unmeasured: { tool: number; prev: number; at: number } | undefined;
+  private topics = new OpenTopics((t) => this.emit("resolved", t));
   private commands: SentCommand[] = [];
   private lastPlay: SentCommand | undefined;
   private jobActive = false;
@@ -438,6 +443,7 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     if (/M\s*0*491(?![\d.])|M\s*0*6(?![\d.])/i.test(line)) {
       this.measuredAt = Date.now();
       this.unmeasured = undefined;
+      this.topics.resolve(UNMEASURED);
     }
     if (/^config-(set|load)\b/i.test(line)) this.rotaryRead = false; // re-read the rotary keys at the next refresh
     if (!RELEVANT.test(line)) return;
@@ -501,17 +507,18 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     if (s.state === "Tool") {
       this.measuredAt = now;
       this.unmeasured = undefined;
+      this.topics.resolve(UNMEASURED);
     }
     if (this.unmeasured && now - this.unmeasured.at > this.opts.unmeasuredGraceMs) {
       const u = this.unmeasured;
       this.unmeasured = undefined;
       if (this.toolState.tool === u.tool) {
         this.deps.store.log("machine", "tool.unmeasured", { tool: u.tool, prev: u.prev });
-        this.emit(
-          "notify",
+        this.notice(
           "warning",
           `T${u.tool} hasn't been measured`,
           `The tool number changed from T${u.prev} to T${u.tool} without a tool change or measurement (M493.2 only relabels), so the machine still uses T${u.prev}'s length. Measure it (Measure in the Tool cell, or M491) before cutting.`,
+          UNMEASURED,
         );
       }
     }
@@ -538,6 +545,9 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       this.unmeasured = { tool: t, prev, at: Date.now() };
     }
     this.toolState.tool = t;
+    // a new tool moves past the old one's warnings: unmeasured, and a probe that failed its check
+    this.topics.resolve(UNMEASURED);
+    this.topics.resolve(PROBE_DEAD);
     this.forgetSurfaces(`tool T${prev ?? "?"} → T${t}`);
     const which = probeKindOf(t);
     this.probeState = {
@@ -558,6 +568,12 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     this.probeState = { ...this.probeState, alive: true, checkedAt: Date.now(), message: text };
     this.deps.store.log("machine", "probe.check", { alive: true, text, was });
     this.emitTool();
+    this.topics.resolve(PROBE_DEAD);
+  }
+
+  private notice(level: NoticeLevel, title: string, body: string | undefined, topic?: string): void {
+    if (topic) this.topics.opened(topic);
+    this.emit("notify", level, title, body, topic);
   }
 
   private markProbeDead(text: string): void {
@@ -565,7 +581,7 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     this.probeState = { ...this.probeState, alive: false, checkedAt: Date.now(), message: PROBE_FAIL_TEXT };
     this.deps.store.log("machine", "probe.check", { alive: false, text });
     this.emitTool();
-    this.emit("notify", "warning", "Probe signal check failed", `${text}. Reseat, retry, or test the probe input in diagnostics.`);
+    this.notice("warning", "Probe signal check failed", `${text}. Reseat, retry, or test the probe input in diagnostics.`, PROBE_DEAD);
   }
 
   /** `config-get sd <key>` for each rotary key (pure reads, allowed read-only). */
@@ -654,7 +670,7 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
     this.deps.store.log("server", "offset.change", change);
     this.emit("offsetChange", change);
     if (cause.kind === "unexplained") {
-      this.emit("notify", "warning", "Unexplained offset change", `${diffs.map(diffText).join("; ")}. Nothing this controller sent explains it (Studio, the pendant, or the firmware?).`);
+      this.notice("warning", "Unexplained offset change", `${diffs.map(diffText).join("; ")}. Nothing this controller sent explains it (Studio, the pendant, or the firmware?).`);
     }
   }
 

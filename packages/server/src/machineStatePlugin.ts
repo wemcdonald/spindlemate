@@ -26,10 +26,11 @@ export function registerMachineState(app: FastifyInstance, w: MachineStateWiring
     broadcast({ type: "offsetChange", change });
     broadcast({ type: "zRebased", origins: state.zRebased() });
   });
-  state.on("notify", (level, title, body) => {
-    w.log?.("server", "notify", { level, title, body });
-    broadcast({ type: "notify", level, title, body });
+  state.on("notify", (level, title, body, topic) => {
+    w.log?.("server", "notify", { level, title, body, topic });
+    broadcast({ type: "notify", level, title, body, ...(topic ? { topic } : {}) });
   });
+  state.on("resolved", (topic) => broadcast({ type: "notifyResolved", topic }));
 
   app.get("/api/tool-state", async () => ({ tool: state.tool, probe: state.probe, activeWcs: state.activeWcs }));
   app.get("/api/rotary", async () => state.rotary);

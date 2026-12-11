@@ -17,7 +17,7 @@ import type { McpTokenRecord } from "../mcp/tokens.js";
 import type { AiHolder } from "./aiLock.js";
 import { fmtNum } from "./expr.js";
 import type { Projects } from "./index.js";
-import type { Actor } from "./runs.js";
+import { runTopic, type Actor } from "./runs.js";
 
 const BRIEF_MAX = 6000;
 const DECISIONS_MAX = 3000;
@@ -281,12 +281,12 @@ async function runNextOp(p: Projects, v: ProjectViews, runId: string | undefined
   if (req.kind !== "start_op") return { runId: run.id, waitingFor: req, note: "This op needs Will's answer in the UI (checklist, measurement, approval or yes/no)." };
   const op = p.processes.get(run.processId, run.processVersion)?.ops.find((o) => o.id === req.opId);
   if (op?.kind === "cut") {
-    p.runs.emit("notify", "info", `Ready to start ${op.label}: ${op.title}`, req.blockedBy.length ? `Blocked: ${req.blockedBy.join("; ")}` : "Press Start when the machine and stock are ready.");
+    p.runs.notice("info", `Ready to start ${op.label}: ${op.title}`, req.blockedBy.length ? `Blocked: ${req.blockedBy.join("; ")}` : "Press Start when the machine and stock are ready.", runTopic(run.id));
     return { runId: run.id, request: req, note: "Cuts are only started by Will. I asked Will to press Start." };
   }
   if (req.blockedBy.length) return { runId: run.id, request: req, note: `Blocked: ${req.blockedBy.join("; ")}` };
   if (req.warnings.length) {
-    p.runs.emit("notify", "warning", `Check before ${op?.label ?? req.opId}: ${op?.title ?? ""}`, req.warnings.join(" "));
+    p.runs.notice("warning", `Check before ${op?.label ?? req.opId}: ${op?.title ?? ""}`, req.warnings.join(" "), runTopic(run.id));
     return { runId: run.id, request: req, note: `Will has to confirm this step first (it assumes things that may not hold): ${req.warnings.join(" ")} I asked Will to start it in the UI.` };
   }
   if (holder) {

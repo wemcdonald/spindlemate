@@ -135,7 +135,13 @@ export type ServerMessage =
   /** An agent loaded this library file in the job strip (jobFiles.ts load_job / run_prepare). */
   | { type: "loadFile"; id: string; name: string }
   | { type: "job"; job: JobState }
-  | { type: "notify"; level: "info" | "success" | "warning" | "error"; title: string; body: string | undefined }
+  /**
+   * A toast. `topic` names the condition it reports (a failed step, a paused plan): a later notify
+   * with the same topic replaces it, and notifyResolved takes it down.
+   */
+  | { type: "notify"; level: "info" | "success" | "warning" | "error"; title: string; body: string | undefined; topic?: string }
+  /** The condition behind toasts with this topic went away, or Will moved past it. */
+  | { type: "notifyResolved"; topic: string }
   | { type: "error"; message: string }
   | { type: "settings"; settings: PublicSettings }
   /** The whole cutting-tool inventory, on connect and after every change. */

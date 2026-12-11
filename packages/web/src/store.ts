@@ -100,6 +100,10 @@ export interface Toast {
   level: "info" | "success" | "warning" | "error";
   title: string;
   body: string | undefined;
+  /** The condition it reports (from the server): a newer toast with the topic replaces it, and resolveToasts takes it down. */
+  topic?: string | undefined;
+  /** Stays until dismissed, even as an error that would otherwise time out (STOP not sent). */
+  sticky?: boolean;
 }
 
 export const IDLE_JOB: JobState = {
@@ -155,7 +159,11 @@ export const useStore = create<UiState>(() => ({
 
 let toastSeq = 0;
 export function addToast(t: Omit<Toast, "id">): void {
-  useStore.setState((s) => ({ toasts: [...s.toasts, { ...t, id: ++toastSeq }].slice(-8) }));
+  useStore.setState((s) => ({ toasts: [...s.toasts.filter((o) => t.topic === undefined || o.topic !== t.topic), { ...t, id: ++toastSeq }].slice(-8) }));
+}
+/** The server says the condition behind these toasts went away, or Will moved past it. */
+export function resolveToasts(topic: string): void {
+  useStore.setState((s) => (s.toasts.some((t) => t.topic === topic) ? { toasts: s.toasts.filter((t) => t.topic !== topic) } : {}));
 }
 export function dismissToast(id: number): void {
   useStore.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));

@@ -239,15 +239,22 @@ describe("MachineStateService", () => {
 
   it("a real probe touch clears a failed signal check: a G38 contact, or measuring the probe on the setter", async () => {
     const { driver, fake, state, plans } = await setup({ fake: { tool: 0, probeAlive: false, probeSurfaces: { z: -25 } } });
+    const topics: (string | undefined)[] = [];
+    const resolved: string[] = [];
+    state.on("notify", (_l, _t, _b, topic) => topics.push(topic));
+    state.on("resolved", (t) => resolved.push(t));
     await homed(driver);
     await state.probeCheck();
     expect(state.probe.alive).toBe(false);
+    expect(topics).toContain("probe:dead");
     await driver.unlock("ui");
     await until(() => driver.lastStatus?.state === "Idle");
     // the contact itself (sent outside a plan, so the classifier doesn't stop it)
     await driver.command("G38.2 Z-30 F300", "ui");
     await until(() => state.probe.alive === true);
     expect(state.probe.message).toBe("Probe made contact");
+    // the failed check's toast comes down with it
+    expect(resolved).toEqual(["probe:dead"]);
     await until(() => driver.lastStatus?.state === "Idle");
     const p = await plans.submit({ title: "probe", summary: "", steps: [{ description: "Probe", gcode: ["G38.2 Z-5 F100"] }] }, "ui");
     expect(p.status, p.message).toBe("proposed");

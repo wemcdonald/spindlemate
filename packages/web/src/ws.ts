@@ -2,14 +2,34 @@ import type { ClientMessage, CopilotEvent, ServerMessage, SessionInfo } from "@m
 import { handleProjectMessage } from "./projectStore.ts";
 import { setCuttingTools } from "./cuttingTools.ts";
 import { setLeveling } from "./leveling.ts";
-import { addOffsetChange, addToast, appendConsole, IDLE_JOB, useStore } from "./store.ts";
+import { addOffsetChange, addToast, appendConsole, IDLE_JOB, resolveToasts, useStore } from "./store.ts";
 import { shownDraftId, useUi } from "./ui.ts";
 
-function desktopNotify(title: string, body: string | undefined): void {
+/** Desktop notifications still showing, by topic, so a resolved condition closes its notification too. */
+const shown = new Map<string, Notification>();
+
+function desktopNotify(title: string, body: string | undefined, topic?: string): void {
   try {
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-      new Notification(title, body !== undefined ? { body } : undefined);
+      const n = new Notification(title, { ...(body !== undefined ? { body } : {}), ...(topic ? { tag: topic } : {}) });
+      if (topic) {
+        shown.get(topic)?.close();
+        shown.set(topic, n);
+        n.onclose = () => {
+          if (shown.get(topic) === n) shown.delete(topic);
+        };
+      }
     }
+  } catch {
+    /* ignore */
+  }
+}
+
+function closeDesktopNotify(topic: string): void {
+  const n = shown.get(topic);
+  shown.delete(topic);
+  try {
+    n?.close();
   } catch {
     /* ignore */
   }
@@ -120,8 +140,12 @@ function handleCore(msg: ServerMessage): void {
       break;
     }
     case "notify":
-      addToast({ level: msg.level, title: msg.title, body: msg.body });
-      desktopNotify(msg.title, msg.body);
+      addToast({ level: msg.level, title: msg.title, body: msg.body, topic: msg.topic });
+      desktopNotify(msg.title, msg.body, msg.topic);
+      break;
+    case "notifyResolved":
+      resolveToasts(msg.topic);
+      closeDesktopNotify(msg.topic);
       break;
     case "status":
       set({ status: msg.status, statusAt: Date.now() });

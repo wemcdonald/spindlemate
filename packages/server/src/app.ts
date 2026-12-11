@@ -142,10 +142,11 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
 
   // --- jobs + library ---
   jobs.on("job", (job) => broadcast({ type: "job", job }));
-  jobs.on("notify", (level, title, body) => {
-    store.log("server", "notify", { level, title, body });
-    broadcast({ type: "notify", level, title, body });
+  jobs.on("notify", (level, title, body, topic) => {
+    store.log("server", "notify", { level, title, body, topic });
+    broadcast({ type: "notify", level, title, body, ...(topic ? { topic } : {}) });
   });
+  jobs.on("resolved", (topic) => broadcast({ type: "notifyResolved", topic }));
   const sendLibrary = () => broadcast({ type: "library", files: library.list() });
 
   app.post("/api/files", async (req, reply) => {

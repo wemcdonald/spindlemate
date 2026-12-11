@@ -379,6 +379,27 @@ describe("PlanService", () => {
     expect(p.message).toMatch(/interrupted/);
   });
 
+  it("a plan's toasts share its topic: running again takes the pause down, and a new plan moves past a failure", async () => {
+    const { svc, driver } = setup();
+    const notes: [string, string | undefined][] = [];
+    const resolved: string[] = [];
+    svc.on("notify", (_l, title, _b, topic) => notes.push([title, topic]));
+    svc.on("resolved", (t) => resolved.push(t));
+    driver.probeZ = undefined;
+    const p = await svc.submit({ title: "t", summary: "", steps: [{ description: "probe", gcode: ["G38.2 Z-80 F100"] }] }, "ui");
+    await svc.approve(p.id);
+    await until(() => p.status === "paused");
+    svc.continue(p.id);
+    await until(() => p.status === "paused" && p.pause?.kind === "probe_failed");
+    expect(notes).toEqual([["Plan paused: t", `plan:${p.id}`]]);
+    svc.continue(p.id);
+    await until(() => p.status === "failed");
+    expect(resolved).toEqual([`plan:${p.id}`]);
+    expect(notes.at(-1)).toEqual(["Plan failed: t", `plan:${p.id}`]);
+    await svc.submit({ title: "again", summary: "", steps: [{ description: "read", gcode: ["?"] }] }, "ui");
+    expect(resolved).toEqual([`plan:${p.id}`, `plan:${p.id}`]);
+  });
+
   it("position deviation pauses the plan", async () => {
     const { svc, driver } = setup();
     driver.skew = 0.5;

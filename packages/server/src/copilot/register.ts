@@ -17,7 +17,8 @@ export interface PlanActions {
   list(limit?: number): Plan[];
   pending(): Plan[];
   on(event: "plan", fn: (p: Plan) => void): unknown;
-  on(event: "notify", fn: (level: "info" | "success" | "warning" | "error", title: string, body: string | undefined) => void): unknown;
+  on(event: "notify", fn: (level: "info" | "success" | "warning" | "error", title: string, body: string | undefined, topic?: string) => void): unknown;
+  on(event: "resolved", fn: (topic: string) => void): unknown;
 }
 
 export interface CopilotWiring {
@@ -37,10 +38,11 @@ export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExte
 
   copilot.on("copilot", (event) => broadcast({ type: "copilot", event }));
   plans.on("plan", (plan) => broadcast({ type: "plan", plan }));
-  plans.on("notify", (level, title, body) => {
-    w.log?.("server", "notify", { level, title, body });
-    broadcast({ type: "notify", level, title, body });
+  plans.on("notify", (level, title, body, topic) => {
+    w.log?.("server", "notify", { level, title, body, topic });
+    broadcast({ type: "notify", level, title, body, ...(topic ? { topic } : {}) });
   });
+  plans.on("resolved", (topic) => broadcast({ type: "notifyResolved", topic }));
 
   app.get("/api/conversations", async () => copilot.conversations.list());
   app.get<{ Params: { id: string } }>("/api/conversations/:id", async (req, reply) => copilot.summary(req.params.id) ?? reply.code(404).send({ error: "not found" }));

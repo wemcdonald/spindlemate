@@ -61,6 +61,17 @@ import { storedSlot, valueLabel, workOriginName, zRebasedText } from "@mc/protoc
 import { opWritesWcs, type ProcessVersions } from "./process.js";
 import { OriginLog } from "./originLog.js";
 import type { ActiveFileUse } from "./parts.js";
+import { OpenTopics, type NoticeEvents, type NoticeLevel } from "../notices.js";
+
+/** A run's toasts (a failed step, a check before starting one) share one topic. */
+export const runTopic = (id: string) => `run:${id}`;
+
+/** Where a run stands: its status, the step at the cursor and that step's status. */
+function stepSignature(run: Run): string {
+  const c = run.cursor;
+  const rec = c ? run.pieces.find((t) => t.pieceNo === c.piece)?.ops.find((r) => r.opId === c.opId) : undefined;
+  return `${run.status}|${c ? `${c.piece}:${c.opId}` : "-"}|${rec?.status ?? "-"}`;
+}
 
 // ---------------------------------------------------------------------------
 // Dependencies
@@ -134,10 +145,9 @@ export interface RunEngineDeps {
   aiMarksSteps?: () => boolean;
 }
 
-export interface RunEngineEvents {
+export interface RunEngineEvents extends NoticeEvents {
   run: [Run];
   requests: [HumanRequest[]];
-  notify: ["info" | "success" | "warning" | "error", string, string | undefined];
   /** A cut file was added to the G-code library. */
   library: [];
 }
@@ -340,6 +350,9 @@ export function runEta(run: Run, process: Process | undefined): number | undefin
 
 export class RunEngine extends EventEmitter<RunEngineEvents> {
   private runs = new Map<string, Run>();
+  private topics = new OpenTopics((t) => this.emit("resolved", t));
+  /** Each run's place (status, current step and its status) at the last change: see touch. */
+  private stepSigs = new Map<string, string>();
   /** What running steps wait on (plans, the job, prepared adjustments): saved on every change so a restart picks them up. */
   private planWatch = new SavedMap<string, PlanWatch>(() => this.saveInflight());
   private watchedJob: JobWatch | undefined;
@@ -1562,9 +1575,9 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
             if (!ok) return this.fail(c, [{ label: "align measure", ok: false, detail: why }]);
             return await this.alignRound(c, flattenCaptures(p.results), w.by);
           case "present":
-            if (!ok) this.emit("notify", "warning", `${c.op.label}: could not present the high side`, why);
             c.rec.status = "awaiting_human";
             this.touch(c.run);
+            if (!ok) this.notice("warning", `${c.op.label}: could not present the high side`, why, runTopic(c.run.id));
             return;
           case "cut_wcs":
             if (!ok) return this.fail(c, [{ label: "select WCS", ok: false, detail: why }]);
@@ -1575,7 +1588,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
             const prepared = adhoc ? this.adhoc.get(c.key) : this.adjusts.get(c.key);
             if (!ok || !prepared) {
               if (adhoc) {
-                this.emit("notify", "error", "Adjustment not applied", why);
+                this.notice("error", "Adjustment not applied", why, runTopic(c.run.id));
                 return;
               }
               return this.fail(c, [{ label: "select WCS", ok: false, detail: why }]);
@@ -1588,7 +1601,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
             const prepared = adhoc ? this.adhoc.get(c.key) : this.adjusts.get(c.key);
             if (!ok) {
               if (adhoc) {
-                this.emit("notify", "error", "Adjustment not applied", why);
+                this.notice("error", "Adjustment not applied", why, runTopic(c.run.id));
                 return;
               }
               return this.fail(c, [{ label: "adjust", ok: false, detail: why }]);
@@ -1867,8 +1880,8 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     const failures = c.rec.gateResults.filter((g) => !g.ok);
     c.rec.note = failures.map((g) => `${g.label}: ${g.detail}`).join("; ") || c.rec.note;
     this.log("run.op.failed", this.tag(c, { failures }));
-    this.emit("notify", "warning", `${c.op.label} failed on piece ${c.trav.pieceNo}`, c.rec.note);
     this.touch(c.run);
+    this.notice("warning", `${c.op.label} failed on piece ${c.trav.pieceNo}`, c.rec.note, runTopic(c.run.id));
   }
 
   // ---------- internals: lookup ----------
@@ -2152,10 +2165,23 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     this.deps.store.log("run", type, payload);
   }
 
+  /** A toast; with a topic, it comes down when the run moves on (see touch). */
+  notice(level: NoticeLevel, title: string, body: string | undefined, topic?: string): void {
+    if (topic) this.topics.opened(topic);
+    this.emit("notify", level, title, body, topic);
+  }
+
   private touch(run: Run): void {
     run.updatedAt = Date.now();
     this.persist(run);
     this.emit("run", run);
+    // the run moved on (a step started, finished or was skipped; the run ended): its toasts are about
+    // a step that's behind it now
+    const sig = stepSignature(run);
+    if (this.stepSigs.get(run.id) !== sig) {
+      this.stepSigs.set(run.id, sig);
+      this.topics.resolve(runTopic(run.id));
+    }
     this.refresh();
     if (this.followPending.has(run.id) && !this.busy(run)) {
       this.followPending.delete(run.id);

@@ -284,6 +284,10 @@ describe("RunEngine", () => {
     const t = await setup();
     const run = t.projects.runs.createRun({ processId: t.processId, quantity: 3, order: "piece_major", name: undefined });
     await t.projects.runs.startRun(run.id);
+    const notes: [string, string | undefined][] = [];
+    const resolved: string[] = [];
+    t.projects.runs.on("notify", (_l, title, _b, topic) => notes.push([title, topic]));
+    t.projects.runs.on("resolved", (topic) => resolved.push(topic));
     // skip to the measure op on piece 1 by overriding the machine ops
     await t.projects.runs.checklistDone(run.id, 1, "op10");
     await expect(t.projects.runs.override(run.id, 1, "op20", "  ")).rejects.toThrow(/reason/);
@@ -293,8 +297,12 @@ describe("RunEngine", () => {
     const r = req(t, run.id);
     expect(r).toMatchObject({ kind: "gate_failed", opId: "op40" });
     expect(r?.kind === "gate_failed" && r.failures[0]).toMatch(/stem_d 20.6 -0.03\/\+0.03: measured 20.66 \(\+0.06\)/);
+    // the failure's toast carries the run's topic, and retrying the step takes it down
+    expect(notes.at(-1)).toEqual([expect.stringMatching(/failed on piece 1/), `run:${run.id}`]);
+    expect(resolved).toEqual([]);
     await t.projects.runs.retry(run.id, 1, "op40");
     expect(req(t, run.id)?.kind).toBe("measure");
+    expect(resolved).toEqual([`run:${run.id}`]);
     await t.projects.runs.measure(run.id, 1, "op40", { stem_d: 20.66 });
     await t.projects.runs.scrapPiece(run.id, 1, "stem oversize, no material to re-finish? (test)");
     const after = t.projects.runs.get(run.id)!;

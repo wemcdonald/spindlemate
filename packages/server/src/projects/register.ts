@@ -56,9 +56,9 @@ const OTHER_AGENT =new Set<ClientMessage["type"]>(["offsetUndo", "explainReadout
 
 export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsWiring): AppExtension {
   const { broadcast } = w;
-  const notify = (level: "info" | "success" | "warning" | "error", title: string, body: string | undefined) => {
-    w.log?.("server", "notify", { level, title, body });
-    broadcast({ type: "notify", level, title, body });
+  const notify = (level: "info" | "success" | "warning" | "error", title: string, body: string | undefined, topic?: string) => {
+    w.log?.("server", "notify", { level, title, body, topic });
+    broadcast({ type: "notify", level, title, body, ...(topic ? { topic } : {}) });
   };
   const sendParts = async () => broadcast({ type: "parts", parts: await p.parts.list() });
   const sendOpenPart = async (send: (m: ServerMessage) => void) => {
@@ -85,6 +85,7 @@ export function registerProjects(app: FastifyInstance, p: Projects, w: ProjectsW
   p.runs.on("run", (run) => broadcast({ type: "run", run }));
   p.runs.on("requests", (requests) => broadcast({ type: "humanRequests", requests }));
   p.runs.on("notify", notify);
+  p.runs.on("resolved", (topic) => broadcast({ type: "notifyResolved", topic }));
   p.runs.on("library", () => {
     if (w.library) broadcast({ type: "library", files: w.library() });
   });
