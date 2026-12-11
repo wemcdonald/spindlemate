@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { CUTTER_TYPES, cutterTypeLabel, fmtMm, materialLabel, type CuttingTool, type MaterialGroup } from "@mc/protocol";
 import { openAddTool, patchTool, removeTool, useCuttingTools } from "../../cuttingTools.ts";
 import { useStore } from "../../store.ts";
+import { LaserSettings, LaserSummary } from "./LaserSettings.tsx";
 import "./tools.css";
 
 export function Materials({ list }: { list: readonly MaterialGroup[] }) {
@@ -108,7 +109,7 @@ export function ToolList({ compact }: { compact: boolean }) {
       {tools.length === 0 ? (
         <div className="ct-empty">
           <b>No tools listed yet.</b>
-          <p className="dim small">Add the end mills, drills and bits you own, and how many. The copilot plans with them, and files that need a tool you don't have get a warning before they run.</p>
+          <p className="dim small">Add the end mills, drills, bits and laser you own, and how many. The copilot plans with them, and files that need a tool you don't have get a warning before they run.</p>
         </div>
       ) : groups.length === 0 ? (
         <p className="dim small ct-pad">No tool matches.</p>
@@ -133,16 +134,21 @@ export function ToolList({ compact }: { compact: boolean }) {
                 <td colSpan={compact ? 2 : 7}>{g.label}</td>
               </tr>
               {g.items.map((t) => (
-                <tr key={t.id} className={t.count === 0 ? "out" : ""} title={t.notes}>
+                <Fragment key={t.id}>
+                <tr className={t.count === 0 ? "out" : ""} title={t.notes}>
                   {compact ? (
                     <>
                       <td>
                         <b className="ct-name">{t.name}</b>
                         {t.source === "custom" && <span className="ct-src">custom</span>}
-                        <small>
-                          Ø{fmtMm(t.diameter)}
-                          {t.fluteLength !== undefined ? ` · ${fmtMm(t.fluteLength)} mm flute` : ""} · <Materials list={t.materials} />
-                        </small>
+                        {t.type === "laser" ? (
+                          <LaserSummary tool={t} />
+                        ) : (
+                          <small>
+                            Ø{fmtMm(t.diameter)}
+                            {t.fluteLength !== undefined ? ` · ${fmtMm(t.fluteLength)} mm flute` : ""} · <Materials list={t.materials} />
+                          </small>
+                        )}
                       </td>
                       <td className="num">
                         <CountStepper value={t.count} label={t.name} disabled={off} onChange={(n) => setCount(t, n)} />
@@ -154,7 +160,7 @@ export function ToolList({ compact }: { compact: boolean }) {
                         <b className="ct-name">{t.name}</b>
                         {t.source === "custom" && <span className="ct-src">custom</span>}
                       </td>
-                      <td className="num mono">Ø{fmtMm(t.diameter)}</td>
+                      <td className="num mono">{t.type === "laser" ? <span className="faint">–</span> : `Ø${fmtMm(t.diameter)}`}</td>
                       <td className="num mono dim">{t.shank !== undefined ? fmtMm(t.shank) : "–"}</td>
                       <td className="num mono dim">{t.fluteLength !== undefined ? fmtMm(t.fluteLength) : "–"}</td>
                       <td>
@@ -169,6 +175,14 @@ export function ToolList({ compact }: { compact: boolean }) {
                     </>
                   )}
                 </tr>
+                {!compact && t.type === "laser" && (
+                  <tr className="ct-laser-row">
+                    <td colSpan={7}>
+                      <LaserSettings tool={t} off={off} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           ))}

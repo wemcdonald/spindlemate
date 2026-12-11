@@ -73,6 +73,7 @@ describe("Makera's catalog", () => {
     const { tools } = inventory();
     const v = tools.catalog.view();
     expect(v.available).toBe(true);
+    expect(v.cutters[0]).toMatchObject({ catalogId: "builtin:makera-laser", name: "Makera laser module (T8888)", type: "laser", builtIn: true });
     const by = (n: string) => v.cutters.find((c) => c.name === n)!;
     expect(by("3.175*2*12mm Flat End")).toMatchObject({ type: "flat", diameter: 2, shank: 3.175, fluteLength: 12, metal: false, materials: ["plastic", "wood"], makeraId: "900000000001", group: "Flat End · Single Flute Non Metal" });
     // an engraving bit cuts with its tip; a chamfer bit is sized by its body
@@ -84,7 +85,8 @@ describe("Makera's catalog", () => {
 
   it("says why when Studio's library isn't there, and custom tools still work", () => {
     const { tools, dir } = inventory(join(tmpdir(), "no-such-dir", "makera_library.db"));
-    expect(tools.catalog.view()).toMatchObject({ available: false, cutters: [] });
+    // Only the laser, which this app offers itself.
+    expect(tools.catalog.view()).toMatchObject({ available: false, cutters: [{ catalogId: "builtin:makera-laser", type: "laser" }] });
     expect(tools.catalog.view().source).toMatch(/isn't at/);
     expect(() => tools.add({ catalogId: "c-flat2", count: 1 }, "ui")).toThrow(/No cutter/);
     expect(tools.add({ name: "Amana 46200", type: "flat", diameter: 3.175, materials: ["wood"], count: 4 }, "ui")).toMatchObject({ source: "custom", count: 4 });
@@ -127,7 +129,7 @@ describe("the inventory", () => {
 describe("HTTP and WS", () => {
   it("lists, adds, changes and removes tools; bad input is a 400; every change is broadcast", async () => {
     const { req, sent } = await app();
-    expect((await req<CatalogView>("GET", "/api/cutting-tools/catalog")).body.cutters).toHaveLength(8);
+    expect((await req<CatalogView>("GET", "/api/cutting-tools/catalog")).body.cutters).toHaveLength(9); // 8 from Studio, and the laser
     expect((await req<unknown[]>("GET", "/api/cutting-tools/catalog/c-flat25m/data")).body).toHaveLength(3);
     const added = await req<CuttingTool>("POST", "/api/cutting-tools", { catalogId: "c-flat6", count: 1 });
     expect(added.status).toBe(200);
@@ -143,11 +145,44 @@ describe("HTTP and WS", () => {
   });
 });
 
+describe("the laser", () => {
+  it("adds from the built-in entry with no settings, and keeps the settings that worked per material", () => {
+    const { tools } = inventory();
+    const l = tools.add({ catalogId: "builtin:makera-laser", count: 1 }, "ui");
+    expect(l).toMatchObject({ source: "makera", type: "laser", diameter: 0, laser: [] });
+    expect(tools.catalog.cuttingData("builtin:makera-laser")).toEqual([]);
+    const set = [{ material: "pcb" as const, use: " silkscreen on FR4 ", power: 30, feed: 1000, passes: 1, notes: undefined }];
+    expect(tools.update(l.id, { laser: set }, "ui").laser).toEqual([{ material: "pcb", use: "silkscreen on FR4", power: 30, feed: 1000, passes: 1, notes: undefined }]);
+    expect(() => tools.update(l.id, { laser: [{ ...set[0]!, power: 0 }] }, "ui")).toThrow(/power must be a percentage/);
+    expect(() => tools.update(l.id, { laser: [{ ...set[0]!, power: 150 }] }, "ui")).toThrow(/power/);
+    expect(() => tools.update(l.id, { laser: [{ ...set[0]!, feed: -1 }] }, "ui")).toThrow(/feed/);
+    expect(() => tools.update(l.id, { laser: [{ ...set[0]!, material: "steel" as never }] }, "ui")).toThrow(/material/);
+    expect(() => tools.update(l.id, { laser: [{ ...set[0]!, passes: 0 }] }, "ui")).toThrow(/passes/);
+    const flat = tools.add({ catalogId: "c-flat2", count: 1 }, "ui");
+    expect(() => tools.update(flat.id, { laser: set }, "ui")).toThrow(/isn't a laser/);
+    expect(flat.laser).toBeUndefined();
+  });
+
+  it("a custom laser needs no cutting diameter", () => {
+    const { tools } = inventory();
+    expect(tools.add({ name: "Other laser", type: "laser", diameter: undefined as never, materials: [], count: 1 }, "ui")).toMatchObject({ type: "laser", diameter: 0, laser: [] });
+  });
+});
+
 describe("copilot tools", () => {
   const call = async (tools: CuttingTools, name: string, input: object) => {
     const t = copilotCuttingTools(tools).find((x) => x.name === name)!;
     return t.call(input, { conversationId: "c" });
   };
+
+  it("records a laser's settings and lists them", async () => {
+    const { tools } = inventory();
+    const l = tools.add({ catalogId: "builtin:makera-laser", count: 1 }, "ui");
+    const r = await call(tools, "cutting_tool_update", { toolId: l.id, laserSettings: [{ material: "pcb", use: "silkscreen on FR4", power: 30, feed: 1000 }] });
+    expect(r).toMatchObject({ ok: true, result: { laserSettings: [{ material: "pcb", power: 30, feed: 1000, passes: 1 }] } });
+    const list = await call(tools, "cutting_tools_list", { type: "laser" });
+    expect(list).toMatchObject({ ok: true, result: { tools: [{ name: "Makera laser module (T8888)", laserSettings: [{ use: "silkscreen on FR4" }] }] } });
+  });
 
   it("lists in-stock tools for a material with Makera's data for it", async () => {
     const { tools } = inventory();

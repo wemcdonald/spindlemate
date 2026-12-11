@@ -25,7 +25,7 @@ interface SectionDef {
 export const SETTINGS_SECTIONS: readonly SectionDef[] = [
   { id: "copilot", label: "Copilot", blurb: "The assistant that reads the machine, edits Parts and proposes plans: who runs it, which model, and what it may do without asking. Nothing moves until you approve a plan.", icon: Icon.sparkle },
   { id: "machine", label: "Machine", blurb: "The connection to the Z1, and its diagnose report.", icon: Icon.screen },
-  { id: "tools", label: "Cutting tools", blurb: "The end mills, drills and bits you own, and how many. The copilot plans with these, and files that need a tool you don't have get a warning before they run.", icon: Icon.bolt },
+  { id: "tools", label: "Cutting tools", blurb: "The end mills, drills, bits and laser you own, and how many. The copilot plans with these, and files that need a tool you don't have get a warning before they run.", icon: Icon.bolt },
   { id: "safety", label: "Safety", blurb: "The limits every move is checked against, the kinds of step that always ask, and commands that are never sent.", icon: Icon.shield },
   { id: "rotary", label: "4th axis", blurb: "Where the rotary module sits, and its sizes for the bed drawing.", icon: Icon.rotate },
   { id: "camera", label: "Camera", blurb: "The Z1's camera.", icon: Icon.camera },

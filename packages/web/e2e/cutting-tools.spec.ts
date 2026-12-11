@@ -109,6 +109,33 @@ test.describe.serial("Cutting tools", () => {
     await page.screenshot({ path: `${OUT}settings-cutting-tools-dark.png` });
   });
 
+  test("the laser: add it from the picker, record a setting that worked, and save it", async ({ page }) => {
+    await open(page);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("main", { name: "Settings" });
+    await settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: /Cutting tools/ }).click();
+    await settings.getByRole("button", { name: "+ Add from Makera's catalog" }).click();
+    const dlg = page.getByRole("dialog", { name: "Add from Makera's catalog" });
+    await dlg.getByRole("searchbox", { name: "Find a cutter" }).fill("laser");
+    await dlg.getByRole("row", { name: /Makera laser module \(T8888\)/ }).click();
+    await expect(dlg).toContainText("Makera Studio's cutter library doesn't list it");
+    await dlg.getByRole("button", { name: "Add to my tools" }).click();
+    await expect(dlg).toBeHidden();
+    const box = settings.getByLabel("Laser settings for Makera laser module (T8888)");
+    await box.getByRole("button", { name: "+ Add setting" }).click();
+    await box.getByLabel("What it's for").fill("silkscreen on FR4");
+    await box.getByLabel("Power %").fill("130");
+    await expect(box.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    await expect(box).toContainText("Power is a percentage from 1 to 100");
+    await box.getByLabel("Power %").fill("30");
+    await box.getByLabel("Feed mm/min").fill("1000");
+    await box.getByRole("button", { name: "Save settings" }).click();
+    await expect.poll(async () => (await list()).find((t) => t.type === "laser")?.laser).toEqual([{ material: "pcb", use: "silkscreen on FR4", power: 30, feed: 1000, passes: 1 }]);
+    await expect(box.getByRole("button", { name: "Save settings" })).toBeHidden();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${OUT}settings-laser-dark.png` });
+  });
+
   test("a file whose header names a tool Will has none of shows it, and Run asks first", async ({ page }) => {
     const up = await fetch(`${base()}/api/files`, { method: "POST", headers: { "content-type": "application/octet-stream", "x-filename": "tools-e2e.nc" }, body: HEADER_FILE });
     expect(up.ok).toBeTruthy();

@@ -9,7 +9,7 @@
  * the catalog's `g_ID`, so those match exactly; other headers match by type and diameter.
  */
 
-export type CutterType = "flat" | "ball" | "bull" | "chamfer" | "engraver" | "drill" | "thread" | "corn" | "other";
+export type CutterType = "flat" | "ball" | "bull" | "chamfer" | "engraver" | "drill" | "thread" | "corn" | "laser" | "other";
 
 export const CUTTER_TYPES: readonly { type: CutterType; label: string }[] = [
   { type: "flat", label: "Flat end" },
@@ -20,6 +20,7 @@ export const CUTTER_TYPES: readonly { type: CutterType; label: string }[] = [
   { type: "drill", label: "Drill" },
   { type: "thread", label: "Thread mill" },
   { type: "corn", label: "Corn" },
+  { type: "laser", label: "Laser" },
   { type: "other", label: "Other" },
 ];
 
@@ -72,8 +73,51 @@ export interface CuttingTool {
   materials: MaterialGroup[];
   count: number;
   notes: string | undefined;
+  /** A laser's settings that worked, per material (laser tools only; absent on other tools). */
+  laser?: LaserSetting[] | undefined;
   createdAt: number;
   updatedAt: number;
+}
+
+/** Laser power and speed that worked on one material, as Will records them. */
+export interface LaserSetting {
+  material: MaterialGroup;
+  /** What it was for: "silkscreen on FR4", "cut 3 mm plywood". */
+  use: string | undefined;
+  /** Percent of full power, 1-100 (the Z1's `M3 S` is this / 100). */
+  power: number;
+  /** mm/min. */
+  feed: number;
+  passes: number;
+  notes: string | undefined;
+}
+
+/** The laser's tool number on the Z1 (`M321` selects it). */
+export const LASER_TOOL_NUMBER = 8888;
+
+/**
+ * The Z1's laser module, offered in the catalog picker by this app: Makera Studio's cutter library
+ * has no laser. No size or cutting data; settings are recorded per material once it's added.
+ */
+export const MAKERA_LASER: CatalogCutter = {
+  catalogId: "builtin:makera-laser",
+  makeraId: undefined,
+  name: "Makera laser module (T8888)",
+  group: "Laser module",
+  type: "laser",
+  diameter: 0,
+  shank: undefined,
+  fluteLength: undefined,
+  cornerRadius: undefined,
+  angle: undefined,
+  metal: false,
+  materials: [],
+  builtIn: true,
+};
+
+/** "30 % · 1000 mm/min · 2 passes" */
+export function laserSettingText(l: Pick<LaserSetting, "power" | "feed" | "passes">): string {
+  return `${fmtMm(l.power)} % · ${fmtMm(l.feed)} mm/min${l.passes > 1 ? ` · ${l.passes} passes` : ""}`;
 }
 
 /** POST /api/cutting-tools: a catalog cutter (catalogId + count) or a custom tool. */
@@ -102,6 +146,8 @@ export interface CuttingToolPatch {
   type?: CutterType | undefined;
   shank?: number | undefined;
   fluteLength?: number | undefined;
+  /** A laser tool's settings, replacing the whole list. */
+  laser?: LaserSetting[] | undefined;
 }
 
 /** A cutter in Makera's catalog. */
@@ -121,6 +167,8 @@ export interface CatalogCutter {
   metal: boolean;
   /** The groups Makera gives cutting data for. */
   materials: MaterialGroup[];
+  /** Offered by this app, not read from Makera Studio (MAKERA_LASER). */
+  builtIn?: true | undefined;
 }
 
 /** Makera's starting numbers for one cutter in one material (mm/min, mm, rpm). */

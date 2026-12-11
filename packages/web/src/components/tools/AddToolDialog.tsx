@@ -45,7 +45,7 @@ function CatalogPicker() {
   const types = useMemo(() => CUTTER_TYPES.filter((t) => catalog?.cutters.some((c) => c.type === t.type)), [catalog]);
 
   if (!catalog) return <p className="dim ct-pad">Reading Makera's catalog…</p>;
-  if (!catalog.available)
+  if (!catalog.available && catalog.cutters.length === 0)
     return (
       <div className="ct-pad">
         <p>
@@ -77,7 +77,9 @@ function CatalogPicker() {
           <input type="checkbox" checked={metal} onChange={(e) => setMetal(e.target.checked)} /> For metal
         </label>
         <span className="sp" />
-        <span className="faint small">{catalog.cutters.length} cutters · from Makera Studio</span>
+        <span className="faint small" title={catalog.available ? undefined : catalog.source}>
+          {catalog.available ? `${catalog.cutters.filter((c) => !c.builtIn).length} cutters · from Makera Studio` : "Makera Studio's cutters aren't available"}
+        </span>
       </div>
       <div className="ct-split">
         <div className="ct-scroll">
@@ -99,7 +101,7 @@ function CatalogPicker() {
                     <td>
                       <b className="ct-name">{c.name}</b>
                     </td>
-                    <td className="num mono">Ø{fmtMm(c.diameter)}</td>
+                    <td className="num mono">{c.type === "laser" ? <span className="faint">–</span> : `Ø${fmtMm(c.diameter)}`}</td>
                     <td className="num mono dim">{c.fluteLength !== undefined ? fmtMm(c.fluteLength) : "–"}</td>
                     <td>
                       <Materials list={c.materials} />
@@ -129,8 +131,9 @@ function CutterDetail({ c, have }: { c: CatalogCutter; have: number | undefined 
   const [count, setCount] = useState(1);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    cuttingData(c.catalogId).then(setData, (e: unknown) => setData(errorMessage(e)));
-  }, [c.catalogId]);
+    if (c.builtIn) setData([]);
+    else cuttingData(c.catalogId).then(setData, (e: unknown) => setData(errorMessage(e)));
+  }, [c.catalogId, c.builtIn]);
   const add = async () => {
     setBusy(true);
     const t = await addTool({ catalogId: c.catalogId, count });
@@ -140,13 +143,20 @@ function CutterDetail({ c, have }: { c: CatalogCutter; have: number | undefined 
   return (
     <>
       <h3>{c.name}</h3>
-      <p className="dim small">
+      {c.type === "laser" ? (
+        <p className="dim small">
+          The Z1's laser. Makera Studio's cutter library doesn't list it, so this app offers it. Once it's in your tools, record the power and feed that worked for each material; the copilot starts
+          from them.
+        </p>
+      ) : (
+        <p className="dim small">
         {c.group}. Cuts Ø{fmtMm(c.diameter)}
         {c.shank !== undefined ? `, shank ${fmtMm(c.shank)} mm` : ""}
         {c.fluteLength !== undefined ? `, flute ${fmtMm(c.fluteLength)} mm` : ""}
         {c.angle !== undefined ? `, ${fmtMm(c.angle)}°` : ""}. {c.metal ? "Rated for metal." : "Not for metal."}
-      </p>
-      {typeof data === "string" ? (
+        </p>
+      )}
+      {c.type === "laser" ? null : typeof data === "string" ? (
         <p className="small" style={{ color: "var(--bad)" }}>
           {data}
         </p>
@@ -208,11 +218,12 @@ function CustomForm() {
   const [busy, setBusy] = useState(false);
   const n = (s: string) => (s.trim() === "" ? undefined : Number(s));
   const d = n(dia);
-  const bad = !name.trim() ? "Give it a name" : d === undefined || !(d > 0) ? "Give its cutting diameter" : undefined;
+  const laser = type === "laser";
+  const bad = !name.trim() ? "Give it a name" : laser ? (d !== undefined && !(d >= 0) ? "Spot size is in mm" : undefined) : d === undefined || !(d > 0) ? "Give its cutting diameter" : undefined;
   const submit = async () => {
     if (bad) return;
     setBusy(true);
-    const t = await addTool({ name: name.trim(), type, diameter: d!, shank: n(shank), fluteLength: n(flute), materials: mats, count, notes: notes.trim() || undefined });
+    const t = await addTool({ name: name.trim(), type, diameter: laser ? (d ?? 0) : d!, shank: n(shank), fluteLength: n(flute), materials: mats, count, notes: notes.trim() || undefined });
     setBusy(false);
     if (t) closeAddTool();
   };
@@ -240,7 +251,7 @@ function CustomForm() {
       </label>
       <div className="ct-sizes">
         <label>
-          <span>Cutting Ø (mm)</span>
+          <span>{laser ? "Spot Ø (mm, optional)" : "Cutting Ø (mm)"}</span>
           <input inputMode="decimal" value={dia} onChange={(e) => setDia(e.target.value)} />
         </label>
         <label>

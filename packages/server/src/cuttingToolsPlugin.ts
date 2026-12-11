@@ -115,7 +115,7 @@ function listView(tools: CuttingTools, i: z.output<typeof listSchema>) {
 }
 
 function toolView(t: CuttingTool) {
-  return { id: t.id, name: t.name, type: t.type, diameter: t.diameter, shank: t.shank, fluteLength: t.fluteLength, cornerRadius: t.cornerRadius, angle: t.angle, materials: t.materials, count: t.count, source: t.source, notes: t.notes };
+  return { id: t.id, name: t.name, type: t.type, diameter: t.diameter, shank: t.shank, fluteLength: t.fluteLength, cornerRadius: t.cornerRadius, angle: t.angle, materials: t.materials, count: t.count, source: t.source, notes: t.notes, ...(t.type === "laser" ? { laserSettings: t.laser ?? [] } : {}) };
 }
 
 function catalogView(c: CatalogCutter) {
@@ -162,14 +162,28 @@ function addTool(tools: CuttingTools, i: z.output<typeof addSchema>, source: str
   return toolView(tools.add({ name: i.name, type: i.type as CuttingTool["type"], diameter: i.diameter, shank: i.shank, fluteLength: i.fluteLength, materials: i.materials ?? [], count: i.count, notes: i.notes }, source));
 }
 
-const updateSchema = z.object({ toolId: z.string(), count: z.number().int().min(0).max(999).optional(), notes: z.string().optional() });
+const laserSettingSchema = z.object({
+  material: z.enum(GROUPS),
+  use: z.string().optional().describe('What it was for, e.g. "silkscreen on FR4"'),
+  power: z.number().min(1).max(100).describe("Percent of full power (M3 S0.3 = 30)"),
+  feed: z.number().positive().describe("mm/min"),
+  passes: z.number().int().min(1).max(50).default(1),
+  notes: z.string().optional(),
+});
+
+const updateSchema = z.object({
+  toolId: z.string(),
+  count: z.number().int().min(0).max(999).optional(),
+  notes: z.string().optional(),
+  laserSettings: z.array(laserSettingSchema).optional().describe("Laser tools only: the whole list of settings that worked (send the existing ones too, they are replaced)"),
+});
 
 const DESC = {
-  list: "Will's cutting tools (end mills, drills, bits) with how many he has, sizes (mm) and the materials each is for. Plan with these: suggest only tools he has. Give `material` to get only tools for it, each with Makera's cutting data (rpm, feed, plunge, step-down, step-over) as a starting point.",
+  list: "Will's cutting tools (end mills, drills, bits, and the laser with the settings that worked per material) with how many he has, sizes (mm) and the materials each is for. Plan with these: suggest only tools he has. Give `material` to get only tools for it, each with Makera's cutting data (rpm, feed, plunge, step-down, step-over) as a starting point.",
   catalog: "Search Makera's cutter catalog (from Makera Studio on the server's Mac), e.g. to name a cutter Will could buy, or before cutting_tool_add. `have` is how many he owns.",
   data: "Makera's cutting data for one of Will's tools (toolId) or a catalog cutter (catalogId), per material: rpm, feed, plunge (mm/min), step-down and step-over (mm). Custom tools have none.",
   add: "Add a tool to Will's inventory: a catalog cutter (catalogId, count; adds to the count when already listed) or a custom tool (name, type, diameter, materials, count). Only when Will tells you he has it.",
-  update: "Change how many of a tool Will has (e.g. he broke one: count − 1), or its notes. Only when Will tells you. You can't delete tools; Will can in Settings → Cutting tools.",
+  update: "Change how many of a tool Will has (e.g. he broke one: count − 1), its notes, or a laser's settings (laserSettings: power %, feed, passes per material, for what worked). Only when Will tells you, or a laser test he judged good. You can't delete tools; Will can in Settings → Cutting tools.",
 };
 
 export function copilotCuttingTools(tools: CuttingTools): CopilotTool[] {
@@ -179,7 +193,9 @@ export function copilotCuttingTools(tools: CuttingTools): CopilotTool[] {
     tool("cutting_catalog_search", DESC.catalog, catalogSchema, (i) => catalogSearch(tools, i)),
     tool("cutting_data", DESC.data, dataSchema, (i) => cuttingDataView(tools, i)),
     tool("cutting_tool_add", DESC.add, addSchema, (i) => addTool(tools, i, "copilot")),
-    tool("cutting_tool_update", DESC.update, updateSchema, (i) => toolView(tools.update(i.toolId, { count: i.count, notes: i.notes }, "copilot"))),
+    tool("cutting_tool_update", DESC.update, updateSchema, (i) =>
+      toolView(tools.update(i.toolId, { count: i.count, notes: i.notes, laser: i.laserSettings?.map((l) => ({ material: l.material, use: l.use, power: l.power, feed: l.feed, passes: l.passes, notes: l.notes })) }, "copilot")),
+    ),
   ];
 }
 

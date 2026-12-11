@@ -14,6 +14,8 @@ import {
   type CuttingTool,
   type CuttingToolCreate,
   type CuttingToolPatch,
+  type LaserSetting,
+  MAKERA_LASER,
   type MaterialGroup,
 } from "@mc/protocol";
 
@@ -135,12 +137,13 @@ export class MakeraCatalog {
     }
   }
 
+  /** Studio's cutters, after the ones this app offers itself (the laser), which are there without Studio too. */
   view(): CatalogView {
     try {
       const c = this.load();
-      return c ? { available: true, source: this.path, cutters: c.cutters } : { available: false, source: `Makera Studio's library isn't at ${this.path}`, cutters: [] };
+      return c ? { available: true, source: this.path, cutters: [MAKERA_LASER, ...c.cutters] } : { available: false, source: `Makera Studio's library isn't at ${this.path}`, cutters: [MAKERA_LASER] };
     } catch (e) {
-      return { available: false, source: `Couldn't read Makera Studio's library: ${(e as Error).message}`, cutters: [] };
+      return { available: false, source: `Couldn't read Makera Studio's library: ${(e as Error).message}`, cutters: [MAKERA_LASER] };
     }
   }
 
@@ -211,6 +214,7 @@ export class CuttingTools extends EventEmitter<CuttingToolEvents> {
         materials: c.materials,
         count,
         notes: undefined,
+        ...(c.type === "laser" ? { laser: [] } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -224,7 +228,8 @@ export class CuttingTools extends EventEmitter<CuttingToolEvents> {
         makeraId: undefined,
         name,
         type: input.type,
-        diameter: checkSize("diameter", input.diameter, true)!,
+        // A laser has no cutting diameter (0 when not given).
+        diameter: input.type === "laser" ? (checkSize("spot size", input.diameter, false, true) ?? 0) : checkSize("diameter", input.diameter, true)!,
         shank: checkSize("shank", input.shank),
         fluteLength: checkSize("flute length", input.fluteLength),
         cornerRadius: checkSize("corner radius", input.cornerRadius, false, true),
@@ -232,6 +237,7 @@ export class CuttingTools extends EventEmitter<CuttingToolEvents> {
         materials: checkMaterials(input.materials),
         count,
         notes: checkNotes(input.notes),
+        ...(input.type === "laser" ? { laser: [] } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -257,6 +263,10 @@ export class CuttingTools extends EventEmitter<CuttingToolEvents> {
     if (patch.diameter !== undefined) next.diameter = checkSize("diameter", patch.diameter, true)!;
     if (patch.shank !== undefined) next.shank = checkSize("shank", patch.shank);
     if (patch.fluteLength !== undefined) next.fluteLength = checkSize("flute length", patch.fluteLength);
+    if (patch.laser !== undefined) {
+      if (next.type !== "laser") throw new CuttingToolError(`${next.name} isn't a laser`);
+      next.laser = checkLaser(patch.laser);
+    }
     this.db.prepare("UPDATE cutting_tools SET json = ? WHERE id = ?").run(JSON.stringify(next), id);
     this.log(source, "cutting_tool.updated", { id, name: next.name, ...(patch.count !== undefined ? { count: { before: t.count, after: next.count } } : {}), fields: Object.keys(patch) });
     this.changed();
@@ -302,6 +312,24 @@ function checkNotes(v: unknown): string | undefined {
   if (v === undefined) return undefined;
   if (typeof v !== "string") throw new CuttingToolError("notes must be text");
   return v.trim().slice(0, 500) || undefined;
+}
+
+function checkLaser(v: unknown): LaserSetting[] {
+  if (!Array.isArray(v) || v.length > 100) throw new CuttingToolError("laser settings must be a list");
+  return v.map((x: unknown, i): LaserSetting => {
+    const o = (typeof x === "object" && x !== null ? x : {}) as Record<string, unknown>;
+    const n = `laser setting ${i + 1}`;
+    if (!isMaterialGroup(o["material"])) throw new CuttingToolError(`${n}: material must be one of aluminum, copper, plastic, wood, composite, pcb`);
+    const power = o["power"];
+    if (typeof power !== "number" || !(power > 0 && power <= 100)) throw new CuttingToolError(`${n}: power must be a percentage from 1 to 100`);
+    const feed = o["feed"];
+    if (typeof feed !== "number" || !(feed > 0 && feed <= 20000)) throw new CuttingToolError(`${n}: feed must be in mm/min`);
+    const passes = o["passes"] ?? 1;
+    if (typeof passes !== "number" || !Number.isInteger(passes) || passes < 1 || passes > 50) throw new CuttingToolError(`${n}: passes must be a whole number from 1 to 50`);
+    const use = o["use"];
+    if (use !== undefined && use !== null && typeof use !== "string") throw new CuttingToolError(`${n}: use must be text`);
+    return { material: o["material"], use: typeof use === "string" ? use.trim().slice(0, 120) || undefined : undefined, power, feed, passes, notes: checkNotes(o["notes"] ?? undefined) };
+  });
 }
 
 function checkMaterials(v: unknown): MaterialGroup[] {
