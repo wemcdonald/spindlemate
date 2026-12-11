@@ -63,6 +63,8 @@ export async function liveSnapshot(driver: MachineDriver, probes?: ProbeStateSou
     activeWcs,
     wcsOffsets,
     toolOffsetZ,
+    ...(offsets?.g92 ? { g92Offset: { x: offsets.g92.x, y: offsets.g92.y, z: offsets.g92.z } } : {}),
+    ...(live && st?.laser ? { laserMode: st.laser.mode } : {}),
     state: st?.state ?? "Unknown",
     tool,
     probe,

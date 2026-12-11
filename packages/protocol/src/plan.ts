@@ -257,6 +257,13 @@ export interface SafetySnapshot {
   wcsOffsets: Record<string, Vec3>;
   /** Tool length offset on Z (TLO), mm. */
   toolOffsetZ: number;
+  /**
+   * The temporary shift (G92) from `$#`, mm; work = machine - WCS - G92 - TLO. Laser mode (M321)
+   * sets it to the laser's offset (Z -7 on Will's Z1). Missing = none.
+   */
+  g92Offset?: Vec3 | undefined;
+  /** Laser mode is on (status `L:`): `M3 S` fires the laser at that power instead of starting the spindle. Missing = unknown. */
+  laserMode?: boolean | undefined;
   /** State string from the machine (Idle, Run, Alarm...). */
   state: string;
   /** Active tool number per the machine (status `T:` field). T9999 = 3D probe, T0 = wired probe. */

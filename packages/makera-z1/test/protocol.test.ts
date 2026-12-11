@@ -95,6 +95,8 @@ describe("parsers (real fw 1.0.12 payloads)", () => {
     expect(s?.progress).toMatchObject({ lines: 22706, percent: 74, elapsedSec: 13804 });
     expect(s?.config).toEqual({ model: 3, func: 1, inch: false, absolute: true });
     expect(s?.raw["L"]).toBe("0, 0, 0, 0.0,100.0");
+    expect(s?.laser).toEqual({ mode: false, on: false, testing: false, power: 0, scale: 100 });
+    expect(parseStatus("<Idle|MPos:0,0,0|L:1, 1, 0, 30.0,100.0>")?.laser).toEqual({ mode: true, on: true, testing: false, power: 30, scale: 100 });
     expect(s?.haltReason).toBeUndefined();
   });
 

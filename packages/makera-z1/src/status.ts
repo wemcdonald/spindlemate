@@ -30,6 +30,11 @@ export interface MachineStatus {
   haltReason: number | undefined;
   /** C: model, function, inch mode, absolute mode */
   config: { model: number; func: number; inch: boolean; absolute: boolean } | undefined;
+  /**
+   * L: laser mode on, laser firing, test beam on, power (%), power scale (%) (MakeraZ1Firmware
+   * Kernel.cpp get_laser_status). Undefined when the status has no L: field.
+   */
+  laser: { mode: boolean; on: boolean; testing: boolean; power: number; scale: number } | undefined;
   /** Every field keyed by tag, raw string value (including ones parsed above). */
   raw: Record<string, string>;
 }
@@ -66,6 +71,7 @@ export function parseStatus(line: string): MachineStatus | undefined {
   const tl = raw["T"] ? nums(raw["T"]) : undefined;
   const pr = raw["P"] ? nums(raw["P"]) : undefined;
   const c = raw["C"] ? nums(raw["C"]) : undefined;
+  const l = raw["L"] ? nums(raw["L"]) : undefined;
   return {
     state: toState(stateStr),
     mpos: axes(raw["MPos"]),
@@ -76,6 +82,7 @@ export function parseStatus(line: string): MachineStatus | undefined {
     progress: pr ? { lines: pr[0] ?? 0, percent: pr[1] ?? 0, elapsedSec: pr[2] ?? 0, extra: pr.slice(3) } : undefined,
     haltReason: raw["H"] !== undefined ? Number(raw["H"]) : undefined,
     config: c ? { model: c[0] ?? 0, func: c[1] ?? 0, inch: c[2] === 1, absolute: c[3] === 1 } : undefined,
+    laser: l && l.length >= 3 ? { mode: l[0] === 1, on: l[1] === 1, testing: l[2] === 1, power: l[3] ?? 0, scale: l[4] ?? 100 } : undefined,
     raw,
   };
 }

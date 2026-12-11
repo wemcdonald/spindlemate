@@ -442,6 +442,21 @@ describe("plan chaining", () => {
   });
 });
 
+describe("laser mode", () => {
+  it("M3 in laser mode is a laser step; M5 turns the laser off", () => {
+    const v = classifyStep(snap({ laserMode: true, tool: 8888 }), step(["M3 S0.3", "M5"]), CFG);
+    expect(v.categories).toContain("laser");
+    expect(v.categories).not.toContain("spindle");
+    expect(v.reasons.join(" ")).toMatch(/Turns the laser off/);
+  });
+  it("the G92 shift from the snapshot moves work Z (laser mode's Z -7)", () => {
+    // G55 Z -50, G92 Z -7: work Z 0 is machine Z -57
+    const s = snap({ activeWcs: "G55", g92Offset: { x: 0, y: 0, z: -7 }, mpos: { x: -100, y: -100, z: -20 } });
+    const v = classifyStep(s, step(["G0 Z0"]), CFG);
+    expect(v.predictedEnd?.z).toBeCloseTo(-57, 6);
+  });
+});
+
 describe("defaultConfirmPrompt", () => {
   const ask = (lines: string[], s: Partial<SafetySnapshot> = {}): string => {
     const st = step(lines);
@@ -449,6 +464,13 @@ describe("defaultConfirmPrompt", () => {
   };
   it("spindle", () => expect(ask(["M3 S10000"])).toBe("Starts the spindle at 10000 rpm. Correct?"));
   it("job", () => expect(ask(["play /sd/gcodes/a.nc"])).toBe("Starts the job /sd/gcodes/a.nc. Correct?"));
+  it("laser: power, not rpm, when laser mode is on", () => {
+    expect(ask(["M3 S0.3"], { laserMode: true, tool: 8888 })).toBe("Fires the laser at 30 % power (S0.3). Correct?");
+    expect(ask(["M3 S0.3"], { tool: 8888 })).toBe("Fires the laser at 30 % power (S0.3) if laser mode is on (otherwise it starts the spindle). Correct?");
+    expect(ask(["M3 S10000"], { laserMode: false, tool: 8888 })).toBe("Starts the spindle at 10000 rpm. Correct?");
+    expect(ask(["M321", "M3 S0.5"], { laserMode: false })).toMatch(/Turn on laser mode \(M321\).*; fires the laser at 50 % power \(S0\.5\)\. Correct\?$/);
+  });
+
   it("diagonal plunge is one fragment", () => expect(ask(["G91 G0 X-10 Z-10"])).toMatch(/^Lowers the head 10 mm while moving 10 mm left \(-X\), from machine Z -1\.0 to -11\.0 \(work Z 69\.0, G54\)\. Correct\?$/));
   it("several fragments", () => expect(ask(["M3 S1000", "G91 G0 Z-5"])).toMatch(/^Starts the spindle.*; lowers the head 5 mm.*Correct\?$/));
   it("caps at 3 fragments", () => expect(ask(["M3 S1", "G91 G0 Z-1", "G92 X0", "M777", "T1 M6"])).toMatch(/and \d more\. Correct\?$/));

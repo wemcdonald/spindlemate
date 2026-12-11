@@ -101,6 +101,8 @@ interface World {
   activeKnown: boolean;
   /** Active tool number as the machine sees it (tracked through M6 / M493.2 in the plan). */
   tool: number | undefined;
+  /** Laser mode (status L:, then M321 / M322 in the plan); undefined = unknown. */
+  laserMode: boolean | undefined;
   /** Probe registration (undefined = unknown: probing blocked). */
   probe: { registered: boolean; alive: boolean | undefined } | undefined;
   /** Tool length offset from the snapshot, if known (to predict the G10 L2 readout jump). */
@@ -242,7 +244,9 @@ function makeWorld(snapshot: SafetySnapshot): World {
   }
   const tloOk = finite(snap.toolOffsetZ);
   const homed = snap.homed === true;
-  const base: InitialState = { activeWcs, homed };
+  // The temporary shift (G92), e.g. laser mode's Z offset: known when `$#` reported it.
+  const g92 = isVec3(snap.g92Offset) ? { x: snap.g92Offset.x, y: snap.g92Offset.y, z: snap.g92Offset.z, a: 0 } : undefined;
+  const base: InitialState = { activeWcs, homed, ...(g92 ? { g92Offset: g92 } : {}) };
   const p = new Interpreter({
     ...base,
     mpos,
@@ -280,6 +284,7 @@ function makeWorld(snapshot: SafetySnapshot): World {
     broken: undefined,
     activeKnown: activeOk,
     tool: finite(snap.tool) ? snap.tool : undefined,
+    laserMode: typeof snap.laserMode === "boolean" ? snap.laserMode : undefined,
     probe,
     tlo: tloOk ? snap.toolOffsetZ : undefined,
     q: undefined,
@@ -609,6 +614,11 @@ function runLine(ctx: LineCtx, line: string): void {
   const rq: StepResult | undefined = w.q?.step(interpLine);
   const codes = gmCodes(parsed, t);
 
+  for (const z of z1) {
+    if (z.laserMode !== undefined) w.laserMode = z.laserMode;
+    if (z.name === "M321") w.tool = LASER_TOOL; // the firmware runs M6 T8888
+  }
+
   // ----- events
   for (const ev of r.events) {
     switch (ev.type) {
@@ -626,7 +636,17 @@ function runLine(ctx: LineCtx, line: string): void {
         });
         break;
       case "spindle":
-        if (ev.state === "off") out.push({ verdict: "auto", category: undefined, reason: "Turns the spindle off" });
+        if (w.laserMode === true || (w.laserMode === undefined && w.tool === LASER_TOOL)) {
+          // In laser mode M3/M4 fire the laser and S is its power (0-1), not an rpm.
+          const maybe = w.laserMode === true ? "" : " if laser mode is on (otherwise it starts the spindle)";
+          if (ev.state === "off") out.push({ verdict: "auto", category: undefined, reason: w.laserMode === true ? "Turns the laser off" : "Turns the laser or spindle off" });
+          else
+            out.push({
+              verdict: "confirm",
+              category: w.laserMode === true ? "laser" : "spindle",
+              reason: ev.speed > 0 ? `Fires the laser at ${laserPower(ev.speed)} power (S${numStr(ev.speed)})${maybe}` : `Fires the laser (no power set)${maybe}`,
+            });
+        } else if (ev.state === "off") out.push({ verdict: "auto", category: undefined, reason: "Turns the spindle off" });
         else {
           const dir = ev.state === "ccw" ? " counter-clockwise" : "";
           out.push({
@@ -886,6 +906,8 @@ interface Z1Code {
   setsZero?: boolean;
   /** What the line leaves auto-leveling compensation as. */
   leveling?: "on" | "off";
+  /** What the line leaves laser mode as. */
+  laserMode?: boolean;
 }
 
 function levelingCode(l: NonNullable<ReturnType<typeof parseLevelingCommand>>): Z1Code {
@@ -974,10 +996,21 @@ function z1MCode(c: number): Z1Code | undefined {
   if (c === 3700 || c === 5610) return { kind: "state", name, leveling: "off", text: `Turn off auto-leveling compensation and clear its grid (${name})` };
   if (c === 3750) return { kind: "raw", name, leveling: "on", text: "Load the saved auto-leveling grid from the SD card and turn compensation on (M375)" };
   if (c === 3740) return { kind: "raw", name, text: "Save the auto-leveling grid to the SD card (M374)" };
-  if (c === 3210) return { kind: "laser", name, text: "Turn on laser mode (M321)" };
+  if (c === 3210) return { kind: "laser", name, laserMode: true, text: "Turn on laser mode (M321): changes to the laser (T8888) and shifts work Z by the laser's offset (G92)" };
+  if (c === 3212) return { kind: "laser", name, laserMode: true, text: "Turn on laser mode, without the tool change or Z shift (M321.2)" };
+  if (c === 3220) return { kind: "laser", name, laserMode: false, text: "Turn off laser mode (M322): back to the spindle, and clears the laser's Z shift (G92)" };
+  if (c === 3222) return { kind: "laser", name, laserMode: false, text: "Turn off laser mode, keeping the Z shift (M322.2)" };
   if (c === 3230) return { kind: "laser", name, text: "Turn on the laser test beam (M323)" };
   if (c === 3240) return { kind: "laser", name, text: "Laser test (M324)" };
   return undefined;
+}
+
+const LASER_TOOL = 8888;
+
+/** Laser S as a percentage: the Z1 takes 0-1 (S0.3 = 30 %); larger values are taken as percent already. */
+function laserPower(s: number): string {
+  const pct = s <= 1 ? s * 100 : s;
+  return `${Number(pct.toFixed(1))} %`;
 }
 
 function numStr(v: number): string {
