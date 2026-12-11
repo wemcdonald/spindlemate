@@ -838,14 +838,14 @@ export class PlanService extends EventEmitter<PlanEvents> {
     }
   }
 
-  /** The first status from the machine after now (it may still be connecting after a restart). */
+  /** The first status the machine sends from now on (it may still be connecting after a restart). */
   private async statusAfterRestart(plan: Plan): Promise<MachineStatus> {
-    const since = Date.now();
+    // Count statuses rather than compare times: one received in the same millisecond is older.
+    const seen = this.statusCount;
     for (;;) {
       this.checkStop(plan);
       const st = this.deps.driver.lastStatus;
-      const at = this.deps.driver.statusAt;
-      if (this.deps.driver.connection === "connected" && st && at !== undefined && at >= since) return st;
+      if (this.deps.driver.connection === "connected" && st && this.statusCount > seen) return st;
       await this.nextStatus();
     }
   }
@@ -890,7 +890,11 @@ export class PlanService extends EventEmitter<PlanEvents> {
 
   private holdGraceUntil = 0;
 
+  /** Statuses received since start (see statusAfterRestart). */
+  private statusCount = 0;
+
   private onStatus(s: MachineStatus): void {
+    this.statusCount++;
     for (const w of this.statusWaiters.splice(0)) w();
     if (s.state === "Alarm") this.lastAlarmAt = Date.now();
     // Paused by a feed hold, and the machine was resumed some other way (the job strip, Studio,
