@@ -83,7 +83,7 @@ describe("pendingTurn", () => {
       { role: "user", text: "b", context: "cb" },
       { role: "user", text: "c" },
     ];
-    expect(pendingTurn(h, "claude")).toEqual({ sessionId: "s1", prompt: "cb\n\nb\n\nc" });
+    expect(pendingTurn(h, "claude")).toEqual({ sessionId: "s1", prompt: "cb\n\nb\n\nc", images: [] });
     expect(pendingTurn(h, "codex").sessionId).toBeUndefined();
   });
 });

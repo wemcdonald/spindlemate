@@ -10,6 +10,7 @@ import { Store } from "../../src/store.js";
 import { Library } from "../../src/library.js";
 import { parseProbeLine as parseProbe } from "@mc/protocol";
 import type { ToolDeps } from "../../src/copilot/tools.js";
+import type { ImageInput } from "../../src/copilot/images.js";
 import type { NativeMessage, Provider, ToolCall, ToolResult, TurnRequest, TurnResponse } from "../../src/copilot/provider.js";
 
 /** Scripted driver (same pattern as plans.test.ts): motion lines move instantly, probes report PRB. */
@@ -137,12 +138,12 @@ export function rig(opts: { mode?: Plan["mode"]; store?: Store; readOffsets?: ()
 // Stub provider: replays scripted model turns, records every request.
 // ---------------------------------------------------------------------------
 
-export type StubUser = { role: "user"; text: string; context: string | undefined };
+export type StubUser = { role: "user"; text: string; context: string | undefined; images?: ImageInput[] };
 export type StubAssistant = { role: "assistant"; text: string; calls: ToolCall[] };
 export type StubTool = { role: "tool"; results: ToolResult[] };
 export type StubMsg = StubUser | StubAssistant | StubTool;
 
-export type ScriptStep = (req: TurnRequest) => Partial<Pick<TurnResponse, "text" | "toolCalls" | "stop" | "stopDetail">>;
+export type ScriptStep = (req: TurnRequest) => Partial<Pick<TurnResponse, "text" | "toolCalls" | "stop" | "stopDetail" | "compacted">>;
 
 export const say = (text: string): ScriptStep => () => ({ text });
 export const call = (name: string, input: unknown, text = ""): ScriptStep => () => ({ text, toolCalls: [{ id: `tu_${Math.random().toString(36).slice(2, 8)}`, name, input }] });
@@ -153,8 +154,8 @@ export class StubProvider implements Provider {
     public script: ScriptStep[] = [],
     readonly id = "stub:model",
   ) {}
-  userMessage(text: string, context: string | undefined): NativeMessage[] {
-    return [{ role: "user", text, context } satisfies StubUser];
+  userMessage(text: string, context: string | undefined, images: readonly ImageInput[] = []): NativeMessage[] {
+    return [{ role: "user", text, context, ...(images.length ? { images: [...images] } : {}) } satisfies StubUser];
   }
   toolResults(results: ToolResult[]): NativeMessage[] {
     return [{ role: "tool", results } satisfies StubTool];
@@ -167,7 +168,7 @@ export class StubProvider implements Provider {
     const text = r.text ?? "";
     if (text) req.onText(text);
     const toolCalls = r.toolCalls ?? [];
-    return { assistant: [{ role: "assistant", text, calls: toolCalls } satisfies StubAssistant], text, toolCalls, stop: r.stop ?? (toolCalls.length ? "tool_use" : "end_turn"), stopDetail: r.stopDetail };
+    return { assistant: [{ role: "assistant", text, calls: toolCalls } satisfies StubAssistant], text, toolCalls, stop: r.stop ?? (toolCalls.length ? "tool_use" : "end_turn"), stopDetail: r.stopDetail, compacted: r.compacted };
   }
 }
 

@@ -7,6 +7,7 @@
 import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import type { ImageInput } from "../images.js";
 import { ProviderError, type NativeMessage, type Provider, type ToolResult, type TurnRequest, type TurnResponse, type TurnStop } from "../provider.js";
 import { cliSystem, openTools, pendingTurn, userMessage, workDirFor, type CliNative, type CliProviderOptions } from "./base.js";
 import { BRIDGE_SERVER_NAME } from "./mcpBridge.js";
@@ -16,10 +17,12 @@ export const CLAUDE_NOT_SIGNED_IN = "Claude Code isn't signed in: run `claude` o
 export const CLAUDE_NOT_FOUND = "Claude Code isn't installed on the server (no `claude` on its PATH; set CLAUDE_BIN to its path).";
 
 /** The flags of one turn. Exported for tests. */
-export function claudeArgs(o: { system: string; model: string | undefined; effort: string | undefined; sessionId: string | undefined; mcpConfig: string | undefined }): string[] {
+export function claudeArgs(o: { system: string; model: string | undefined; effort: string | undefined; sessionId: string | undefined; mcpConfig: string | undefined; images?: boolean }): string[] {
   return [
     "-p",
     "--output-format", "stream-json",
+    // photos only fit in a stream-json user message; plain text stays plain
+    ...(o.images ? ["--input-format", "stream-json"] : []),
     "--verbose",
     "--include-partial-messages",
     // no built-in tools (Bash, Read, Edit, Agent...): only the controller's MCP tools exist
@@ -39,6 +42,13 @@ export function claudeArgs(o: { system: string; model: string | undefined; effor
     ...(o.effort ? ["--effort", o.effort] : []),
     ...(o.sessionId ? ["--resume", o.sessionId] : []),
   ];
+}
+
+/** What goes to stdin: the prompt, or with photos one stream-json user message. */
+export function claudeStdin(prompt: string, images: readonly ImageInput[]): string {
+  if (images.length === 0) return prompt;
+  const content = [...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })), ...(prompt ? [{ type: "text", text: prompt }] : [])];
+  return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
 export interface ClaudeOutcome {
@@ -160,8 +170,8 @@ export class ClaudeCodeProvider implements Provider {
     this.id = `claude-code:${o.model ?? "default"}`;
   }
 
-  userMessage(text: string, context: string | undefined): NativeMessage[] {
-    return userMessage(text, context);
+  userMessage(text: string, context: string | undefined, images?: readonly ImageInput[]): NativeMessage[] {
+    return userMessage(text, context, images);
   }
 
   /** The CLI runs the tools itself; nothing to add. */
@@ -173,8 +183,8 @@ export class ClaudeCodeProvider implements Provider {
     const env = this.o.deps.env ?? process.env;
     const bin = resolveCli("claude", env);
     if (!bin) throw new ProviderError(CLAUDE_NOT_FOUND, false);
-    const { sessionId, prompt } = pendingTurn(req.history, "claude");
-    if (!prompt) throw new ProviderError("Nothing to send.", false);
+    const { sessionId, prompt, images } = pendingTurn(req.history, "claude");
+    if (!prompt && images.length === 0) throw new ProviderError("Nothing to send.", false);
     const cwd = workDirFor(this.o.deps, "claude");
     const session = await openTools(this.o.deps, req);
     // the turn's token sits in a private file for the turn only (not on the command line)
@@ -187,11 +197,11 @@ export class ClaudeCodeProvider implements Provider {
       }
       const run = await runJsonl({
         bin,
-        args: claudeArgs({ system: cliSystem(req.system, session !== undefined), model: this.o.model, effort: this.o.effort, sessionId, mcpConfig }),
+        args: claudeArgs({ system: cliSystem(req.system, session !== undefined), model: this.o.model, effort: this.o.effort, sessionId, mcpConfig, images: images.length > 0 }),
         cwd,
         // long tools (part_run) may take minutes; the default MCP timeout is shorter
         env: cliEnv(env, { MCP_TOOL_TIMEOUT: "900000", DISABLE_AUTOUPDATER: "1" }),
-        stdin: prompt,
+        stdin: claudeStdin(prompt, images),
         signal: req.signal,
         onEvent: (e) => stream.push(e),
       });

@@ -5,6 +5,7 @@ import type { ClientMessage, Plan, ServerMessage } from "@mc/protocol";
 import type { AppExtension } from "../app.js";
 import { summaryOf } from "./conversations.js";
 import type { Copilot } from "./copilot.js";
+import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "./images.js";
 
 /** The PlanService actions the UI drives. */
 export interface PlanActions {
@@ -31,7 +32,7 @@ export interface CopilotWiring {
 
 /**
  * Copilot + plan routes and WS handling. Returns the app extension that buildApp wires into `/ws`.
- * HTTP: GET /api/conversations, GET /api/conversations/:id, GET /api/plans, GET /api/plans/:id.
+ * HTTP: GET /api/conversations, GET /api/conversations/:id, POST /api/copilot/images, GET /api/copilot/images/:id, GET /api/plans, GET /api/plans/:id.
  */
 export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExtension {
   const { copilot, plans, broadcast } = w;
@@ -46,6 +47,19 @@ export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExte
 
   app.get("/api/conversations", async () => copilot.conversations.list());
   app.get<{ Params: { id: string } }>("/api/conversations/:id", async (req, reply) => copilot.summary(req.params.id) ?? reply.code(404).send({ error: "not found" }));
+  // Photos go up over HTTP first; `copilotSend` then names them by id.
+  app.post("/api/copilot/images", async (req, reply) => {
+    const body = req.body;
+    if (!(body instanceof Buffer) || body.length === 0) return reply.code(400).send({ error: "send raw bytes as application/octet-stream" });
+    if (body.length > MAX_IMAGE_BYTES) return reply.code(413).send({ error: "The photo is too big (3.5 MB at most)" });
+    const id = copilot.conversations.addImage(body);
+    return id === undefined ? reply.code(415).send({ error: "Not a JPEG, PNG, GIF or WebP image" }) : { id };
+  });
+  app.get<{ Params: { id: string } }>("/api/copilot/images/:id", async (req, reply) => {
+    const i = copilot.conversations.image(req.params.id);
+    if (!i) return reply.code(404).send({ error: "not found" });
+    return reply.type(i.type).header("x-content-type-options", "nosniff").header("cache-control", "private, max-age=31536000, immutable").send(i.bytes);
+  });
   app.get("/api/plans", async () => plans.list(50));
 
   return {
@@ -57,9 +71,11 @@ export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExte
       switch (m.type) {
         case "copilotSend": {
           const text = m.text.trim();
-          if (!text) throw new Error("Empty message");
+          const images = m.images ?? [];
+          if (!text && images.length === 0) throw new Error("Empty message");
+          if (images.length > MAX_IMAGES_PER_MESSAGE) throw new Error(`At most ${MAX_IMAGES_PER_MESSAGE} photos in one message`);
           // Runs in the background; progress streams as `copilot` events.
-          void copilot.send(m.conversationId, text).catch((e: Error) => reply({ type: "error", message: e.message }));
+          void copilot.send(m.conversationId, text, images).catch((e: Error) => reply({ type: "error", message: e.message }));
           return true;
         }
         case "copilotCancel":

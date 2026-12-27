@@ -1,10 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { NativeMessage, Provider, ToolCall, ToolResult, TurnRequest, TurnResponse, TurnStop } from "./provider.js";
+import type { ImageInput } from "./images.js";
 import { ProviderError } from "./provider.js";
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 const COMPACT_BETA = "compact-2026-01-12";
+const BINDING_BETA = "thinking-binding-controls-2026-08-01";
 /** Input tokens at which the API summarizes the earlier conversation (its own default is 150k). */
 export const DEFAULT_COMPACT_AT = 150_000;
 
@@ -24,6 +26,7 @@ export const COMPACT_INSTRUCTIONS = `This is a CNC machining session on a Makera
 - Will's instructions, limits and preferences (tolerances, feeds, "don't do X"), and decisions with their reasons.
 - Controller and firmware behaviour learned the hard way (alarms, what caused them, workarounds), and mistakes not to repeat.
 - Plans still open or paused, and what Will is waiting on.
+- What changed in the Part's brief or decisions since the conversation began (<part_brief> blocks).
 Drop chit-chat, superseded plans and stale machine snapshots.`;
 
 export interface AnthropicProviderOptions {
@@ -64,10 +67,11 @@ export class AnthropicProvider implements Provider {
       });
   }
 
-  userMessage(text: string, context: string | undefined): NativeMessage[] {
-    const content: Anthropic.Beta.Messages.BetaTextBlockParam[] = [];
+  userMessage(text: string, context: string | undefined, images: readonly ImageInput[] = []): NativeMessage[] {
+    const content: (Anthropic.Beta.Messages.BetaTextBlockParam | Anthropic.Beta.Messages.BetaImageBlockParam)[] = [];
     if (context) content.push({ type: "text", text: context });
-    content.push({ type: "text", text });
+    for (const i of images) content.push({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } });
+    if (text) content.push({ type: "text", text });
     return [{ role: "user", content } satisfies Anthropic.Beta.Messages.BetaMessageParam];
   }
 
@@ -84,12 +88,15 @@ export class AnthropicProvider implements Provider {
   buildParams(req: Pick<TurnRequest, "system" | "tools" | "history">): Params {
     const fallbacks = this.opts.fallbacks ?? true;
     const compactAt = supportsCompaction(this.model) ? (this.opts.compactAt ?? DEFAULT_COMPACT_AT) : 0;
-    const betas = [...(fallbacks ? [FALLBACK_BETA] : []), ...(compactAt > 0 ? [COMPACT_BETA] : [])];
+    const betas = [...(fallbacks ? [FALLBACK_BETA] : []), ...(compactAt > 0 ? [COMPACT_BETA] : []), BINDING_BETA];
     return {
       model: this.model,
       max_tokens: this.opts.maxTokens ?? 64_000,
       // Thinking is always on for Opus 5.5; adaptive is the explicit equivalent of omitting it.
-      thinking: { type: "adaptive" },
+      // A thinking block is only valid after the exact system prompt, tools and messages it was made
+      // with. The copilot keeps those fixed, but a controller update can change the prompt or tools:
+      // then the API leaves out the old thinking instead of refusing the whole conversation.
+      thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
       output_config: { effort: this.opts.effort ?? "medium" },
       // Frozen prefix: tools render first, then this system block; its breakpoint caches both.
       system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
@@ -106,7 +113,7 @@ export class AnthropicProvider implements Provider {
       // Long sessions: the API summarizes earlier turns into a compaction block we keep in history.
       // Server-side, so the history we send stays append-only (cache and preserved thinking intact).
       ...(compactAt > 0 ? { context_management: { edits: [{ type: "compact_20260112" as const, trigger: { type: "input_tokens" as const, value: compactAt }, instructions: COMPACT_INSTRUCTIONS }] } } : {}),
-      ...(betas.length ? { betas } : {}),
+      betas,
       ...(fallbacks ? { fallbacks: "default" as const } : {}),
     };
   }
@@ -128,7 +135,8 @@ export class AnthropicProvider implements Provider {
         if (err instanceof Anthropic.APIUserAbortError) throw new ProviderError("Cancelled", false);
         if (err instanceof Anthropic.AuthenticationError) throw new ProviderError("Anthropic rejected the API key (check AI settings or ANTHROPIC_API_KEY)", false);
         if (err instanceof Anthropic.RateLimitError) throw new ProviderError("Anthropic rate limit hit; try again shortly", true);
-        if (err instanceof Anthropic.BadRequestError) throw new ProviderError(`Anthropic rejected the request: ${err.message}`, false);
+        if (err instanceof Anthropic.BadRequestError) throw new ProviderError(`Anthropic rejected the request: ${err.message}`, false, true);
+        if (err instanceof Anthropic.APIError && err.status === 413) throw new ProviderError("The conversation is too big to send (its photos add up). Start a new conversation to send more photos.", false, true);
         if (err instanceof Anthropic.APIError) throw new ProviderError(`Anthropic API error${err.status ? ` ${err.status}` : ""}: ${err.message}`, true);
         // Not an API error: an unparseable eager-streamed tool input or a dropped connection. Re-issue.
         if (req.signal?.aborted) throw new ProviderError("Cancelled", false);
@@ -173,6 +181,7 @@ export class AnthropicProvider implements Provider {
     }
     // Append the assistant content back unchanged (thinking and fallback blocks included).
     const assistant: Anthropic.Beta.Messages.BetaMessageParam = { role: "assistant", content: message.content };
-    return { assistant: [assistant], text: text || streamed, toolCalls, stop, stopDetail, compacted };
+    const droppedThinking = (message.input_transformations ?? []).filter((t) => t.type === "thinking_dropped" && t.reason === "prefix_binding_mismatch").length;
+    return { assistant: [assistant], text: text || streamed, toolCalls, stop, stopDetail, compacted, droppedThinking };
   }
 }

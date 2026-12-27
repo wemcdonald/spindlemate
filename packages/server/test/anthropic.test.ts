@@ -50,9 +50,10 @@ describe("AnthropicProvider", () => {
     const params = calls[0]!.params;
     expect(params["model"]).toBe("claude-opus-5-5");
     expect(params["output_config"]).toEqual({ effort: "medium" });
-    expect(params["thinking"]).toEqual({ type: "adaptive" });
+    // A changed prompt or history costs the old thinking, not the conversation (the default is a 400).
+    expect(params["thinking"]).toEqual({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
     expect(params["tool_choice"]).toEqual({ type: "auto" });
-    expect(params["betas"]).toEqual(["server-side-fallback-2026-07-01", "compact-2026-01-12"]);
+    expect(params["betas"]).toEqual(["server-side-fallback-2026-07-01", "compact-2026-01-12", "thinking-binding-controls-2026-08-01"]);
     expect(params["fallbacks"]).toBe("default");
     // Long sessions are summarized server-side, so the history we send stays append-only.
     expect(params["context_management"]).toEqual({ edits: [{ type: "compact_20260112", trigger: { type: "input_tokens", value: 150_000 }, instructions: expect.stringMatching(/work origin/) }] });
@@ -73,13 +74,13 @@ describe("AnthropicProvider", () => {
     const params = new AnthropicProvider({ client, model: "claude-sonnet-5-5", effort: "high", fallbacks: false }).buildParams({ system: "s", tools: [], history: [] }) as unknown as Params;
     expect(params["model"]).toBe("claude-sonnet-5-5");
     expect(params["output_config"]).toEqual({ effort: "high" });
-    expect(params["betas"]).toBeUndefined();
+    expect(params["betas"]).toEqual(["thinking-binding-controls-2026-08-01"]);
     expect(params["fallbacks"]).toBeUndefined();
     // Sonnet 5.5 isn't in the compaction beta: no context_management, or the API would 400.
     expect(params["context_management"]).toBeUndefined();
     const off = new AnthropicProvider({ client, compactAt: 0 }).buildParams({ system: "s", tools: [], history: [] }) as unknown as Params;
     expect(off["context_management"]).toBeUndefined();
-    expect(off["betas"]).toEqual(["server-side-fallback-2026-07-01"]);
+    expect(off["betas"]).toEqual(["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"]);
   });
 
   it("returns assistant content unchanged (thinking blocks round-trip) and extracts tool calls", async () => {
@@ -116,6 +117,17 @@ describe("AnthropicProvider", () => {
     const res = await p.turn({ system: "s", tools, history: p.userMessage("hi", undefined), signal: undefined, onText: () => {} });
     expect(res.compacted).toBe(true);
     expect((res.assistant[0] as { content: unknown }).content).toBe(content);
+  });
+
+  it("counts thinking the API left out because the prompt or history changed", async () => {
+    const input_transformations = [
+      { type: "thinking_dropped", path: "messages.1.content.0", reason: "prefix_binding_mismatch" },
+      { type: "thinking_dropped", path: "messages.3.content.0", reason: "model_binding_mismatch" },
+    ];
+    const { client } = fakeClient([{ content: [{ type: "text", text: "ok", citations: null }], stop_reason: "end_turn", input_transformations } as never]);
+    const p = new AnthropicProvider({ client });
+    const res = await p.turn({ system: "s", tools, history: p.userMessage("hi", undefined), signal: undefined, onText: () => {} });
+    expect(res.droppedThinking).toBe(1);
   });
 
   it("maps refusal and max_tokens stops", async () => {

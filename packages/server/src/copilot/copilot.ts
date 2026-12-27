@@ -5,6 +5,7 @@ import { glossaryPrompt, type ApprovalMode, type CopilotDisplayMessage, type Cop
 import type { Store } from "../store.js";
 import type { SubmitOptions } from "../plans.js";
 import { ConversationStore, summaryOf, type Conversation } from "./conversations.js";
+import type { ImageInput } from "./images.js";
 import { ProviderError, type NativeMessage, type Provider, type ToolCall, type ToolResult } from "./provider.js";
 import { diagnoseView, planInputSchema, planView, queryEvents, readToolByName, readTools, resultText, specOf, statusView, toPlanInput, type ToolDeps, type ToolOutcome, type ToolSpec } from "./tools.js";
 import { z } from "zod";
@@ -67,7 +68,10 @@ export interface CopilotAgentHooks {
   current(): string | undefined;
   /** A conversation was created (tag it with the open part). */
   created(conversationId: string): void;
-  /** Stable extra system text for this conversation (the part brief); undefined = none. */
+  /**
+   * Extra system text for this conversation (the part brief); undefined = none. The copilot keeps the
+   * text from the first turn in the system prompt and sends later versions in the user turn.
+   */
   system(conversationId: string): string | undefined;
   /** Volatile extra context for this turn (run, traveler, facts); undefined = none. */
   context(conversationId: string): Promise<string | undefined>;
@@ -114,6 +118,8 @@ export class Copilot extends EventEmitter<CopilotEvents> {
   private fed = new Set<string>();
   /** Per conversation: the last machine snapshot sent, so the next turn sends only what changed. */
   private sent = new Map<string, { parts: Map<string, string>; eventId: number; extra: string | undefined }>();
+  /** Per conversation: how many earlier thinking blocks the API last left out (logged when it grows). */
+  private dropped = new Map<string, number>();
 
   constructor(private deps: CopilotDeps) {
     super();
@@ -136,9 +142,12 @@ export class Copilot extends EventEmitter<CopilotEvents> {
 
   /**
    * Send Will's message. Starts a new conversation when `conversationId` is undefined or the
-   * provider changed since it began. Resolves with the conversation id once the reply is done.
+   * provider changed since it began. `imageIds` are photos uploaded before (addImage); `text` may
+   * then be empty. Resolves with the conversation id once the reply is done.
    */
-  async send(conversationId: string | undefined, text: string): Promise<string> {
+  async send(conversationId: string | undefined, text: string, imageIds: readonly string[] = []): Promise<string> {
+    const images = imageIds.map((id) => this.conversations.imageInput(id));
+    const title = text || "Photo";
     const providerId = this.deps.provider().id;
     if (!conversationId) {
       const cur = this.deps.agent?.current();
@@ -148,16 +157,16 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     if (conversationId && !conv) throw new Error(`No conversation ${conversationId}`);
     if (conv && conv.provider !== providerId) {
       const old = conv;
-      conv = this.conversations.create(providerId, text);
+      conv = this.conversations.create(providerId, title);
       this.deps.agent?.created(conv.id);
       this.display(conv, { role: "event", text: `The AI provider changed (${old.provider} to ${providerId}), so this is a new conversation.` });
     }
     if (!conv) {
-      conv = this.conversations.create(providerId, text);
+      conv = this.conversations.create(providerId, title);
       this.deps.agent?.created(conv.id);
-    } else if (conv.history.length === 0 && conv.title === "New conversation") this.conversations.rename(conv, text);
+    } else if (conv.history.length === 0 && conv.title === "New conversation") this.conversations.rename(conv, title);
     const c = conv;
-    await this.enqueue(c.id, () => this.runTurn(c, text, { role: "user", text }));
+    await this.enqueue(c.id, () => this.runTurn(c, text, { role: "user", text, ...(imageIds.length ? { images: [...imageIds] } : {}) }, images));
     return c.id;
   }
 
@@ -258,11 +267,13 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     return next;
   }
 
-  private async runTurn(conv: Conversation, text: string, shown: { role: CopilotDisplayMessage["role"]; text: string; planId?: string }): Promise<void> {
+  private async runTurn(conv: Conversation, text: string, shown: { role: CopilotDisplayMessage["role"]; text: string; planId?: string; images?: string[] }, images: readonly ImageInput[] = []): Promise<void> {
     const ac = new AbortController();
     this.controllers.set(conv.id, ac);
     this.emitEvent({ kind: "started", conversationId: conv.id });
     let stop: DoneStop = "end_turn";
+    /** Take the photos back out of the history, if the provider refused them before it answered. */
+    let withdraw: (() => boolean) | undefined;
     try {
       const provider = this.deps.provider();
       this.display(conv, shown);
@@ -270,13 +281,25 @@ export class Copilot extends EventEmitter<CopilotEvents> {
         throw new ProviderError(`The AI provider changed to ${provider.id}; start a new conversation to continue.`, false);
       }
       const context = await this.buildContext(conv.id);
-      this.conversations.appendNative(conv, provider.userMessage(text, context));
-      stop = await this.loop(conv, provider, ac.signal);
+      const brief = this.briefFor(conv.id);
+      const full = brief.update ? `${context}\n${brief.update}` : context;
+      this.conversations.appendNative(conv, provider.userMessage(text, full, images));
+      const mine = conv.history.at(-1);
+      withdraw = () => {
+        if (images.length === 0 || conv.history.at(-1) !== mine) return false;
+        const [plain] = provider.userMessage([text, `(Will attached ${images.length === 1 ? "a photo" : `${images.length} photos`} here, but the AI provider refused the message, so you can't see it.)`].filter(Boolean).join("\n\n"), full);
+        this.conversations.replaceLastNative(conv, plain);
+        return true;
+      };
+      if (brief.update) this.conversations.setToldBrief(conv.id, brief.current);
+      stop = await this.loop(conv, provider, ac.signal, brief.pinned ? `${this.system}\n\n${brief.pinned}` : this.system);
     } catch (e) {
       if (ac.signal.aborted || (e instanceof ProviderError && e.message === "Cancelled")) stop = "cancelled";
       else {
         stop = "error";
-        const message = e instanceof Error ? e.message : String(e);
+        let message = e instanceof Error ? e.message : String(e);
+        // Kept, a refused photo would fail every later message too.
+        if (e instanceof ProviderError && e.rejected && withdraw?.()) message += `\n${images.length === 1 ? "The photo was" : "The photos were"} left out of the conversation, so you can carry on without ${images.length === 1 ? "it" : "them"}.`;
         this.display(conv, { role: "error", text: message });
         this.emitEvent({ kind: "error", conversationId: conv.id, message });
       }
@@ -286,7 +309,21 @@ export class Copilot extends EventEmitter<CopilotEvents> {
     }
   }
 
-  private async loop(conv: Conversation, provider: Provider, signal: AbortSignal): Promise<DoneStop> {
+  /**
+   * The Part's brief and decisions are files the copilot and Will edit while they talk. The system
+   * prompt must not follow them: the API ties each thinking block to the exact prompt it was made
+   * with (and the prompt cache starts over). So the prompt keeps the text the conversation began
+   * with, and an edit goes into the next user turn.
+   */
+  private briefFor(conversationId: string): { pinned: string; current: string; update: string | undefined } {
+    const now = this.deps.agent?.system(conversationId);
+    const { pinned, told } = this.conversations.brief(conversationId, now ?? "");
+    const current = now ?? told; // the Part is gone: nothing new to say about it
+    const update = current === told ? undefined : `<part_brief>\nThe Part's brief or decisions changed. This version replaces the "Open part" section of your instructions.\n\n${current}\n</part_brief>`;
+    return { pinned, current, update };
+  }
+
+  private async loop(conv: Conversation, provider: Provider, signal: AbortSignal, system: string): Promise<DoneStop> {
     // Work in a Part's code (read, edit, run, fix) takes many steps; 12 cut real work off mid-way.
     const maxIter = this.deps.maxIterations ?? 30;
     const turnState: TurnState = { rejections: 0, proposed: false, cliCalls: 0 };
@@ -298,13 +335,12 @@ export class Copilot extends EventEmitter<CopilotEvents> {
         this.emitEvent({ kind: "error", conversationId: conv.id, message });
         return "limit";
       }
-      const extraSystem = this.deps.agent?.system(conv.id);
       // Text streamed since the last chat message. A subscription CLI calls tools mid-turn: the
       // text before each call becomes its own message, so the chat keeps the order it happened in.
       let pending = "";
       let flushed = false;
       const res = await provider.turn({
-        system: extraSystem ? `${this.system}\n\n${extraSystem}` : this.system,
+        system,
         tools: this.tools,
         history: conv.history,
         signal,
@@ -326,8 +362,13 @@ export class Copilot extends EventEmitter<CopilotEvents> {
       if (res.compacted) {
         // The summary replaced the snapshots the next "unchanged since" would point at.
         this.sent.delete(conv.id);
+        // Same for a changed brief: the prompt still has the first version, so send the new one again.
+        this.conversations.setToldBrief(conv.id, this.conversations.brief(conv.id, "").pinned);
         this.display(conv, { role: "tool", text: "Earlier conversation summarized to make room (server-side compaction).", toolName: "compaction" });
       }
+      const dropped = res.droppedThinking ?? 0;
+      if (dropped > (this.dropped.get(conv.id) ?? 0)) this.deps.store.log("copilot", "thinking_dropped", { conversation: conv.id, blocks: dropped });
+      this.dropped.set(conv.id, dropped);
       const shownText = flushed ? pending : res.text;
       if (shownText.trim()) this.display(conv, { role: "assistant", text: flushed ? shownText.trim() : shownText });
 
@@ -468,8 +509,8 @@ export class Copilot extends EventEmitter<CopilotEvents> {
 
   // ---------- helpers ----------
 
-  private display(conv: Conversation, m: { role: CopilotDisplayMessage["role"]; text: string; toolName?: string; planId?: string }): void {
-    const msg: CopilotDisplayMessage = { id: randomUUID(), ts: Date.now(), role: m.role, text: m.text, toolName: m.toolName, planId: m.planId };
+  private display(conv: Conversation, m: { role: CopilotDisplayMessage["role"]; text: string; toolName?: string; planId?: string; images?: string[] }): void {
+    const msg: CopilotDisplayMessage = { id: randomUUID(), ts: Date.now(), role: m.role, text: m.text, toolName: m.toolName, planId: m.planId, ...(m.images ? { images: m.images } : {}) };
     this.conversations.appendDisplay(conv, msg);
     this.emitEvent({ kind: "message", conversationId: conv.id, message: msg });
   }

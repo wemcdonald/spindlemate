@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import type { AiEffort } from "@mc/protocol";
 import type { NativeMessage, Provider, ToolCall, ToolResult, TurnRequest, TurnResponse, TurnStop } from "./provider.js";
+import { dataUrl, type ImageInput } from "./images.js";
 import { ProviderError } from "./provider.js";
 
 /** Which OpenAI-compatible service: it decides the reasoning and max-tokens parameters. */
@@ -90,8 +91,15 @@ export class OpenAICompatibleProvider implements Provider {
       });
   }
 
-  userMessage(text: string, context: string | undefined): NativeMessage[] {
-    return [{ role: "user", content: context ? `${context}\n\n${text}` : text } satisfies Msg];
+  userMessage(text: string, context: string | undefined, images: readonly ImageInput[] = []): NativeMessage[] {
+    const all = [context, text].filter(Boolean).join("\n\n");
+    if (images.length === 0) return [{ role: "user", content: all } satisfies Msg];
+    return [
+      {
+        role: "user",
+        content: [...images.map((i) => ({ type: "image_url" as const, image_url: { url: dataUrl(i) } })), ...(all ? [{ type: "text" as const, text: all }] : [])],
+      } satisfies Msg,
+    ];
   }
 
   toolResults(results: ToolResult[]): NativeMessage[] {
@@ -145,7 +153,11 @@ export class OpenAICompatibleProvider implements Provider {
     } catch (err) {
       if (err instanceof OpenAI.APIUserAbortError || req.signal?.aborted) throw new ProviderError("Cancelled", false);
       if (err instanceof OpenAI.AuthenticationError) throw new ProviderError("The AI endpoint rejected the API key", false);
-      if (err instanceof OpenAI.APIError) throw new ProviderError(`AI endpoint error${err.status ? ` ${err.status}` : ""}: ${err.message}`, true);
+      if (err instanceof OpenAI.APIError) {
+        // A model that can't see answers a photo with 400, 404 or (local servers) 500.
+        const refused = err.status !== undefined && ![401, 403, 408, 429, 502, 503, 504].includes(err.status);
+        throw new ProviderError(`AI endpoint error${err.status ? ` ${err.status}` : ""}: ${err.message}`, true, refused);
+      }
       throw new ProviderError(`AI endpoint unreachable: ${err instanceof Error ? err.message : String(err)}`, true);
     }
     const toolCalls: ToolCall[] = calls

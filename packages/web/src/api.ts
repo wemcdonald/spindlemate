@@ -9,10 +9,13 @@ export class ApiError extends Error {
   }
 }
 
-/** JSON request to the server. A 401 flips the UI to the login screen. */
+/** JSON request to the server (a Blob goes up as raw bytes). A 401 flips the UI to the login screen. */
 export async function api<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: "same-origin" };
-  if (body !== undefined) {
+  if (body instanceof Blob) {
+    init.headers = { "content-type": "application/octet-stream" };
+    init.body = body;
+  } else if (body !== undefined) {
     init.headers = { "content-type": "application/json" };
     init.body = JSON.stringify(body);
   }

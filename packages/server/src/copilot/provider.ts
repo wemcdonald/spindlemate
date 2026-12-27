@@ -4,6 +4,7 @@
  * so Anthropic thinking blocks round-trip unchanged. Switching provider starts a new conversation.
  */
 import type { AiAccess, AiEffort, AiProvider } from "@mc/protocol";
+import type { ImageInput } from "./images.js";
 import type { ToolSpec } from "./tools.js";
 
 /** One provider-native history entry (Anthropic MessageParam, OpenAI ChatCompletionMessageParam...). */
@@ -50,13 +51,18 @@ export interface TurnResponse {
   stopDetail: string | undefined;
   /** The provider summarized earlier turns this time (server-side compaction). */
   compacted?: boolean | undefined;
+  /** Earlier thinking blocks the API left out because the prompt or history before them changed. Should be 0. */
+  droppedThinking?: number | undefined;
 }
 
 export interface Provider {
   /** Stable identity, e.g. "anthropic:claude-opus-5-5". Conversations are tied to it. */
   readonly id: string;
-  /** Native user message(s). `context` is the volatile machine-context block, placed after the cached prefix. */
-  userMessage(text: string, context: string | undefined): NativeMessage[];
+  /**
+   * Native user message(s). `context` is the volatile machine-context block, placed after the cached
+   * prefix. `text` may be empty when there are images.
+   */
+  userMessage(text: string, context: string | undefined, images?: readonly ImageInput[]): NativeMessage[];
   /** Native message(s) carrying tool results for the previous assistant turn. */
   toolResults(results: ToolResult[]): NativeMessage[];
   turn(req: TurnRequest): Promise<TurnResponse>;
@@ -81,6 +87,8 @@ export class ProviderError extends Error {
   constructor(
     message: string,
     readonly retryable: boolean,
+    /** The provider refused what was sent (not the key, a limit or an outage): the same history fails again. */
+    readonly rejected = false,
   ) {
     super(message);
   }

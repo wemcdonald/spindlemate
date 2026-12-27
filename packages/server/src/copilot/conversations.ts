@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { CopilotConversationSummary, CopilotDisplayMessage } from "@mc/protocol";
+import { sniffImage, type ImageInput, type ImageType } from "./images.js";
 import type { NativeMessage } from "./provider.js";
 
 export interface Conversation extends CopilotConversationSummary {
@@ -32,7 +33,9 @@ export class ConversationStore {
     CREATE TABLE IF NOT EXISTS conversation_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, conversation TEXT NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL, json TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS conversation_messages_conv ON conversation_messages(conversation, id);`);
+    CREATE INDEX IF NOT EXISTS conversation_messages_conv ON conversation_messages(conversation, id);
+    CREATE TABLE IF NOT EXISTS conversation_briefs (conversation TEXT PRIMARY KEY, pinned TEXT NOT NULL, told TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS conversation_images (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, type TEXT NOT NULL, bytes BLOB NOT NULL);`);
   }
 
   create(provider: string, title: string): Conversation {
@@ -68,10 +71,48 @@ export class ConversationStore {
     c.history.push(...msgs);
   }
 
+  /** Replace the newest history entry (a user turn the provider refused). */
+  replaceLastNative(c: Conversation, m: NativeMessage): void {
+    this.db.prepare("UPDATE conversation_messages SET json = ? WHERE id = (SELECT MAX(id) FROM conversation_messages WHERE conversation = ? AND kind = 'native')").run(JSON.stringify(m), c.id);
+    c.history[c.history.length - 1] = m;
+  }
+
+  /** Keep a photo for the transcript. Returns its id; undefined when the bytes aren't an image the providers take. */
+  addImage(bytes: Buffer): string | undefined {
+    const type = sniffImage(bytes);
+    if (!type) return undefined;
+    const id = randomUUID();
+    this.db.prepare("INSERT INTO conversation_images (id, ts, type, bytes) VALUES (?, ?, ?, ?)").run(id, Date.now(), type, bytes);
+    return id;
+  }
+
+  image(id: string): { type: ImageType; bytes: Buffer } | undefined {
+    return this.db.prepare("SELECT type, bytes FROM conversation_images WHERE id = ?").get(id) as { type: ImageType; bytes: Buffer } | undefined;
+  }
+
+  imageInput(id: string): ImageInput {
+    const i = this.image(id);
+    if (!i) throw new Error(`No photo ${id}`);
+    return { mediaType: i.type, data: i.bytes.toString("base64") };
+  }
+
   appendDisplay(c: Conversation, m: CopilotDisplayMessage): void {
     this.db.prepare("INSERT INTO conversation_messages (conversation, ts, kind, json) VALUES (?, ?, 'display', ?)").run(c.id, m.ts, JSON.stringify(m));
     this.touch(c, m.ts);
     c.display.push(m);
+  }
+
+  /**
+   * The Part text in this conversation's system prompt, fixed at its first turn (`pinned`), and the
+   * latest version the model has been given (`told`). Stored, so a restart sends the same prompt.
+   */
+  brief(id: string, current: string): { pinned: string; told: string } {
+    this.db.prepare("INSERT OR IGNORE INTO conversation_briefs (conversation, pinned, told) VALUES (?, ?, ?)").run(id, current, current);
+    return this.db.prepare("SELECT pinned, told FROM conversation_briefs WHERE conversation = ?").get(id) as { pinned: string; told: string };
+  }
+
+  setToldBrief(id: string, told: string): void {
+    this.db.prepare("UPDATE conversation_briefs SET told = ? WHERE conversation = ?").run(told, id);
   }
 
   rename(c: Conversation, title: string): void {

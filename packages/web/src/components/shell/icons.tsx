@@ -48,6 +48,7 @@ export const Icon = {
   shield: () => <I><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /></I>,
   rotate: () => <I><path d="M21 12a9 9 0 11-3-6.7" /><path d="M21 3v6h-6" /></I>,
   camera: () => <I><path d="M4 7h3l2-2h6l2 2h3v12H4z" /><circle cx="12" cy="13" r="3.5" /></I>,
+  image: () => <I><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M21 16l-5-5L6 20" /></I>,
   toggle: () => <I><rect x="2" y="6" width="20" height="12" rx="6" /><circle cx="16" cy="12" r="3" /></I>,
   key: () => <I><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3" /></I>,
   back: () => <I><path d="M15 18l-6-6 6-6" /></I>,

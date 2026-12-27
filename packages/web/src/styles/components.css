@@ -531,11 +531,17 @@
 .toolline button,
 .toolline > span {
   display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
   gap: 8px;
   align-items: center;
   font: inherit;
   color: inherit;
   text-align: left;
+}
+.toolline button:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--dim);
 }
 .toolline i {
   width: 6px;
@@ -547,7 +553,7 @@
 .toolline.bad i {
   background: var(--bad);
 }
-.toolline.running i {
+.toolgroup.running > .tg-row i {
   background: var(--warn);
   animation: blink 1s infinite;
 }
@@ -555,6 +561,40 @@
   50% {
     opacity: 0.3;
   }
+}
+/* a run of tool calls folded into one row; the calls sit indented under it when it's open */
+.tg-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tg-count {
+  flex: none;
+}
+.tg-bad {
+  color: var(--bad);
+}
+.tg-chev {
+  display: inline-flex;
+  flex: none;
+  margin-left: -3px;
+}
+.tg-chev svg {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.12s;
+}
+.tg-chev.open svg {
+  transform: rotate(90deg);
+}
+.tg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 6px 0 0 2px;
+  padding-left: 11px;
+  border-left: 1px solid var(--line2);
 }
 .toolline pre {
   margin-top: 4px;
@@ -626,7 +666,7 @@
   background: var(--s2);
   border: 1px solid var(--line2);
   border-radius: 12px;
-  padding: 6px 6px 6px 12px;
+  padding: 6px;
 }
 .box:focus-within {
   border-color: var(--faint);
@@ -643,6 +683,93 @@
 }
 .box textarea:focus-visible {
   outline: none;
+}
+.box .attach {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+}
+.box .attach:hover:not(:disabled) {
+  color: var(--text);
+}
+/* a phone or tablet: a desktop browser would only open the same file picker */
+.box .attach-camera {
+  display: none;
+}
+@media (pointer: coarse) {
+  .box .attach-camera {
+    display: grid;
+  }
+}
+/* photos: waiting in the message box, and in a sent message */
+.photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.composer .photos {
+  padding-bottom: 8px;
+}
+.photo {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--s2);
+}
+.photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.msg.u .photo {
+  width: 120px;
+  height: 120px;
+  min-height: 0;
+  cursor: zoom-in;
+}
+.msg.u .photo.big {
+  width: 100%;
+  height: auto;
+  cursor: zoom-out;
+}
+.msg.u .photos {
+  margin: 2px 0 4px;
+}
+.photo-x {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0 0 0 8px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+}
+.photo-x .ico {
+  width: 14px;
+  height: 14px;
+}
+.photo-note {
+  padding-bottom: 8px;
+  color: var(--bad);
 }
 .outside-plans {
   display: flex;

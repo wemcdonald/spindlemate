@@ -4,8 +4,11 @@
  * sandbox read-only, and it runs in an empty scratch directory without Will's config.toml.
  * The thread id is kept in the conversation and resumed next turn.
  */
-import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { cliReadGuardProfile } from "../../projects/codeTools.js";
+import type { ImageInput } from "../images.js";
 import { ProviderError, type NativeMessage, type Provider, type ToolResult, type TurnRequest, type TurnResponse } from "../provider.js";
 import { cliSystem, openTools, pendingTurn, userMessage, workDirFor, type CliNative, type CliProviderOptions } from "./base.js";
 import { BRIDGE_SERVER_NAME } from "./mcpBridge.js";
@@ -22,7 +25,7 @@ const DISABLED_FEATURES = ["shell_tool", "unified_exec", "apps", "plugins", "hoo
 const toml = (v: string) => JSON.stringify(v); // a JSON string is a valid TOML basic string
 
 /** The flags of one turn. Exported for tests. */
-export function codexArgs(o: { system: string; model: string | undefined; effort: string | undefined; sessionId: string | undefined; mcpUrl: string | undefined }): string[] {
+export function codexArgs(o: { system: string; model: string | undefined; effort: string | undefined; sessionId: string | undefined; mcpUrl: string | undefined; images?: readonly string[] }): string[] {
   const c = (k: string, v: string) => ["-c", `${k}=${v}`];
   return [
     "exec",
@@ -50,7 +53,10 @@ export function codexArgs(o: { system: string; model: string | undefined; effort
           ...c(`mcp_servers.${BRIDGE_SERVER_NAME}.default_tools_approval_mode`, toml("approve")),
         ]
       : []),
-    ...(o.sessionId ? ["resume", o.sessionId, "-"] : ["-"]),
+    // after `resume`, which takes its own --image; the "=" keeps it from swallowing the "-"
+    ...(o.sessionId ? ["resume", o.sessionId] : []),
+    ...(o.images ?? []).map((f) => `--image=${f}`),
+    "-",
   ];
 }
 
@@ -135,8 +141,8 @@ export class CodexProvider implements Provider {
     this.id = `codex:${o.model ?? "default"}`;
   }
 
-  userMessage(text: string, context: string | undefined): NativeMessage[] {
-    return userMessage(text, context);
+  userMessage(text: string, context: string | undefined, images?: readonly ImageInput[]): NativeMessage[] {
+    return userMessage(text, context, images);
   }
 
   toolResults(_results: ToolResult[]): NativeMessage[] {
@@ -147,14 +153,17 @@ export class CodexProvider implements Provider {
     const env = this.o.deps.env ?? process.env;
     const bin = resolveCli("codex", env);
     if (!bin) throw new ProviderError(CODEX_NOT_FOUND, false);
-    const { sessionId, prompt } = pendingTurn(req.history, "codex");
-    if (!prompt) throw new ProviderError("Nothing to send.", false);
+    const { sessionId, prompt, images } = pendingTurn(req.history, "codex");
+    if (!prompt && images.length === 0) throw new ProviderError("Nothing to send.", false);
     const cwd = workDirFor(this.o.deps, "codex");
     const session = await openTools(this.o.deps, req);
     const stream = new CodexStream(req.onText, this.o.model);
+    // Codex takes photos as files: they exist for the turn only
+    const files = images.map((i) => ({ path: join(cwd, `photo-${randomBytes(6).toString("hex")}.${i.mediaType.slice("image/".length)}`), data: i.data }));
     // Codex efforts: low…max (no "ultra" from us)
     try {
-      const args = codexArgs({ system: cliSystem(req.system, session !== undefined), model: this.o.model, effort: this.o.effort, sessionId, mcpUrl: session?.url });
+      for (const f of files) writeFileSync(f.path, Buffer.from(f.data, "base64"), { mode: 0o600 });
+      const args = codexArgs({ system: cliSystem(req.system, session !== undefined), model: this.o.model, effort: this.o.effort, sessionId, mcpUrl: session?.url, images: files.map((f) => f.path) });
       // Codex keeps a code runner (read-only) we can't switch off: on macOS it also runs in a
       // sandbox that hides the credentials and the controller's data from it.
       const guard = this.o.deps.dataDir && process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec") ? cliReadGuardProfile(this.o.deps.dataDir, cwd) : undefined;
@@ -163,7 +172,7 @@ export class CodexProvider implements Provider {
         args: guard ? ["-p", guard, bin, ...args] : args,
         cwd,
         env: cliEnv(env, session ? { [CODEX_TOKEN_ENV]: session.token } : {}),
-        stdin: prompt,
+        stdin: prompt || "(a photo, no message)",
         signal: req.signal,
         onEvent: (e) => stream.push(e),
       });
@@ -177,6 +186,7 @@ export class CodexProvider implements Provider {
       throw e;
     } finally {
       session?.close();
+      for (const f of files) rmSync(f.path, { force: true });
     }
   }
 }

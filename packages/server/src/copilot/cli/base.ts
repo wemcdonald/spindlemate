@@ -6,12 +6,13 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AiEffort } from "@mc/protocol";
+import type { ImageInput } from "../images.js";
 import type { NativeMessage, ToolResult, TurnRequest } from "../provider.js";
 import { BRIDGE_SERVER_NAME, CopilotMcpBridge, type BridgeSession } from "./mcpBridge.js";
 import type { CliName } from "./process.js";
 
 /** History entries of a CLI conversation. The CLI keeps the real transcript; we keep its session id. */
-export type CliNative = { role: "user"; text: string; context?: string | undefined } | { role: "assistant"; cli: CliName; sessionId: string | undefined; text: string };
+export type CliNative = { role: "user"; text: string; context?: string | undefined; images?: ImageInput[] | undefined } | { role: "assistant"; cli: CliName; sessionId: string | undefined; text: string };
 
 export interface CliDeps {
   /** the copilot's tools over MCP (one per server) */
@@ -46,14 +47,16 @@ const isCli = (m: NativeMessage): m is CliNative => typeof m === "object" && m !
  * The CLI session to resume (the newest reply's) and what to send: every user message since that
  * reply, so one that never got an answer (an error, a cancel) isn't lost.
  */
-export function pendingTurn(history: readonly NativeMessage[], cli: CliName): { sessionId: string | undefined; prompt: string } {
+export function pendingTurn(history: readonly NativeMessage[], cli: CliName): { sessionId: string | undefined; prompt: string; images: ImageInput[] } {
   let i = history.length - 1;
   const pending: string[] = [];
+  const images: ImageInput[] = [];
   for (; i >= 0; i--) {
     const m = history[i];
     if (!m || !isCli(m)) continue;
     if (m.role === "assistant") break;
-    pending.unshift(m.context ? `${m.context}\n\n${m.text}` : m.text);
+    pending.unshift([m.context, m.text].filter(Boolean).join("\n\n"));
+    images.unshift(...(m.images ?? []));
   }
   let sessionId: string | undefined;
   for (let j = i; j >= 0; j--) {
@@ -63,7 +66,7 @@ export function pendingTurn(history: readonly NativeMessage[], cli: CliName): { 
       break;
     }
   }
-  return { sessionId, prompt: pending.join("\n\n") };
+  return { sessionId, prompt: pending.filter(Boolean).join("\n\n"), images };
 }
 
 export function workDirFor(deps: CliDeps, cli: CliName): string {
@@ -87,6 +90,6 @@ export function cliSystem(system: string, hasTools: boolean): string {
   return hasTools ? `${system}\n\nYour tools come from the controller's MCP server "${BRIDGE_SERVER_NAME}", so their names carry its prefix (propose_plan is mcp__${BRIDGE_SERVER_NAME}__propose_plan). You have no other tools: no shell, no file access.` : system;
 }
 
-export function userMessage(text: string, context: string | undefined): NativeMessage[] {
-  return [{ role: "user", text, ...(context ? { context } : {}) } satisfies CliNative];
+export function userMessage(text: string, context: string | undefined, images: readonly ImageInput[] = []): NativeMessage[] {
+  return [{ role: "user", text, ...(context ? { context } : {}), ...(images.length ? { images: [...images] } : {}) } satisfies CliNative];
 }

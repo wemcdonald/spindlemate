@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import Fastify from "fastify";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { ClientMessage, PlanInput, ServerMessage } from "@mc/protocol";
@@ -115,6 +117,44 @@ describe("per-part agents + copilot context", () => {
     expect(await s.copilot.send(undefined, "back")).toBe(convId);
     s.p.agents.open(undefined);
     expect(s.p.agents.current()).toBeUndefined();
+  });
+
+  it("editing the brief mid-conversation leaves the system prompt alone; the next turn carries the new text once", async () => {
+    const s = await setup([call("get_status", {}), say("One"), say("Two"), say("Three")]);
+    s.p.agents.open(s.demo.id);
+    // the copilot (or Will) edits decisions.md while a turn is running
+    const dir = s.p.parts.path(s.demo.id);
+    const edit = (text: string) => writeFileSync(join(dir, "decisions.md"), text);
+    s.copilot.on("copilot", (e) => {
+      if (e.kind === "toolCall") edit("Cut the outline last.");
+    });
+    const id = await s.copilot.send(undefined, "first");
+    await s.copilot.send(id, "second");
+    await s.copilot.send(id, "third");
+    expect(s.provider.requests).toHaveLength(4);
+    expect(new Set(s.provider.requests.map((r) => r.system)).size).toBe(1);
+    expect(s.provider.requests[0]!.system).not.toMatch(/Cut the outline last/);
+    const ctx = (n: number) => (s.provider.requests[n]!.history.at(-1) as StubUser).context!;
+    expect(ctx(2)).toMatch(/<part_brief>[^]*Cut the outline last\.[^]*<\/part_brief>/);
+    expect(ctx(3)).not.toMatch(/<part_brief>/);
+
+    // a restarted server sends the same prompt, and only news
+    const again = new StubProvider([say("Four"), say("Five")]);
+    const restarted = new Copilot({ store: s.store, plans: s.plans, tools: s.toolDeps, provider: () => again, approvalMode: s.approvalMode, systemPrompt: "SYSTEM", agent: copilotAgentHooks(s.p, s.views) });
+    await restarted.send(id, "fourth");
+    expect(again.requests[0]!.system).toBe(s.provider.requests[0]!.system);
+    expect((again.requests[0]!.history.at(-1) as StubUser).context).not.toMatch(/<part_brief>/);
+    edit("Cut the outline first.");
+    await restarted.send(id, "fifth");
+    expect(again.requests[1]!.system).toBe(s.provider.requests[0]!.system);
+    expect((again.requests[1]!.history.at(-1) as StubUser).context).toMatch(/Cut the outline first/);
+
+    // a summary may lose the new text while the prompt keeps the old one, so it is sent again
+    again.script.push(() => ({ text: "Six", compacted: true }), say("Seven"));
+    await restarted.send(id, "sixth");
+    await restarted.send(id, "seventh");
+    expect((again.requests[2]!.history.at(-1) as StubUser).context).not.toMatch(/<part_brief>/);
+    expect((again.requests[3]!.history.at(-1) as StubUser).context).toMatch(/Cut the outline first/);
   });
 
   it("propose_plan needs the AI lock: refused while an MCP client holds it", async () => {

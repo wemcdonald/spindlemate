@@ -449,6 +449,8 @@ export interface CopilotDisplayMessage {
   toolName: string | undefined;
   /** For role "plan" (and plan outcome events): the plan id. */
   planId: string | undefined;
+  /** For role "user": photos sent with the message (GET /api/copilot/images/:id). */
+  images?: string[] | undefined;
 }
 
 export interface CopilotConversationSummary {
@@ -478,7 +480,8 @@ export type CopilotServerMessage =
   | { type: "codeAsks"; asks: CodeRunAsk[] };
 
 export type CopilotClientMessage =
-  | { type: "copilotSend"; conversationId: string | undefined; text: string }
+  /** `images`: ids from POST /api/copilot/images; `text` may then be empty. */
+  | { type: "copilotSend"; conversationId: string | undefined; text: string; images?: string[] | undefined }
   | { type: "copilotCancel"; conversationId: string }
   | { type: "copilotNew" }
   | { type: "copilotOpen"; conversationId: string }

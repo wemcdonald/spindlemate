@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import type { AiEffort } from "@mc/protocol";
 import type { NativeMessage, Provider, ToolCall, ToolResult, TurnRequest, TurnResponse, TurnStop } from "./provider.js";
+import { dataUrl, type ImageInput } from "./images.js";
 import { ProviderError } from "./provider.js";
 
 export interface OpenAIResponsesOptions {
@@ -43,8 +44,16 @@ export class OpenAIResponsesProvider implements Provider {
       });
   }
 
-  userMessage(text: string, context: string | undefined): NativeMessage[] {
-    return [{ type: "message", role: "user", content: context ? `${context}\n\n${text}` : text } satisfies Item];
+  userMessage(text: string, context: string | undefined, images: readonly ImageInput[] = []): NativeMessage[] {
+    const all = [context, text].filter(Boolean).join("\n\n");
+    if (images.length === 0) return [{ type: "message", role: "user", content: all } satisfies Item];
+    return [
+      {
+        type: "message",
+        role: "user",
+        content: [...images.map((i) => ({ type: "input_image" as const, image_url: dataUrl(i), detail: "auto" as const })), ...(all ? [{ type: "input_text" as const, text: all }] : [])],
+      } satisfies Item,
+    ];
   }
 
   toolResults(results: ToolResult[]): NativeMessage[] {
@@ -87,7 +96,7 @@ export class OpenAIResponsesProvider implements Provider {
       if (err instanceof OpenAI.APIUserAbortError || req.signal?.aborted) throw new ProviderError("Cancelled", false);
       if (err instanceof OpenAI.AuthenticationError) throw new ProviderError("OpenAI rejected the API key (check AI settings or OPENAI_API_KEY)", false);
       if (err instanceof OpenAI.RateLimitError) throw new ProviderError("OpenAI rate limit hit; try again shortly", true);
-      if (err instanceof OpenAI.BadRequestError) throw new ProviderError(`OpenAI rejected the request: ${err.message}`, false);
+      if (err instanceof OpenAI.BadRequestError) throw new ProviderError(`OpenAI rejected the request: ${err.message}`, false, true);
       if (err instanceof OpenAI.APIError) throw new ProviderError(`OpenAI API error${err.status ? ` ${err.status}` : ""}: ${err.message}`, true);
       throw new ProviderError(`OpenAI unreachable: ${err instanceof Error ? err.message : String(err)}`, true);
     }
