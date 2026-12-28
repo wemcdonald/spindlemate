@@ -26,7 +26,7 @@ function BedSheet() {
   const tool = useStore((s) => s.toolState?.tool ?? s.status?.tool?.number);
   const wcs = useStore((s) => s.activeWcs) ?? "G54";
   const live = useLive();
-  const start = useRef<number | undefined>(undefined);
+  const start = useRef<{ x: number; y: number } | undefined>(undefined);
   const set = (v: boolean) => useUi.setState({ sheetOpen: v });
   return (
     <div className={`bed-sheet ${open ? "open" : ""} ${live.level !== "live" ? "stale" : ""}`}>
@@ -35,12 +35,15 @@ function BedSheet() {
         aria-expanded={open}
         aria-label={open ? "Hide jog pad" : "Show jog pad"}
         title={open ? "Hide jog pad (swipe down)" : "Show jog pad (swipe up)"}
-        onPointerDown={(e) => (start.current = e.clientY)}
+        onPointerDown={(e) => (start.current = { x: e.clientX, y: e.clientY })}
+        onPointerCancel={() => (start.current = undefined)}
         onPointerUp={(e) => {
           const s0 = start.current;
           start.current = undefined;
           if (s0 === undefined) return;
-          const dy = e.clientY - s0;
+          const dx = e.clientX - s0.x;
+          const dy = e.clientY - s0.y;
+          if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) return; // a swipe to another section
           if (dy < -24) set(true);
           else if (dy > 24) set(false);
           else set(!open);

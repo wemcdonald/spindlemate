@@ -166,6 +166,43 @@ async function swipe(page: Page, from: number, to: number, y = 0.5): Promise<voi
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
+test("Bed: swipe to another section from the bed, the XYZ bar and the sides of the 3D view", async ({ browser }) => {
+  const page = await duo(browser, 466, 678);
+  const section = (m: string) => page.locator(`.phone-main.m-${m}`);
+  const openBed = async (view: string) => {
+    await page.locator(".mnav.rail").getByRole("button", { name: "Bed", exact: true }).click();
+    await page.getByRole("group", { name: "Bed view" }).getByRole("button", { name: view, exact: true }).click();
+  };
+  for (const view of ["Top", "Front"]) {
+    await openBed(view);
+    await swipe(page, 0.2, 0.6);
+    await expect(section("copilot")).toHaveCount(1);
+  }
+  // the XYZ bar: a sideways swipe changes section and leaves the jog pad shut
+  await openBed("Top");
+  const bar = (await page.locator(".sheet-grab").boundingBox())!;
+  await swipe(page, 0.6, 0.2, (bar.y + bar.height / 2) / 678);
+  await expect(section("more")).toHaveCount(1);
+  await openBed("Top");
+  await expect(page.getByRole("button", { name: "Show jog pad" })).toHaveAttribute("aria-expanded", "false");
+  // 3D: a drag in the middle turns the view, one from the side changes section
+  await openBed("3D");
+  await expect(page.locator(".bed3d canvas")).toBeVisible();
+  const before = await page.locator(".bed3d canvas").screenshot();
+  await swipe(page, 0.2, 0.6);
+  await expect(section("bed")).toHaveCount(1);
+  await page.waitForTimeout(300);
+  expect((await page.locator(".bed3d canvas").screenshot()).equals(before)).toBe(false);
+  await swipe(page, 0.03, 0.5);
+  await expect(section("copilot")).toHaveCount(1);
+  await openBed("3D");
+  await swipe(page, 0.79, 0.3);
+  await expect(section("more")).toHaveCount(1);
+  // leave the view as the other specs expect it
+  await openBed("Top");
+  await page.context().close();
+});
+
 for (const size of [
   { name: "closed", width: 466, height: 678 },
   { name: "closed-sideways", width: 678, height: 466 },
