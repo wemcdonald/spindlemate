@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RECOVERY_TEXT, alarmInfo, jobTimeLeft, type HumanRequest } from "@mc/protocol";
+import { RECOVERY_TEXT, alarmInfo, jobTimeLeft, type HumanRequest } from "@spindlemate/protocol";
 import { isPlanActive, planActions } from "../../plans.ts";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore, type UiState } from "../../store.ts";
@@ -8,7 +8,7 @@ import { hms } from "../../util.ts";
 import { toolName, waitingFor } from "../../tools.ts";
 import { send } from "../../ws.ts";
 import { axesWords, probeZeroZ, zeroOrigin } from "../../origin.ts";
-import { workOriginName, type OriginNeed } from "@mc/protocol";
+import { workOriginName, type OriginNeed } from "@spindlemate/protocol";
 
 export interface Action {
   label: string;

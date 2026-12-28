@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Run } from "@mc/protocol";
+import type { Run } from "@spindlemate/protocol";
 import { num, runTrends } from "./runUtil.ts";
 import "./run.css";
 

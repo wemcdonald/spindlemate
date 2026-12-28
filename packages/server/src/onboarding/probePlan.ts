@@ -7,7 +7,7 @@
  * starts with the same probe-registration requirement step as the built-in routines. The safety
  * classifier still decides every step when it runs (probe steps ask; out-of-travel is blocked).
  */
-import type { CaptureSpec, PlanInput, StepInput, WcsSlot } from "@mc/protocol";
+import type { CaptureSpec, PlanInput, StepInput, WcsSlot } from "@spindlemate/protocol";
 import { probeRequirement } from "../routines.js";
 import { codeOf, commentOf, fmt, signed, WCS_SLOTS } from "./gcodeText.js";
 

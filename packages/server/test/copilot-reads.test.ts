@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeZ1 } from "makera-z1/sim";
-import { DEFAULT_SAFETY_CONFIG, escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, escapePath, parseFileList, parseProbeLine } from "@spindlemate/protocol";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "../src/driver.js";
 import { Library } from "../src/library.js";
 import { Store } from "../src/store.js";

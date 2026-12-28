@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeZ1 } from "makera-z1/sim";
-import type { JobState } from "@mc/protocol";
+import type { JobState } from "@spindlemate/protocol";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver } from "../src/driver.js";
 import { estimateJob } from "../src/analyze.js";
 import { JobService } from "../src/jobs.js";

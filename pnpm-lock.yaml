@@ -41,10 +41,10 @@ importers:
 
   packages/safety:
     dependencies:
-      '@mc/gcode':
+      '@spindlemate/gcode':
         specifier: workspace:*
         version: link:../gcode
-      '@mc/protocol':
+      '@spindlemate/protocol':
         specifier: workspace:*
         version: link:../protocol
 
@@ -59,13 +59,13 @@ importers:
       '@fastify/websocket':
         specifier: ^11.0.1
         version: 11.3.7
-      '@mc/gcode':
+      '@spindlemate/gcode':
         specifier: workspace:*
         version: link:../gcode
-      '@mc/protocol':
+      '@spindlemate/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@mc/safety':
+      '@spindlemate/safety':
         specifier: workspace:*
         version: link:../safety
       '@modelcontextprotocol/sdk':
@@ -102,10 +102,10 @@ importers:
 
   packages/web:
     dependencies:
-      '@mc/gcode':
+      '@spindlemate/gcode':
         specifier: workspace:*
         version: link:../gcode
-      '@mc/protocol':
+      '@spindlemate/protocol':
         specifier: workspace:*
         version: link:../protocol
       occt-import-js:

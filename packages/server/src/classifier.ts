@@ -1,4 +1,4 @@
-import { classifyPlan, classifyStep, defaultConfirmPrompt } from "@mc/safety";
+import { classifyPlan, classifyStep, defaultConfirmPrompt } from "@spindlemate/safety";
 import type { Classifier } from "./plans.js";
 
 /** The deterministic safety classifier wired into the plan executor. */

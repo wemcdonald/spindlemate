@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AiModelChoice } from "@mc/protocol";
+import type { AiModelChoice } from "@spindlemate/protocol";
 import { createProvider } from "../src/copilot/factory.js";
 import { builtinModels, classifyModel, ModelCache, normalizeModels, resolveTier, tierChoices, type TierChange } from "../src/copilot/models.js";
 import { maxTokensParam, OpenAICompatibleProvider, reasoningParams } from "../src/copilot/openai.js";

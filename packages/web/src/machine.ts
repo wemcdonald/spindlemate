@@ -1,4 +1,4 @@
-import type { MachineStatus } from "@mc/protocol";
+import type { MachineStatus } from "@spindlemate/protocol";
 import { isPlanActive } from "./plans.ts";
 import { addToast, useStore, type UiState } from "./store.ts";
 import { toolName, waitingFor } from "./tools.ts";

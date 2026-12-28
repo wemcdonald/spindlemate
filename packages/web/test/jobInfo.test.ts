@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HumanRequest, JobState, LibraryFile, Op, Process, Run, Traveler } from "@mc/protocol";
+import type { HumanRequest, JobState, LibraryFile, Op, Process, Run, Traveler } from "@spindlemate/protocol";
 import { fmtMinutes, loadedFile, nextHumanStep, setupPills, toolsText } from "../src/components/job/jobInfo.ts";
 
 const idle: JobState = { phase: "idle", path: undefined, libraryId: undefined, upload: undefined, message: undefined, startedAt: undefined, endedAt: undefined };

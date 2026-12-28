@@ -12,7 +12,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { DraftErrorReason, LibraryFile, Process, ProcessDraft } from "@mc/protocol";
+import type { DraftErrorReason, LibraryFile, Process, ProcessDraft } from "@spindlemate/protocol";
 import type { Provider } from "../copilot/provider.js";
 import type { PartStore } from "../projects/parts.js";
 import { parseProcessYaml, ProcessError, processToYaml, routineIssues, validateProcess } from "../projects/process.js";

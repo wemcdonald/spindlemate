@@ -8,7 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import type { Plan, PlanInput, PlanSource } from "@mc/protocol";
+import type { Plan, PlanInput, PlanSource } from "@spindlemate/protocol";
 import type { SubmitOptions } from "../plans.js";
 import { planInputSchema, planView, readTools, resultText, toPlanInput, type ToolDeps, type ToolOutcome } from "../copilot/tools.js";
 import { verifyMcpToken, type McpTokenRecord } from "./tokens.js";
@@ -50,7 +50,7 @@ function planStatus(p: Plan) {
 }
 
 export function buildMcpServer(deps: McpDeps, who?: McpTokenRecord): McpServer {
-  const server = new McpServer({ name: "makera-z1-controller", version: "0.1.0" }, { capabilities: { tools: {} } });
+  const server = new McpServer({ name: "spindlemate", version: "0.1.0" }, { capabilities: { tools: {} } });
   for (const t of readTools) {
     server.registerTool(t.name, { description: t.description, inputSchema: t.schema as z.ZodObject }, async (args: unknown) => asResult(await t.call(deps.tools, args)));
   }

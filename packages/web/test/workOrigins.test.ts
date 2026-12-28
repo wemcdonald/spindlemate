@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Process } from "@mc/protocol";
+import type { Process } from "@spindlemate/protocol";
 import { originDetail, originRows, originUse, originValues } from "../src/workOrigins.ts";
 
 const proc = {

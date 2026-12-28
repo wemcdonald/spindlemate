@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseStatus, type CuttingTool, type FileEntry, type LibraryFile, type MachineStatus } from "@mc/protocol";
+import { parseStatus, type CuttingTool, type FileEntry, type LibraryFile, type MachineStatus } from "@spindlemate/protocol";
 import { analyzeGcode } from "../src/analyze.js";
 import { entryWarnings, JobFiles, sdName } from "../src/jobFiles.js";
 import { copilotJobFileTools } from "../src/jobFilesPlugin.js";

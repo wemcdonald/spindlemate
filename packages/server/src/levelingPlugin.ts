@@ -8,7 +8,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { LevelingGrid, LevelingState, ServerMessage } from "@mc/protocol";
+import type { LevelingGrid, LevelingState, ServerMessage } from "@spindlemate/protocol";
 import type { AppExtension } from "./app.js";
 import type { CopilotTool } from "./copilot/copilot.js";
 import type { ToolOutcome } from "./copilot/tools.js";

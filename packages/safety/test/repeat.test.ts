@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RiskCategory, StepVerdict } from "@mc/protocol";
+import type { RiskCategory, StepVerdict } from "@spindlemate/protocol";
 import { matchRepeat } from "../src/repeat.js";
 
 const v = (verdict: StepVerdict["verdict"], ...categories: RiskCategory[]): StepVerdict => ({ verdict, categories, reasons: [], predictedEnd: undefined });

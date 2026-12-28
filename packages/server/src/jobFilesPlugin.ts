@@ -6,7 +6,7 @@
  * (uploads, loads, and returns the `play` line for one plan step Will approves).
  */
 import { z } from "zod";
-import type { ServerMessage } from "@mc/protocol";
+import type { ServerMessage } from "@spindlemate/protocol";
 import type { AppExtension } from "./app.js";
 import type { CopilotTool } from "./copilot/copilot.js";
 import type { ToolOutcome } from "./copilot/tools.js";

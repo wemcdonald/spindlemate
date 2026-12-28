@@ -17,9 +17,9 @@ import type {
   StepInput,
   StepVerdict,
   Vec3,
-} from "@mc/protocol";
-import { confirmText, isReadOnlyCommand } from "@mc/protocol";
-import { matchRepeat, REPEATABLE } from "@mc/safety";
+} from "@spindlemate/protocol";
+import { confirmText, isReadOnlyCommand } from "@spindlemate/protocol";
+import { matchRepeat, REPEATABLE } from "@spindlemate/safety";
 import type { CommandSource } from "./driver.js";
 import type { Store } from "./store.js";
 import { OpenTopics, type NoticeEvents, type NoticeLevel } from "./notices.js";

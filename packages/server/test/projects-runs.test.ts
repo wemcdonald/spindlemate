@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { HumanRequest, Offsets } from "@mc/protocol";
+import type { HumanRequest, Offsets } from "@spindlemate/protocol";
 import { Store } from "../src/store.js";
 import { RunEngine } from "../src/projects/runs.js";
 import { fmtNum } from "../src/projects/expr.js";

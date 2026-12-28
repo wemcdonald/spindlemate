@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Op, Process } from "@mc/protocol";
+import type { Op, Process } from "@spindlemate/protocol";
 import {
   addOp,
   addSetup,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Op, OpRecord, Run } from "@mc/protocol";
+import type { Op, OpRecord, Run } from "@spindlemate/protocol";
 import { actorInfo, actorOf, cleanStreak, isBenchOp, TRUST_AT } from "../src/components/part/actor.ts";
 
 const base = { label: "Op", setupId: "s1", requires: [], passIf: [], notes: undefined };

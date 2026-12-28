@@ -1,6 +1,6 @@
 import { SignedInput } from "../SignedInput.tsx";
 import { useEffect, useState, type ReactNode } from "react";
-import type { Op } from "@mc/protocol";
+import type { Op } from "@spindlemate/protocol";
 import { actorInfo, isBenchOp, type ActorInfo } from "./actor.ts";
 import { KIND_INFO } from "./stepModel.ts";
 

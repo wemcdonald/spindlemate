@@ -2,7 +2,7 @@
  * Small text helpers for G-code files: split code from comments, find WCS selects, rewrite a WCS
  * slot in code only (never in comments), natural file-name order.
  */
-import type { WcsSlot } from "@mc/protocol";
+import type { WcsSlot } from "@spindlemate/protocol";
 
 export const WCS_SLOTS: readonly WcsSlot[] = ["G54", "G55", "G56", "G57", "G58", "G59"];
 

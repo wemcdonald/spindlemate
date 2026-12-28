@@ -1,4 +1,4 @@
-import type { MachineStatus } from "@mc/protocol";
+import type { MachineStatus } from "@spindlemate/protocol";
 
 /**
  * Manual tool changes on the Z1 (no ATC), for the Tool menu, the banner and the state band.

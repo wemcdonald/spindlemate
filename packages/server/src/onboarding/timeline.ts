@@ -12,7 +12,7 @@
  * Entries carry the data the session drafter needs in `data`; `toSessionItems` strips it for the
  * wire.
  */
-import { isReadOnlyCommand, type OffsetChange, type OffsetDiff, type SessionItem, type StepInput } from "@mc/protocol";
+import { isReadOnlyCommand, type OffsetChange, type OffsetDiff, type SessionItem, type StepInput } from "@spindlemate/protocol";
 import type { EventRow } from "../store.js";
 import { durationText } from "./scan.js";
 import { basename, codeOf, storedWcs } from "./gcodeText.js";

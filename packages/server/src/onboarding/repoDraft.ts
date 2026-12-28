@@ -13,7 +13,7 @@
  * Without a usable README: files in natural name order, split into setups by op1/op2, setup1/2,
  * side-a/b names or by WCS, each with a guessed load step. Probe files go first in their setup.
  */
-import type { DraftOp, Op, ProcessDraft, Requirement, Setup, SourceRef, WcsSlot } from "@mc/protocol";
+import type { DraftOp, Op, ProcessDraft, Requirement, Setup, SourceRef, WcsSlot } from "@spindlemate/protocol";
 import { IDLE_HOMED, addSharedWcsQuestions, adjustOp, cutOp, dop, manualOp, measureOp, newCtx, newDraftId, probePlanOp, probeZOp, setup, short, src, type Drafted } from "./draftModel.js";
 import { basename, fmt, naturalCompare, stem } from "./gcodeText.js";
 import { probeFileToPlan } from "./probePlan.js";

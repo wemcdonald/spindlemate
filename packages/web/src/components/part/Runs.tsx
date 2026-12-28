@@ -1,6 +1,6 @@
 import { OpStockChips } from "../tools/StockChips.tsx";
 import { useRef, useState } from "react";
-import { jobTimeLeft, type Op, type PartDetail, type Process, type Run, type RunOrder, type Traveler } from "@mc/protocol";
+import { jobTimeLeft, type Op, type PartDetail, type Process, type Run, type RunOrder, type Traveler } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { send } from "../../ws.ts";

@@ -6,7 +6,7 @@
  * abstraction; no SDK of its own.
  */
 import { z } from "zod";
-import type { DraftOp, Op, SourceRef } from "@mc/protocol";
+import type { DraftOp, Op, SourceRef } from "@spindlemate/protocol";
 import type { Provider } from "../copilot/provider.js";
 import { processFromObject, processToYaml } from "../projects/process.js";
 import YAML from "yaml";

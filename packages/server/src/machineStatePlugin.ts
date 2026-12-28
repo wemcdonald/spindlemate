@@ -7,7 +7,7 @@
  * HTTP: GET /api/tool-state, GET /api/rotary, GET /api/offset-changes?limit=&target=.
  */
 import type { FastifyInstance } from "fastify";
-import type { ClientMessage, Plan, ServerMessage } from "@mc/protocol";
+import type { ClientMessage, Plan, ServerMessage } from "@spindlemate/protocol";
 import type { AppExtension } from "./app.js";
 import type { MachineStateService } from "./machineState.js";
 

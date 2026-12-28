@@ -1,6 +1,6 @@
 import { SignedInput } from "../SignedInput.tsx";
 import { useMemo, useState, type ReactNode } from "react";
-import { workOriginName, type RoutineRequest } from "@mc/protocol";
+import { workOriginName, type RoutineRequest } from "@spindlemate/protocol";
 import { usePlanList } from "../../plans.ts";
 import { useMotionBlock } from "../../live.ts";
 import { RO_TIP } from "../../util.ts";

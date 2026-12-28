@@ -1,4 +1,4 @@
-import { workOriginName, type PartDetail, type Process, type Setup, type StockModel, type Vec3, type WcsSlot } from "@mc/protocol";
+import { workOriginName, type PartDetail, type Process, type Setup, type StockModel, type Vec3, type WcsSlot } from "@spindlemate/protocol";
 import { NumIn, ProblemList } from "./bits.tsx";
 import { editProcess, useEditor } from "./editorStore.ts";
 import { NoProcess } from "./EmptyStates.tsx";

@@ -1,4 +1,4 @@
-import { workOriginName } from "@mc/protocol";
+import { workOriginName } from "@spindlemate/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRunBlock } from "../../gate.ts";
 import { useCommandBlock, useMotionBlock } from "../../live.ts";

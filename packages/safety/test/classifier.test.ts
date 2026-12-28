@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SAFETY_CONFIG, type KnownSurface, type RiskCategory, type SafetyConfig, type SafetySnapshot, type StepInput, type Vec3, type Verdict } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, type KnownSurface, type RiskCategory, type SafetyConfig, type SafetySnapshot, type StepInput, type Vec3, type Verdict } from "@spindlemate/protocol";
 import { classifyPlan, classifyStep, defaultConfirmPrompt, resolveConfig } from "../src/index.js";
 
 const G54 = { x: -200, y: -150, z: -80 };

@@ -3,7 +3,7 @@
  * setups), quick local checks before saving, and mapping the server's plain-words problems back
  * to the step they belong to. No React, no store: unit-tested in packages/web/test.
  */
-import type { ExpectedFeature, Op, OpKind, PlanInput, Process, Requirement, Setup, WcsSlot } from "@mc/protocol";
+import type { ExpectedFeature, Op, OpKind, PlanInput, Process, Requirement, Setup, WcsSlot } from "@spindlemate/protocol";
 import { routineInfo } from "./routines.ts";
 
 export const WCS_SLOTS: readonly WcsSlot[] = ["G54", "G55", "G56", "G57", "G58", "G59"];

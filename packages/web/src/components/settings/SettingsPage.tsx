@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { PublicSettings } from "@mc/protocol";
+import type { PublicSettings } from "@spindlemate/protocol";
 import { useStore } from "../../store.ts";
 import { useCuttingTools } from "../../cuttingTools.ts";
 import { CuttingToolsSection } from "../tools/CuttingToolsSection.tsx";

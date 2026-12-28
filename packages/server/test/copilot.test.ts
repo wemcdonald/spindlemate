@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { CopilotEvent, PlanInput } from "@mc/protocol";
+import type { CopilotEvent, PlanInput } from "@spindlemate/protocol";
 import { Copilot, loadSystemPrompt } from "../src/copilot/copilot.js";
 import { Store } from "../src/store.js";
 import { call, rig, say, StubProvider, until, type Rig, type StubMsg, type StubTool, type StubUser } from "./support/scripted.js";

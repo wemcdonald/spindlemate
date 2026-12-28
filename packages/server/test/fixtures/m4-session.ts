@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { LibraryFile, OffsetDiff } from "@mc/protocol";
+import type { LibraryFile, OffsetDiff } from "@spindlemate/protocol";
 import type { Library } from "../../src/library.js";
 import type { EventRow } from "../../src/store.js";
 

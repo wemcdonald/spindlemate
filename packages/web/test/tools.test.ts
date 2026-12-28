@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MachineStatus } from "@mc/protocol";
+import type { MachineStatus } from "@spindlemate/protocol";
 import { activeTool, changeBlock, changeExplain, quickPicks, toolActionBlock, toolName, waitingFor } from "../src/tools.ts";
 
 const st = (state: string, tool: number, target = -1): MachineStatus => ({ state, tool: { number: tool, tlo: 1.5, extra: [target] } }) as unknown as MachineStatus;

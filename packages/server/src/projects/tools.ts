@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { patchProcess, saveProcessChecked, type ProcessEditor, type ProcessPatch } from "./processSave.js";
 import { ProcessError } from "./process.js";
 import { z } from "zod";
-import { unlabelledValues, type Op, type OpRecord, type Run, type Traveler, type WcsSlot } from "@mc/protocol";
+import { unlabelledValues, type Op, type OpRecord, type Run, type Traveler, type WcsSlot } from "@spindlemate/protocol";
 import type { CopilotAgentHooks, CopilotTool } from "../copilot/copilot.js";
 import type { ToolOutcome } from "../copilot/tools.js";
 import type { McpTool } from "../mcp/server.js";

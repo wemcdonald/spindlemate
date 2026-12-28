@@ -16,7 +16,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import type { FeatureSettings, Suggestion, SuggestionActionKind, SuggestionTrigger } from "@mc/protocol";
+import type { FeatureSettings, Suggestion, SuggestionActionKind, SuggestionTrigger } from "@spindlemate/protocol";
 import type { EventRow } from "../store.js";
 import { basename, codeOf, stem } from "./gcodeText.js";
 import { clock } from "./draftModel.js";

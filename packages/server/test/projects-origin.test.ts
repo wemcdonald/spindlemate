@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { HumanRequest } from "@mc/protocol";
+import type { HumanRequest } from "@spindlemate/protocol";
 import { parseProcessYaml, processToYaml } from "../src/projects/process.js";
 import { saveProcessChecked } from "../src/projects/processSave.js";
 import { rig, type Rig } from "./support/scripted.js";

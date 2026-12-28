@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import type { Suggestion } from "@mc/protocol";
+import type { Suggestion } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { openConcept, openSettings, openTab } from "../../ui.ts";

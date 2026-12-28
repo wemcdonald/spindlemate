@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { JobEstimate, JobState, MachineStatus } from "@mc/protocol";
+import type { JobEstimate, JobState, MachineStatus } from "@spindlemate/protocol";
 import type { CommandSource, MachineDriver } from "./driver.js";
 import type { Library } from "./library.js";
 import { OpenTopics, type NoticeEvents, type NoticeLevel } from "./notices.js";

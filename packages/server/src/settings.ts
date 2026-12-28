@@ -22,7 +22,7 @@ import {
   type PublicSettings,
   type SafetyConfig,
   type TrustKnob,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 import { builtinResolver, DEFAULT_BASE_URLS, ENV_KEYS, type ModelResolver } from "./copilot/factory.js";
 import { DEFAULT_MODELS, HAS_TIERS } from "./copilot/models.js";
 

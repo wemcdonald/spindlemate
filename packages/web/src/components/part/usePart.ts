@@ -1,4 +1,4 @@
-import type { PartDetail, Process, Run } from "@mc/protocol";
+import type { PartDetail, Process, Run } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 
 /** The open Part's saved process (process.yaml), newest version, if the server has sent it. */

@@ -10,7 +10,7 @@
  *   lowered Z by 0.15 mm by hand. Where did 0.15 come from?" (measured / fixed / once; see draftModel).
  * - Jogs, reads and other MDI lines are left out, listed in plain words.
  */
-import type { CaptureSpec, DraftOp, Op, PlanInput, ProcessDraft, Requirement, Setup, StepInput, WcsSlot } from "@mc/protocol";
+import type { CaptureSpec, DraftOp, Op, PlanInput, ProcessDraft, Requirement, Setup, StepInput, WcsSlot } from "@spindlemate/protocol";
 import { IDLE_HOMED, addSharedWcsQuestions, clock, cutOp, dop, manualOp, newCtx, newDraftId, probePlanOp, setup, src, type DraftCtx, type Drafted } from "./draftModel.js";
 import { fmt, signed, stem, storedWcs } from "./gcodeText.js";
 import { probeLinesToPlan } from "./probePlan.js";

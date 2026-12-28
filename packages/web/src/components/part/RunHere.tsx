@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Op, OpRecord, Process, Run, Setup } from "@mc/protocol";
+import type { Op, OpRecord, Process, Run, Setup } from "@spindlemate/protocol";
 import { opCheckKey, useProjectStore } from "../../projectStore.ts";
 import { showPartSection } from "../../ui.ts";
 import { send } from "../../ws.ts";

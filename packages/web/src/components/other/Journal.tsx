@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ConsoleLine, EventsPage, OffsetChange } from "@mc/protocol";
+import type { ConsoleLine, EventsPage, OffsetChange } from "@spindlemate/protocol";
 import { api, errorMessage } from "../../api.ts";
 import { PLAN_RUNNING_TIP } from "../../gate.ts";
 import { usePlanRunning } from "../../plans.ts";

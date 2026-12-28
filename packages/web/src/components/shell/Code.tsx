@@ -1,4 +1,4 @@
-import { codeInfo } from "@mc/protocol";
+import { codeInfo } from "@spindlemate/protocol";
 
 /**
  * A code shown as a detail after its human name: small, faint, monospace. Hover or tap (focus)

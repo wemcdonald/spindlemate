@@ -1,6 +1,6 @@
-import { entryPlunges, run, timeCurve } from "@mc/gcode";
+import { entryPlunges, run, timeCurve } from "@spindlemate/gcode";
 import { Z1_MOTION_LIMITS } from "makera-z1";
-import { parseGcodeTools, type FileStats, type JobEstimate } from "@mc/protocol";
+import { parseGcodeTools, type FileStats, type JobEstimate } from "@spindlemate/protocol";
 
 /** Bump when the time estimate changes, so the library recomputes stored estimates. */
 export const ESTIMATE_VERSION = 2;

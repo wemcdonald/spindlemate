@@ -1,4 +1,4 @@
-import { gcodeToolLabel, type GcodeTool, type ToolStock } from "@mc/protocol";
+import { gcodeToolLabel, type GcodeTool, type ToolStock } from "@spindlemate/protocol";
 import { openAddTool, useToolStock } from "../../cuttingTools.ts";
 import "./tools.css";
 

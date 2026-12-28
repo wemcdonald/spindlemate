@@ -11,7 +11,7 @@ import { AnthropicProvider } from "../src/copilot/anthropic.js";
 import { checkCli, SubscriptionStatus, type StatusRunner } from "../src/copilot/cli/status.js";
 import { offlineModels } from "../src/copilot/admin.js";
 import { resolveCli } from "../src/copilot/cli/process.js";
-import type { AiModelList, AiTestResult, PublicSettings } from "@mc/protocol";
+import type { AiModelList, AiTestResult, PublicSettings } from "@spindlemate/protocol";
 import { buildApp } from "../src/app.js";
 import { Auth } from "../src/auth.js";
 import { CameraBroker } from "../src/camera.js";

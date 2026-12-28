@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { jobTimeLeft } from "@mc/protocol";
+import { jobTimeLeft } from "@spindlemate/protocol";
 import { useCommandBlock, useLive, useMotionBlock } from "../../live.ts";
 import { feedHold } from "../../machine.ts";
 import { useStore } from "../../store.ts";

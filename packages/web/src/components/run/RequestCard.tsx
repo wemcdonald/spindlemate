@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ExpectedFeature, HumanRequest, OffsetDiff } from "@mc/protocol";
+import type { ExpectedFeature, HumanRequest, OffsetDiff } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { send } from "../../ws.ts";
 import { isInTol, num } from "./runUtil.ts";

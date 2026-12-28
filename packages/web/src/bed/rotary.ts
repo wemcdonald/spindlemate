@@ -7,7 +7,7 @@
  * Rotation: A turns about +X through (axisY, axisZ). The part turns +A by the right-hand rule
  * (Carvera Controller's convention, CNC.py:506-508; unverified on hardware).
  */
-import type { ResolvedRotary, Vec3 } from "@mc/protocol";
+import type { ResolvedRotary, Vec3 } from "@spindlemate/protocol";
 
 export interface RotaryDims {
   /** Base plate length along X, from the back of the headstock. */

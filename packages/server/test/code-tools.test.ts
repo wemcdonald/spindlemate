@@ -8,7 +8,7 @@ import { JobFiles } from "../src/jobFiles.js";
 import { Library } from "../src/library.js";
 import { clip, cliReadGuardProfile, CodeAsks, copilotCodeTools, listedCommand, repoPath, runSandboxed } from "../src/projects/codeTools.js";
 import { spawnSync } from "node:child_process";
-import type { CodeAsk, CodePush } from "@mc/protocol";
+import type { CodeAsk, CodePush } from "@spindlemate/protocol";
 import { git } from "../src/projects/git.js";
 import { PartStore } from "../src/projects/parts.js";
 import { ProcessVersions } from "../src/projects/process.js";

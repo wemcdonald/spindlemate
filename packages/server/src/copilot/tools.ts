@@ -20,7 +20,7 @@ import {
   type ProbeState,
   type ReadoutExplanation,
   type ToolState,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 import type { Library } from "../library.js";
 import type { Store } from "../store.js";
 
@@ -161,7 +161,7 @@ export const planInputSchema = z.object({
 export type PlanInputParsed = z.output<typeof planInputSchema>;
 
 /** Strip undefined optionals so the result matches PlanInput under exactOptionalPropertyTypes. */
-export function toPlanInput(p: PlanInputParsed): import("@mc/protocol").PlanInput {
+export function toPlanInput(p: PlanInputParsed): import("@spindlemate/protocol").PlanInput {
   return {
     title: p.title,
     summary: p.summary,

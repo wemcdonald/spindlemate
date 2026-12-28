@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { confirmText, workOriginName, type CapturedValue, type Plan, type PlanStep, type Verdict, type WcsName } from "@mc/protocol";
+import { confirmText, workOriginName, type CapturedValue, type Plan, type PlanStep, type Verdict, type WcsName } from "@spindlemate/protocol";
 import { useLive } from "../../live.ts";
 import { useStore } from "../../store.ts";
 import { sameStep, setHover, useUi } from "../../ui.ts";

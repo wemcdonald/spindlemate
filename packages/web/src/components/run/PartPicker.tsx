@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { AiLock } from "@mc/protocol";
+import type { AiLock } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { send } from "../../ws.ts";
 import "./run.css";

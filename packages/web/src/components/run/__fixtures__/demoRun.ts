@@ -1,4 +1,4 @@
-import type { Gate, HumanRequest, Requirement, Op, OpRecord, PartDetail, Process, Run, Setup, Traveler } from "@mc/protocol";
+import type { Gate, HumanRequest, Requirement, Op, OpRecord, PartDetail, Process, Run, Setup, Traveler } from "@spindlemate/protocol";
 import { handleProjectMessage, useProjectStore } from "../../../projectStore.ts";
 
 /** Dev fixture: a realistic menorah-insert run (9 pieces, 8 ops incl. align). No server needed. */

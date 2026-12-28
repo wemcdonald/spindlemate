@@ -1,4 +1,4 @@
-import type { JobPhase } from "@mc/protocol";
+import type { JobPhase } from "@spindlemate/protocol";
 import { useStore } from "./store.ts";
 import { RO_TIP } from "./util.ts";
 

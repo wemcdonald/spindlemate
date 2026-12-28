@@ -5,13 +5,13 @@
  * Built from: the travel envelope (safety settings), the live tool position, WCS origins
  * (`$#` offsets when seen, else the active origin derived as mpos − wpos), stock (a measured
  * setup when one exists, else inferred from probe contacts), the moves of pending/active plans
- * (each step's G-code run through @mc/gcode from the live position), probe hits, the loaded file's
+ * (each step's G-code run through @spindlemate/gcode from the live position), probe hits, the loaded file's
  * toolpath (work coords, placed at the active origin) and anything outside the travel envelope.
  * Plus, when they apply: the rotary module (bed/rotary.ts; a rotary file's toolpath is wrapped
  * around its axis) and the part's 3D model placement (bed/model.ts).
  */
-import { Interpreter, type InitialState, type Move, type WcsName as GWcsName } from "@mc/gcode";
-import type { CapturedValue, Plan, StockModel, Verdict, Vec3, WcsName, WcsOffset } from "@mc/protocol";
+import { Interpreter, type InitialState, type Move, type WcsName as GWcsName } from "@spindlemate/gcode";
+import type { CapturedValue, Plan, StockModel, Verdict, Vec3, WcsName, WcsOffset } from "@spindlemate/protocol";
 import { wrapSegments, type RotaryScene } from "./rotary.ts";
 import type { Mat4 } from "./model.ts";
 
@@ -25,7 +25,7 @@ export interface Polyline3 {
   positions: Float32Array;
   kinds: Uint8Array;
   lines: Uint32Array;
-  /** work A at each segment endpoint (rotary files), see @mc/gcode Polyline */
+  /** work A at each segment endpoint (rotary files), see @spindlemate/gcode Polyline */
   angles: Float32Array | undefined;
 }
 

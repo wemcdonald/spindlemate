@@ -12,7 +12,7 @@ import {
   type StepResult,
   type Vec4,
   type WcsName,
-} from "@mc/gcode";
+} from "@spindlemate/gcode";
 import {
   isReadOnlyCommand,
   parseLevelingCommand,
@@ -29,7 +29,7 @@ import {
   type StepVerdict,
   type Vec3,
   type Verdict,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 
 /**
  * How it works
@@ -983,7 +983,7 @@ const MODE_M = new Map<number, string>([
   [4942, "Turn off the wired probe's laser (M494.2)"],
 ]);
 
-/** Makera Z1 firmware M codes (value*10) that @mc/gcode does not model. */
+/** Makera Z1 firmware M codes (value*10) that @spindlemate/gcode does not model. */
 function z1MCode(c: number): Z1Code | undefined {
   const name = `M${c % 10 === 0 ? c / 10 : (c / 10).toFixed(1)}`;
   if (ACCESSORY_M.has(c)) return { kind: "accessory", name, text: `Switches an accessory (${name})` };

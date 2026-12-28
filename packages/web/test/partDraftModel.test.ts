@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MeasureOp } from "@mc/protocol";
+import type { MeasureOp } from "@spindlemate/protocol";
 import { answerDraft, blankHint, clock, deleteDraftOp, draftGroups, editDraftFeature, featureBlanks, hasBlanks, moveDraftOp, newDraftId, pendingOps, renameDraftOp, sourceCite } from "../src/components/part/draftModel.ts";
 import { draftRepo } from "../src/components/part/__fixtures__/draftRepo.ts";
 import { draftSession, draftSessionMeasured } from "../src/components/part/__fixtures__/draftSession.ts";

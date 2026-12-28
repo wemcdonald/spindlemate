@@ -1,4 +1,4 @@
-import { AI_TIER_PREFIX, type AiEffort, type AiModelChoice, type AiModelList, type AiProvider, type AiTierChoice } from "@mc/protocol";
+import { AI_TIER_PREFIX, type AiEffort, type AiModelChoice, type AiModelList, type AiProvider, type AiTierChoice } from "@spindlemate/protocol";
 import type { Store } from "../store.js";
 import type { AiSettings } from "./provider.js";
 

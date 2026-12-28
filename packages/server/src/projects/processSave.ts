@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Op, Process, Setup, WcsSlot } from "@mc/protocol";
+import type { Op, Process, Setup, WcsSlot } from "@spindlemate/protocol";
 import { parseProcessYaml, ProcessError, processToYaml, routineIssues, stepWhere, validateProcess, type ProcessIssue } from "./process.js";
 import { safeRepoPath } from "./parts.js";
 import type { Projects } from "./index.js";

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { FakeZ1 } from "makera-z1/sim";
-import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type ClientMessage, type ProcessDraft, type ServerMessage, type Suggestion } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type ClientMessage, type ProcessDraft, type ServerMessage, type Suggestion } from "@spindlemate/protocol";
 import { analyzeGcode } from "../src/analyze.js";
 import { buildApp } from "../src/app.js";
 import { Auth } from "../src/auth.js";

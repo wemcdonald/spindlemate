@@ -3,7 +3,7 @@
  * commands (`claude auth status`, `codex login status`); their logins are never read here.
  * Cached about a minute.
  */
-import type { AiSubscriptionStatus } from "@mc/protocol";
+import type { AiSubscriptionStatus } from "@spindlemate/protocol";
 import { cliEnv, firstLine, redact, resolveCli, runShort, type CliName } from "./process.js";
 
 export type StatusRunner = typeof runShort;

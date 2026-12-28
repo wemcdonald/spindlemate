@@ -2,7 +2,7 @@
  * Parts / Process / Run module wiring. `createProjects` builds the stores, the run engine, the AI
  * lock and the per-part agents; main.ts plugs the result into the copilot, MCP and the WS app.
  */
-import type { Plan, Process } from "@mc/protocol";
+import type { Plan, Process } from "@spindlemate/protocol";
 import type { Store } from "../store.js";
 import { AiLockService, sameHolder, type AiHolder } from "./aiLock.js";
 import { PartAgents } from "./agents.js";

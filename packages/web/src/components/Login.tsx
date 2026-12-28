@@ -20,7 +20,7 @@ export function LoginScreen() {
   return (
     <div className="login">
       <form className="panel panel-body login-card" onSubmit={(e) => void submit(e)}>
-        <h2>Makera Z1</h2>
+        <h2>Spindlemate</h2>
         <label className="field">
           <span className="dim small">Password</span>
           <input type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />

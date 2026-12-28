@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CUTTER_TYPES, MATERIAL_GROUPS, cutterTypeLabel, fmtMm, type CatalogCutter, type CutterType, type CuttingData, type MaterialGroup } from "@mc/protocol";
+import { CUTTER_TYPES, MATERIAL_GROUPS, cutterTypeLabel, fmtMm, type CatalogCutter, type CutterType, type CuttingData, type MaterialGroup } from "@spindlemate/protocol";
 import { addTool, closeAddTool, cuttingData, openAddTool, useCuttingTools } from "../../cuttingTools.ts";
 import { errorMessage } from "../../api.ts";
 import { useEscape } from "../shell/Popover.tsx";

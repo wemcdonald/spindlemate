@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SAFETY_CONFIG, type SafetySnapshot } from "@mc/protocol";
-import { classifyPlan } from "@mc/safety";
+import { DEFAULT_SAFETY_CONFIG, type SafetySnapshot } from "@spindlemate/protocol";
+import { classifyPlan } from "@spindlemate/safety";
 import { buildRoutine, zeroSteps, type RoutineParams } from "../src/routines.js";
 import { routineProblem } from "../src/projects/routineParams.js";
 

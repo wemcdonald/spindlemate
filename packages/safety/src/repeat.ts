@@ -1,4 +1,4 @@
-import type { RiskCategory, StepInput, StepVerdict } from "@mc/protocol";
+import type { RiskCategory, StepInput, StepVerdict } from "@spindlemate/protocol";
 
 /**
  * "Earned trust", layer 2: is a new plan a clean repeat of one Will already approved and that ran

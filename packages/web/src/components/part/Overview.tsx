@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useState, type ReactNode } from "react";
-import { MODEL_EXT, type PartDetail, type PartUpdates, type Process } from "@mc/protocol";
+import { MODEL_EXT, type PartDetail, type PartUpdates, type Process } from "@spindlemate/protocol";
 import { chooseModel, setupForRun } from "../../bed/partContext.ts";
 import { useActiveRun, useProjectStore } from "../../projectStore.ts";
 import { useUi } from "../../ui.ts";

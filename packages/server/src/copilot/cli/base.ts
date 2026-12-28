@@ -5,7 +5,7 @@
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AiEffort } from "@mc/protocol";
+import type { AiEffort } from "@spindlemate/protocol";
 import type { ImageInput } from "../images.js";
 import type { NativeMessage, ToolResult, TurnRequest } from "../provider.js";
 import { BRIDGE_SERVER_NAME, CopilotMcpBridge, type BridgeSession } from "./mcpBridge.js";

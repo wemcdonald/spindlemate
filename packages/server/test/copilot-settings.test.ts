@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AiSettings as StoredAi } from "@mc/protocol";
+import type { AiSettings as StoredAi } from "@spindlemate/protocol";
 import { listModels, plainAiError, testConnection } from "../src/copilot/admin.js";
 import { effectiveAiSettings } from "../src/copilot/factory.js";
 import type { AiSettings, Provider } from "../src/copilot/provider.js";

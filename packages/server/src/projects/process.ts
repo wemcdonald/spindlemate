@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
 import YAML from "yaml";
 import { z } from "zod";
-import type { ExpectedFeature, Gate, Op, PlanInput, Process, ProcessSummary, Requirement, Setup, WcsSlot } from "@mc/protocol";
+import type { ExpectedFeature, Gate, Op, PlanInput, Process, ProcessSummary, Requirement, Setup, WcsSlot } from "@spindlemate/protocol";
 import { planInputSchema, toPlanInput } from "../copilot/tools.js";
 import { parseExpr, refsOf, templateExprs } from "./expr.js";
 import { fromModelPlacement, modelPlacementSchema, toModelPlacement } from "./model.js";

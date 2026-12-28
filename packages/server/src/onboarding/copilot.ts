@@ -11,7 +11,7 @@
  * - None of these move the machine, so they don't need the AI lock.
  */
 import { z } from "zod";
-import type { DraftOp, Op, ProcessDraft, Setup, SourceRef, WcsSlot } from "@mc/protocol";
+import type { DraftOp, Op, ProcessDraft, Setup, SourceRef, WcsSlot } from "@spindlemate/protocol";
 import type { CopilotAgentHooks, CopilotTool } from "../copilot/copilot.js";
 import type { ToolOutcome } from "../copilot/tools.js";
 import { clock, draftIssues } from "./draftModel.js";

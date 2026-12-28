@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { MOVE_KIND_INDEX } from "@mc/gcode";
+import { MOVE_KIND_INDEX } from "@spindlemate/gcode";
 import { cssVar, useResolvedTheme } from "../../theme.ts";
 import { sameStep, useUi, type LayerId } from "../../ui.ts";
 import { playedSplit, stockBox, type BedScene } from "../../bed/scene.ts";

@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import { storedSlot, workOriginName, type CaptureSpec, type ExpectedFeature, type Gate, type Op, type OpKind, type OriginAxis, type PartDetail, type PlanInput, type Process, type Requirement, type StepInput, type StoredValue, type WcsSlot } from "@mc/protocol";
+import { storedSlot, workOriginName, type CaptureSpec, type ExpectedFeature, type Gate, type Op, type OpKind, type OriginAxis, type PartDetail, type PlanInput, type Process, type Requirement, type StepInput, type StoredValue, type WcsSlot } from "@spindlemate/protocol";
 import { NumIn, NumOrExprIn, ProblemList } from "./bits.tsx";
 import { ROUTINES, routineInfo } from "./routines.ts";
 import { blankFeature, changeKind, earlierValues, exprRefs, KIND_INFO, KIND_ORDER, ownValues, WCS_SLOTS, type ValueRef } from "./stepModel.ts";

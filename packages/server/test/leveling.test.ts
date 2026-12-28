@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
-import { parseStatus, type LevelingState, type LibraryFile } from "@mc/protocol";
+import { parseStatus, type LevelingState, type LibraryFile } from "@spindlemate/protocol";
 import { fileToolpath, LevelingService } from "../src/leveling.js";
 
 const FILE = ["G21 G90", "G55", "M6 T1", "M3 S12000", "G0 X0 Y0 Z5", "G1 Z-0.2 F300", "G1 X40 Y0 F800", "G3 X40 Y30 I0 J15", "G1 X0 Y30", "G0 Z20", "G0 X100 Y100", "M30"].join("\n");

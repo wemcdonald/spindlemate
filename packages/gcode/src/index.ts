@@ -1,5 +1,5 @@
 /**
- * @mc/gcode: pure G-code interpreter for the Makera Z1 (Smoothieware grbl_mode, output always mm).
+ * @spindlemate/gcode: pure G-code interpreter for the Makera Z1 (Smoothieware grbl_mode, output always mm).
  *
  * - parseLine(): tokenize one line (comments, N, *checksum, $-commands, console/shell lines).
  * - Interpreter: modal state machine; step(line) -> { moves, events, warnings, unsupported, error, state }.

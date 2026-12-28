@@ -1,4 +1,4 @@
-import type { Op, OpRecord, Run } from "@mc/protocol";
+import type { Op, OpRecord, Run } from "@spindlemate/protocol";
 
 /**
  * Who does a step, as the step rows show it (design: progressive-disclosure.md §5.5, the trust

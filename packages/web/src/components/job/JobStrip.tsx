@@ -1,6 +1,6 @@
 import { StockChips } from "../tools/StockChips.tsx";
 import { useEffect } from "react";
-import { workOriginName, type LibraryFile, type Process, type Run, type WcsName } from "@mc/protocol";
+import { workOriginName, type LibraryFile, type Process, type Run, type WcsName } from "@spindlemate/protocol";
 import { useNow } from "../../live.ts";
 import { useActiveRun, useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";

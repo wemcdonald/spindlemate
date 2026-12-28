@@ -12,7 +12,7 @@
  */
 import { posix } from "node:path";
 import { z } from "zod";
-import { MODEL_EXT, type ModelPlacement } from "@mc/protocol";
+import { MODEL_EXT, type ModelPlacement } from "@spindlemate/protocol";
 
 /** Same rules as parts.ts safeRepoPath (kept here to avoid an import cycle with parts.ts). */
 function safeRepoPath(p: string): string {

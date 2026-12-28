@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HumanRequest, JobState, Plan, ProbeState, Run, ToolState, Vec3, WcsSlot, Offsets } from "@mc/protocol";
+import type { HumanRequest, JobState, Plan, ProbeState, Run, ToolState, Vec3, WcsSlot, Offsets } from "@spindlemate/protocol";
 import { IDLE_JOB } from "../../src/jobs.js";
 import { createProjects, type Projects } from "../../src/projects/index.js";
 import type { EngineJobs, EngineMachine, EnginePlans, MachineStateView } from "../../src/projects/runs.js";

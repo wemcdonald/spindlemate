@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ClientMessage, Process, ServerMessage } from "@mc/protocol";
+import type { ClientMessage, Process, ServerMessage } from "@spindlemate/protocol";
 import { git } from "../src/projects/git.js";
 import { registerProjects } from "../src/projects/register.js";
 import { rig } from "./support/scripted.js";

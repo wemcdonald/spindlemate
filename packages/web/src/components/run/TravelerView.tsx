@@ -1,4 +1,4 @@
-import { valueLabel, type OpRecord, type Process, type Run, type Traveler } from "@mc/protocol";
+import { valueLabel, type OpRecord, type Process, type Run, type Traveler } from "@spindlemate/protocol";
 import { Spark } from "./RequestCard.tsx";
 import { fmtDur, fmtTime, num, opDuration } from "./runUtil.ts";
 import "./run.css";

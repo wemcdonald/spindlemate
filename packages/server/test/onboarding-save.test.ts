@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
-import type { AdjustOp, CutOp, MeasureOp, ProcessDraft } from "@mc/protocol";
+import type { AdjustOp, CutOp, MeasureOp, ProcessDraft } from "@spindlemate/protocol";
 import { analyzeGcode } from "../src/analyze.js";
 import type { Provider, TurnRequest } from "../src/copilot/provider.js";
 import { Library } from "../src/library.js";

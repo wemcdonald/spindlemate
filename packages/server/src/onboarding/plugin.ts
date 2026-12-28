@@ -13,7 +13,7 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { JobPhase, JobState, ProcessDraft, ServerMessage } from "@mc/protocol";
+import type { JobPhase, JobState, ProcessDraft, ServerMessage } from "@spindlemate/protocol";
 import type { AppExtension, AppPlugin } from "../app.js";
 import type { Provider } from "../copilot/provider.js";
 import type { Projects } from "../projects/index.js";

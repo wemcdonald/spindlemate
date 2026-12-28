@@ -1,6 +1,6 @@
 import { SignedInput } from "../SignedInput.tsx";
 import { useState } from "react";
-import type { DraftOp, DraftQuestion, ExpectedFeature, Op, ProcessDraft } from "@mc/protocol";
+import type { DraftOp, DraftQuestion, ExpectedFeature, Op, ProcessDraft } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { send } from "../../ws.ts";
 import { ActorChip } from "./bits.tsx";

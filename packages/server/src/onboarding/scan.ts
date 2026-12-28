@@ -12,7 +12,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import type { FileStats, ScanSummary, ScannedFile, WcsSlot } from "@mc/protocol";
+import type { FileStats, ScanSummary, ScannedFile, WcsSlot } from "@spindlemate/protocol";
 import { analyzeGcode } from "../analyze.js";
 import { basename, codeOf, commentOf, fmt, naturalCompare, selectedWcs, stem, storedWcs } from "./gcodeText.js";
 

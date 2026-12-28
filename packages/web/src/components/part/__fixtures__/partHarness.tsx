@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { ProcessDraft } from "@mc/protocol";
+import type { ProcessDraft } from "@spindlemate/protocol";
 import { handleProjectMessage, useProjectStore } from "../../../projectStore.ts";
 import { useUi } from "../../../ui.ts";
 import { loadDemoRun } from "../../run/__fixtures__/demoRun.ts";

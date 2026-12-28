@@ -1,4 +1,4 @@
-# Makera controller
+# Spindlemate
 
 A controller for the Makera Z1 CNC that runs as a server: the web app works from any browser on the
 network, and an optional copilot (Claude, OpenAI or a local model) can read the machine and propose
@@ -12,8 +12,8 @@ Runs on macOS and Linux. On Windows, use WSL2.
 Needs Node 22 (see `.nvmrc`), pnpm and git.
 
 ```sh
-git clone <this repo> makera-controller
-cd makera-controller
+git clone <this repo> spindlemate
+cd spindlemate
 pnpm install
 pnpm build            # the web app, served by the server from packages/web/dist
 ```
@@ -26,7 +26,7 @@ pnpm --filter server passwd    # type it, then Ctrl-D
 
 ## Run
 
-Settings live in `~/.config/makera-controller/env`. Copy `scripts/env.example` there and edit it;
+Settings live in `~/.config/spindlemate/env`. Copy `scripts/env.example` there and edit it;
 it lists every setting. The important ones:
 
 - `MACHINE_HOST`: the Z1's IP address. Leave it unset to find the machine on the LAN.

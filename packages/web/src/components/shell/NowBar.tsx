@@ -1,5 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Plan, Run } from "@mc/protocol";
+import type { Plan, Run } from "@spindlemate/protocol";
 import { useNow } from "../../live.ts";
 import { stopAll } from "../../machine.ts";
 import { planActions } from "../../plans.ts";

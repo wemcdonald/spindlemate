@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { CatalogView, CuttingTool, ServerMessage } from "@mc/protocol";
+import type { CatalogView, CuttingTool, ServerMessage } from "@spindlemate/protocol";
 import { buildApp } from "../src/app.js";
 import { analyzeGcode } from "../src/analyze.js";
 import { Auth } from "../src/auth.js";

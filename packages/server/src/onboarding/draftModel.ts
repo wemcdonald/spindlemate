@@ -7,7 +7,7 @@
  * so a person can change their mind.
  */
 import { randomUUID } from "node:crypto";
-import type { AdjustOp, CutOp, DraftOp, DraftQuestion, ManualOp, MeasureOp, Op, PlanInput, Process, ProbeOp, ProcessDraft, Requirement, Setup, SourceRef, WcsSlot } from "@mc/protocol";
+import type { AdjustOp, CutOp, DraftOp, DraftQuestion, ManualOp, MeasureOp, Op, PlanInput, Process, ProbeOp, ProcessDraft, Requirement, Setup, SourceRef, WcsSlot } from "@spindlemate/protocol";
 import { issueLine, routineIssues, sharedWcsIssues, validateProcess } from "../projects/process.js";
 import { fmt, freeSlot, rewriteWcsLine, signed } from "./gcodeText.js";
 

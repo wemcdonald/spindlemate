@@ -18,8 +18,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSyn
 import { basename, join, posix, resolve, sep } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
-import { parseGcodeTools } from "@mc/protocol";
-import type { PartDetail, PartFact, PartFile, PartManifest, PartOrigin, PartSummary, PartUpdates, Process } from "@mc/protocol";
+import { parseGcodeTools } from "@spindlemate/protocol";
+import type { PartDetail, PartFact, PartFile, PartManifest, PartOrigin, PartSummary, PartUpdates, Process } from "@spindlemate/protocol";
 import { CONTROLLER_BRANCH, git, gitMaybe, gitRaw } from "./git.js";
 import { modelPlacementSchema, toModelPlacement } from "./model.js";
 import { parseProcessYaml, processFiles, processToYaml, ProcessError, summaryOfProcess, type ProcessVersions } from "./process.js";

@@ -1,4 +1,4 @@
-import { jobTimeLeft, type HumanRequest, type JobState, type LibraryFile, type MachineStatus, type Op, type Process, type Run, type Setup } from "@mc/protocol";
+import { jobTimeLeft, type HumanRequest, type JobState, type LibraryFile, type MachineStatus, type Op, type Process, type Run, type Setup } from "@spindlemate/protocol";
 import { isJobActive } from "../../gate.ts";
 
 /** What the job strip says about plain jobs and Part runs. Pure (unit-tested). */

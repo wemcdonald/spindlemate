@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { ClientMessage, PlanInput, ServerMessage } from "@mc/protocol";
+import type { ClientMessage, PlanInput, ServerMessage } from "@spindlemate/protocol";
 import { Copilot, loadSystemPrompt } from "../src/copilot/copilot.js";
 import { registerMcp } from "../src/mcp/server.js";
 import { createMcpToken } from "../src/mcp/tokens.js";

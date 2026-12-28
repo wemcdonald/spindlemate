@@ -1,6 +1,6 @@
 import { SignedInput } from "../SignedInput.tsx";
 import { useRef, useState } from "react";
-import { DEFAULT_SAFETY_CONFIG, GO_TARGETS, clampJog, goToBlock, goToLines, goToWorkTarget, outsideTravel, parseAmount, workToMachineXY, type GoTarget, type JogAxis } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, GO_TARGETS, clampJog, goToBlock, goToLines, goToWorkTarget, outsideTravel, parseAmount, workToMachineXY, type GoTarget, type JogAxis } from "@spindlemate/protocol";
 import { useJogA, useRotaryOn } from "../../bed/useBedScene.ts";
 import { isJobActive } from "../../gate.ts";
 import { useMotionBlock } from "../../live.ts";

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeZ1 } from "makera-z1/sim";
-import { CAMERA_STREAM_KEY, type MachineConfigChange, type MachineConfigValues } from "@mc/protocol";
+import { CAMERA_STREAM_KEY, type MachineConfigChange, type MachineConfigValues } from "@spindlemate/protocol";
 import { buildApp } from "../src/app.js";
 import { Auth } from "../src/auth.js";
 import { CameraBroker, type CameraSource } from "../src/camera.js";

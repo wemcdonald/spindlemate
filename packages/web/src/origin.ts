@@ -3,7 +3,7 @@
  * set a work origin's axes to 0 here. Zeroing names its origin: it selects that origin first, so it
  * never writes whichever origin happens to be active.
  */
-import { workOriginName, type OriginAxis, type WcsSlot } from "@mc/protocol";
+import { workOriginName, type OriginAxis, type WcsSlot } from "@spindlemate/protocol";
 import { useActiveRun, useProjectStore } from "./projectStore.ts";
 import { send } from "./ws.ts";
 

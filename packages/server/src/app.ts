@@ -17,7 +17,7 @@ import {
   type EventsPage,
   type ServerMessage,
   type SessionInfo,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 import type { WebSocket } from "ws";
 import { MachineDriver } from "./driver.js";
 import { clampJog } from "makera-z1";

@@ -14,23 +14,29 @@
 #   scripts/install-service.sh --logs     follow the server's output
 # A web app change needs only `pnpm build`: the server reads packages/web/dist from disk.
 #
-# macOS: a LaunchAgent (~/Library/LaunchAgents/dev.makera-controller.server.plist). It is a user
+# macOS: a LaunchAgent (~/Library/LaunchAgents/dev.spindlemate.server.plist). It is a user
 # agent, not a system daemon: the copilot CLIs (Claude Code, Codex) use the logged-in user's own
 # sign-in. Output goes to data/logs/server.log.
-# Linux: a systemd user unit (~/.config/systemd/user/makera-controller.service). Output goes to the
-# journal (`journalctl --user -u makera-controller`). For it to run without a login session, run
+# Linux: a systemd user unit (~/.config/systemd/user/spindlemate.service). Output goes to the
+# journal (`journalctl --user -u spindlemate`). For it to run without a login session, run
 # `sudo loginctl enable-linger $USER` once.
 #
-# Settings come from ~/.config/makera-controller/env (see scripts/env.example), read by start.sh.
+# Settings come from ~/.config/spindlemate/env (see scripts/env.example), read by start.sh.
+# A service installed under the old name (makera-controller) is replaced by --load, which also moves
+# its settings.
 # A stop waits for a running plan step, upload or copilot turn (SHUTDOWN_WAIT_S, default 600 s), so
 # the service manager is given that long plus a minute before it kills the server.
 set -eu
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 mode="${1:-install}"
-label="dev.makera-controller.server"
-unit="makera-controller.service"
-env_dir="$HOME/.config/makera-controller"
+label="dev.spindlemate.server"
+unit="spindlemate.service"
+env_dir="$HOME/.config/spindlemate"
+# The project's name before it was Spindlemate. --load replaces a service installed under it.
+old_label="dev.makera-controller.server"
+old_unit="makera-controller.service"
+old_env_dir="$HOME/.config/makera-controller"
 stop_timeout=660
 
 node="${NODE_BIN:-$(command -v node || true)}"
@@ -67,7 +73,7 @@ EOF
 systemd_unit() {
   cat <<EOF
 [Unit]
-Description=Makera controller server
+Description=Spindlemate server
 After=network-online.target
 Wants=network-online.target
 
@@ -91,6 +97,8 @@ os="$(uname -s)"
 case "$os" in
   Darwin)
     target="$HOME/Library/LaunchAgents/$label.plist"
+    old_target="$HOME/Library/LaunchAgents/$old_label.plist"
+    old_service="gui/$(id -u)/$old_label"
     content="$(plist)"
     service="gui/$(id -u)/$label"
     load="launchctl bootstrap gui/$(id -u) $target"
@@ -98,6 +106,7 @@ case "$os" in
     ;;
   Linux)
     target="$HOME/.config/systemd/user/$unit"
+    old_target="$HOME/.config/systemd/user/$old_unit"
     content="$(systemd_unit)"
     load="systemctl --user daemon-reload && systemctl --user enable --now $unit"
     unload="systemctl --user disable --now $unit"
@@ -109,17 +118,21 @@ case "$os" in
 esac
 
 installed() {
+  if [ ! -f "$target" ] && [ -f "$old_target" ]; then
+    echo "install-service.sh: installed under the old name, $old_target; run $0 --load to replace it (this restarts the server)" >&2
+    exit 1
+  fi
   [ -f "$target" ] || { echo "install-service.sh: not installed; run $0 --load first" >&2; exit 1; }
 }
 
 # launchd: is the job loaded, and its pid when running
-loaded() { launchctl print "$service" >/dev/null 2>&1; }
+loaded() { launchctl print "${1:-$service}" >/dev/null 2>&1; }
 pid_of() { launchctl print "$service" 2>/dev/null | awk '$1 == "pid" { print $3; exit }'; }
 
 # `launchctl bootout` returns while the server is still finishing its work, so wait for it to go.
 wait_unloaded() {
   waited=0
-  while loaded; do
+  while loaded "${1:-$service}"; do
     if [ $((waited % 15)) -eq 0 ] && [ "$waited" -gt 0 ]; then
       echo "Still stopping after ${waited}s (it waits for a running plan step, upload or copilot turn)..."
     fi
@@ -127,6 +140,26 @@ wait_unloaded() {
     waited=$((waited + 1))
     [ "$waited" -le "$stop_timeout" ] || { echo "install-service.sh: still running after ${stop_timeout}s" >&2; exit 1; }
   done
+}
+
+# Stop and remove the service installed under the old name, and move its settings.
+replace_old() {
+  if [ -f "$old_target" ]; then
+    echo "Replacing $old_target: stopping it (waits for a running plan step, upload or copilot turn)..."
+    if [ "$os" = Darwin ]; then
+      if loaded "$old_service"; then
+        launchctl bootout "$old_service" 2>/dev/null || true
+        wait_unloaded "$old_service"
+      fi
+    else
+      systemctl --user disable --now "$old_unit"
+    fi
+    rm -f "$old_target"
+  fi
+  if [ ! -e "$env_dir" ] && [ -d "$old_env_dir" ]; then
+    mv "$old_env_dir" "$env_dir"
+    echo "Moved settings from $old_env_dir to $env_dir"
+  fi
 }
 
 case "$mode" in
@@ -193,6 +226,13 @@ case "$mode" in
       echo "install-service.sh: already running; use --restart (or --uninstall first)" >&2
       exit 1
     fi
+    if [ "$mode" = install ] && [ -f "$old_target" ]; then
+      # Writing a second service file would start two servers at the next login.
+      installed
+      echo "install-service.sh: the old $old_target is still there; run $0 --load to replace it" >&2
+      exit 1
+    fi
+    if [ "$mode" = "--load" ]; then replace_old; fi
     mkdir -p "$(dirname "$target")" "$env_dir" "$repo/data/logs"
     if [ ! -f "$env_dir/env" ]; then
       cp "$repo/scripts/env.example" "$env_dir/env"

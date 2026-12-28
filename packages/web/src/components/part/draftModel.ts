@@ -2,7 +2,7 @@
  * Draft review model (M3/M4): pure edits on a ProcessDraft, the source cites, and spotting the
  * draft that answers a request. No React; unit-tested.
  */
-import type { DraftOp, ExpectedFeature, Op, Process, ProcessDraft, SourceRef } from "@mc/protocol";
+import type { DraftOp, ExpectedFeature, Op, Process, ProcessDraft, SourceRef } from "@spindlemate/protocol";
 import { groupSteps, moveOp, type StepGroup } from "./stepModel.ts";
 
 function basename(path: string): string {

@@ -81,7 +81,7 @@ describe("PartStore: local parts", () => {
     const facts = parts.facts(d.id);
     expect(facts.at(-1)).toMatchObject({ id: fact.id, tags: ["tool:T2", "feature:stem_d"], source: "copilot" });
     const log = await git(parts.path(d.id), ["log", "-1", "--format=%s|%an", "--", "facts.md"]);
-    expect(log.trim()).toBe("fact: T2 finishes 0.13 under on the stem; bias -0.065/side|Makera Controller");
+    expect(log.trim()).toBe("fact: T2 finishes 0.13 under on the stem; bias -0.065/side|Spindlemate");
     expect((await git(parts.path(d.id), ["status", "--porcelain"])).trim()).toBe("");
   });
 

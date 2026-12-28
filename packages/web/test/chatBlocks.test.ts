@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CopilotDisplayMessage } from "@mc/protocol";
+import type { CopilotDisplayMessage } from "@spindlemate/protocol";
 import { chatBlocks, toolFailed, toolNames } from "../src/components/copilot/chatBlocks.ts";
 
 const msg = (id: string, role: CopilotDisplayMessage["role"], text = "", toolName?: string): CopilotDisplayMessage => ({ id, ts: 0, role, text, toolName, planId: undefined });

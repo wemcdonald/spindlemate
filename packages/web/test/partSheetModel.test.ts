@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PartSummary, ProcessDraft, ScannedFile } from "@mc/protocol";
+import type { PartSummary, ProcessDraft, ScannedFile } from "@spindlemate/protocol";
 import { draftRepo } from "../src/components/part/__fixtures__/draftRepo.ts";
 import { draftSession } from "../src/components/part/__fixtures__/draftSession.ts";
 import { clock } from "../src/components/part/draftModel.ts";

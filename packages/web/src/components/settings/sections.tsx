@@ -11,7 +11,7 @@ import {
   type MachineConfigValues,
   type PublicSettings,
   type SafetyConfig,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 import { api, errorMessage } from "../../api.ts";
 import { addToast, useStore } from "../../store.ts";
 import { setPassword, logout } from "../../session.ts";

@@ -2,8 +2,9 @@
 # Production start for the controller server (launchd, systemd, or by hand). POSIX sh, so it runs on
 # macOS and Linux alike.
 #
-#  - Reads settings from $MC_ENV_FILE (default ~/.config/makera-controller/env; see
-#    scripts/env.example). Variables already set in the environment win over the file.
+#  - Reads settings from $SPINDLEMATE_ENV_FILE (default ~/.config/spindlemate/env; see
+#    scripts/env.example), else from the old name's ~/.config/makera-controller/env. Variables
+#    already set in the environment win over the file.
 #  - Uses $NODE_BIN, else `node` on PATH, and refuses to start on a Node major other than the one in
 #    .nvmrc (better-sqlite3 is a native module built for one Node version).
 #  - With $LOG_FILE set, appends output there, and first moves a log over 50 MB to <file>.1.
@@ -11,7 +12,10 @@
 set -eu
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-env_file="${MC_ENV_FILE:-$HOME/.config/makera-controller/env}"
+env_file="${SPINDLEMATE_ENV_FILE:-${MC_ENV_FILE:-$HOME/.config/spindlemate/env}}"
+# Settings from before the rename, until install-service.sh --load moves them.
+old_env="$HOME/.config/makera-controller/env"
+if [ -z "${SPINDLEMATE_ENV_FILE:-}${MC_ENV_FILE:-}" ] && [ ! -f "$env_file" ] && [ -f "$old_env" ]; then env_file="$old_env"; fi
 
 if [ -f "$env_file" ]; then
   # Load the file without overriding variables the caller set.

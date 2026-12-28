@@ -8,7 +8,7 @@
  * Coordinates stay inside the Z1 envelope so the same process runs against fake-z1
  * (stock top at machine Z -40, free face at machine X -60).
  */
-import type { PartDetail } from "@mc/protocol";
+import type { PartDetail } from "@spindlemate/protocol";
 import type { PartStore } from "./parts.js";
 import { menorahInsertStl } from "./demoModel.js";
 

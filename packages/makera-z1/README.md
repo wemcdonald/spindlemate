@@ -18,7 +18,7 @@ opinions about how you run jobs.
   probing, tool changes, discovery), and `FakeCamera`. Use them for tests, and to try software
   without a machine (`pnpm sim`).
 
-Status: a workspace package of the Makera controller, not yet published. Its API may change.
+Status: a workspace package of Spindlemate, not yet published. Its API may change.
 
 ## Example
 

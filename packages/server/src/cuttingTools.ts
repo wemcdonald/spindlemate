@@ -17,7 +17,7 @@ import {
   type LaserSetting,
   MAKERA_LASER,
   type MaterialGroup,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 
 /**
  * Will's cutting-tool inventory (a table in our DB) and Makera's cutter catalog (Makera Studio's

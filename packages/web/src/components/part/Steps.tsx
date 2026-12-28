@@ -1,6 +1,6 @@
 import { OpStockChips } from "../tools/StockChips.tsx";
 import { useEffect, useRef, useState } from "react";
-import { workOriginName, type OpKind, type PartDetail, type Process, type Setup } from "@mc/protocol";
+import { workOriginName, type OpKind, type PartDetail, type Process, type Setup } from "@spindlemate/protocol";
 import { errorMessage } from "../../api.ts";
 import { useProjectStore } from "../../projectStore.ts";
 import { cleanStreak } from "./actor.ts";

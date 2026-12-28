@@ -1,4 +1,4 @@
-import { workOriginName } from "@mc/protocol";
+import { workOriginName } from "@spindlemate/protocol";
 import { useRef } from "react";
 import { useLive } from "../../live.ts";
 import { useStore } from "../../store.ts";

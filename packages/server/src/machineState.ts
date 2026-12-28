@@ -52,7 +52,7 @@ import {
   type ToolState,
   type WcsOffset,
   WORK_ORIGINS,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 import type { CommandSource } from "./driver.js";
 import type { ProbeStateSource } from "./snapshot.js";
 import type { Store } from "./store.js";

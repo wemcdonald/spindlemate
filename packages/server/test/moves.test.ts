@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { FakeZ1 } from "makera-z1/sim";
-import { DEFAULT_SAFETY_CONFIG, goToBlock, goToLines, outsideTravel, parseAmount, workToMachineXY, type ClientMessage, type ServerMessage } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, goToBlock, goToLines, outsideTravel, parseAmount, workToMachineXY, type ClientMessage, type ServerMessage } from "@spindlemate/protocol";
 import { buildApp } from "../src/app.js";
 import { Auth } from "../src/auth.js";
 import { CameraBroker, type CameraSource } from "../src/camera.js";

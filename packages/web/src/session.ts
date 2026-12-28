@@ -1,4 +1,4 @@
-import type { PublicSettings, SessionInfo } from "@mc/protocol";
+import type { PublicSettings, SessionInfo } from "@spindlemate/protocol";
 import { api } from "./api.ts";
 import { useStore } from "./store.ts";
 import { connectSocket, disconnectSocket } from "./ws.ts";

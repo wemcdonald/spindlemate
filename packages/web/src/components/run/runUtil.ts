@@ -1,4 +1,4 @@
-import type { ExpectedFeature, Op, OpRecord, OpStatus, Process, Run, Traveler } from "@mc/protocol";
+import type { ExpectedFeature, Op, OpRecord, OpStatus, Process, Run, Traveler } from "@spindlemate/protocol";
 
 export function num(n: number, digits = 3): string {
   const s = n.toFixed(digits);

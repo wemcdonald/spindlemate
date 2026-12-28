@@ -1,5 +1,5 @@
 /**
- * Auto-leveling, the way Makera Studio does it (see @mc/protocol leveling.ts): the firmware's M495
+ * Auto-leveling, the way Makera Studio does it (see @spindlemate/protocol leveling.ts): the firmware's M495
  * probes the grid and compensates Z. This service
  * - watches the firmware's replies and keeps the last grid (heights, size, range), persisted;
  * - tracks whether compensation is on (status `|O:`);
@@ -9,7 +9,7 @@
  * It never moves the machine. The lines it prepares go through a plan and the safety checker.
  */
 import { EventEmitter } from "node:events";
-import { run } from "@mc/gcode";
+import { run } from "@spindlemate/gcode";
 import {
   applyLevelingLine,
   checkLevelingSpec,
@@ -28,7 +28,7 @@ import {
   type LevelingState,
   type LibraryFile,
   type MachineStatus,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 import { SD_GCODE_DIR } from "./jobs.js";
 
 const GRID_KEY = "leveling.grid";

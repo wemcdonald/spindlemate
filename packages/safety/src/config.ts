@@ -1,4 +1,4 @@
-import { DEFAULT_SAFETY_CONFIG, TRUST_DEFAULTS, type ConfirmCategory, type SafetyConfig, type Vec3 } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, TRUST_DEFAULTS, type ConfirmCategory, type SafetyConfig, type Vec3 } from "@spindlemate/protocol";
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 /** A non-negative finite number, else the default (also for NaN or a negative value). */

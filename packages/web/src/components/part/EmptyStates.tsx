@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { PartDetail } from "@mc/protocol";
+import type { PartDetail } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { openConcept } from "../../ui.ts";
 import { send } from "../../ws.ts";

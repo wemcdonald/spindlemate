@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { CUTTER_TYPES, cutterTypeLabel, fmtMm, materialLabel, type CuttingTool, type MaterialGroup } from "@mc/protocol";
+import { CUTTER_TYPES, cutterTypeLabel, fmtMm, materialLabel, type CuttingTool, type MaterialGroup } from "@spindlemate/protocol";
 import { openAddTool, patchTool, removeTool, useCuttingTools } from "../../cuttingTools.ts";
 import { useStore } from "../../store.ts";
 import { LaserSettings, LaserSummary } from "./LaserSettings.tsx";

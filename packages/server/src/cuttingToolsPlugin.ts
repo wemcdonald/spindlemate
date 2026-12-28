@@ -9,7 +9,7 @@
  */
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import { CUTTER_TYPES, MATERIAL_GROUPS, isMaterialGroup, type CatalogCutter, type CuttingData, type CuttingTool, type CuttingToolCreate, type CuttingToolPatch, type MaterialGroup, type ServerMessage } from "@mc/protocol";
+import { CUTTER_TYPES, MATERIAL_GROUPS, isMaterialGroup, type CatalogCutter, type CuttingData, type CuttingTool, type CuttingToolCreate, type CuttingToolPatch, type MaterialGroup, type ServerMessage } from "@spindlemate/protocol";
 import type { AppExtension } from "./app.js";
 import type { CopilotTool } from "./copilot/copilot.js";
 import type { ToolOutcome } from "./copilot/tools.js";

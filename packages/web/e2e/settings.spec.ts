@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { PublicSettings } from "@mc/protocol";
+import type { PublicSettings } from "@spindlemate/protocol";
 
 /**
  * Settings is its own page from the gear in the top bar: section list + one section, STOP always

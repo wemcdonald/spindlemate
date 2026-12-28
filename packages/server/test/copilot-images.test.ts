@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ClientMessage, ServerMessage } from "@mc/protocol";
+import type { ClientMessage, ServerMessage } from "@spindlemate/protocol";
 import { AnthropicProvider } from "../src/copilot/anthropic.js";
 import type { CliDeps } from "../src/copilot/cli/base.js";
 import { ClaudeCodeProvider } from "../src/copilot/cli/claudeCode.js";

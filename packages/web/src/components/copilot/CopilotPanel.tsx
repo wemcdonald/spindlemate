@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CopilotDisplayMessage, ProcessDraft } from "@mc/protocol";
+import type { CopilotDisplayMessage, ProcessDraft } from "@spindlemate/protocol";
 import { isPlanPending, planActions, usePlanBusy, usePlanList } from "../../plans.ts";
 import { errorMessage } from "../../api.ts";
 import { useProjectStore } from "../../projectStore.ts";

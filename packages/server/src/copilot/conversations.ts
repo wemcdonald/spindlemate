@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import type { CopilotConversationSummary, CopilotDisplayMessage } from "@mc/protocol";
+import type { CopilotConversationSummary, CopilotDisplayMessage } from "@spindlemate/protocol";
 import { sniffImage, type ImageInput, type ImageType } from "./images.js";
 import type { NativeMessage } from "./provider.js";
 

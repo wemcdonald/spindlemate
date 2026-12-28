@@ -1,4 +1,4 @@
-{ "name": "@mc/safety", "version": "0.1.0", "private": true, "type": "module",
+{ "name": "@spindlemate/safety", "version": "0.1.0", "private": true, "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": { "typecheck": "tsc -p .", "test": "vitest run --root ../.. packages/safety" },
-  "dependencies": { "@mc/gcode": "workspace:*", "@mc/protocol": "workspace:*" } }
+  "dependencies": { "@spindlemate/gcode": "workspace:*", "@spindlemate/protocol": "workspace:*" } }

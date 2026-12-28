@@ -1,4 +1,4 @@
-import type { CopilotDisplayMessage } from "@mc/protocol";
+import type { CopilotDisplayMessage } from "@spindlemate/protocol";
 
 /** The chat as it's drawn: single messages, and runs of tool calls with nothing in between. */
 export type ChatBlock =

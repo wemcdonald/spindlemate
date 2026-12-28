@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { CuttingTool } from "@mc/protocol";
+import type { CuttingTool } from "@spindlemate/protocol";
 
 /**
  * Will's cutting tools: the Tools tab and Settings → Cutting tools, adding from Makera's catalog

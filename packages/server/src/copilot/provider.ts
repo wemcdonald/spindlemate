@@ -3,7 +3,7 @@
  * copilot: each provider builds its own message objects and the copilot stores them verbatim,
  * so Anthropic thinking blocks round-trip unchanged. Switching provider starts a new conversation.
  */
-import type { AiAccess, AiEffort, AiProvider } from "@mc/protocol";
+import type { AiAccess, AiEffort, AiProvider } from "@spindlemate/protocol";
 import type { ImageInput } from "./images.js";
 import type { ToolSpec } from "./tools.js";
 

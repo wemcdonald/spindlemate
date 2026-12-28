@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileS
 import { homedir } from "node:os";
 import { dirname, join, posix, resolve, sep } from "node:path";
 import { z } from "zod";
-import type { CodeAsk, CodePush, CodeRunAsk, ServerMessage } from "@mc/protocol";
+import type { CodeAsk, CodePush, CodeRunAsk, ServerMessage } from "@spindlemate/protocol";
 import type { AppExtension } from "../app.js";
 import type { CopilotTool } from "../copilot/copilot.js";
 import type { ToolOutcome } from "../copilot/tools.js";

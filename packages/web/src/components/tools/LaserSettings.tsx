@@ -6,7 +6,7 @@ import {
   type CuttingTool,
   type LaserSetting,
   type MaterialGroup,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 import { patchTool } from "../../cuttingTools.ts";
 
 interface Draft {

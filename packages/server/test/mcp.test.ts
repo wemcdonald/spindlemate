@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { PlanInput } from "@mc/protocol";
+import type { PlanInput } from "@spindlemate/protocol";
 import { registerMcp } from "../src/mcp/server.js";
 import { createMcpToken, verifyMcpToken } from "../src/mcp/tokens.js";
 import { rig, until } from "./support/scripted.js";

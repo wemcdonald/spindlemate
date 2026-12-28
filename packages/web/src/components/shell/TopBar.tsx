@@ -1,4 +1,4 @@
-import type { AiLock } from "@mc/protocol";
+import type { AiLock } from "@spindlemate/protocol";
 import { useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { fmtAge, useLive, useNow } from "../../live.ts";

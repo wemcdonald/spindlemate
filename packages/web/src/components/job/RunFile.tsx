@@ -1,6 +1,6 @@
 import { useMissingTools } from "../tools/StockChips.tsx";
 import { useMemo, useState } from "react";
-import { DEFAULT_SAFETY_CONFIG, zRebasedText, type LibraryFile, type WcsName } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, zRebasedText, type LibraryFile, type WcsName } from "@spindlemate/protocol";
 import { useRunBlock } from "../../gate.ts";
 import { useStore } from "../../store.ts";
 import { send } from "../../ws.ts";

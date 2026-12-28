@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
-import { AI_EFFORTS, type AiEffort, type AiModelChoice, type AiModelList, type AiTestResult } from "@mc/protocol";
+import { AI_EFFORTS, type AiEffort, type AiModelChoice, type AiModelList, type AiTestResult } from "@spindlemate/protocol";
 import { DEFAULT_ANTHROPIC_MODEL } from "./anthropic.js";
 import { createProvider, DEFAULT_BASE_URLS } from "./factory.js";
 import { builtinModels, modelList, normalizeModels, type RawModel } from "./models.js";

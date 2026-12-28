@@ -1,4 +1,4 @@
-import type { ProcessDraft } from "@mc/protocol";
+import type { ProcessDraft } from "@spindlemate/protocol";
 import data from "./draftSession.json";
 import measured from "./draftSessionMeasured.json";
 

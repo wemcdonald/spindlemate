@@ -1,7 +1,7 @@
 import { buildRoutine } from "../routines.js";
-import type { PlanInput } from "@mc/protocol";
+import type { PlanInput } from "@spindlemate/protocol";
 import type { FastifyInstance } from "fastify";
-import type { ClientMessage, Plan, ServerMessage } from "@mc/protocol";
+import type { ClientMessage, Plan, ServerMessage } from "@spindlemate/protocol";
 import type { AppExtension } from "../app.js";
 import { summaryOf } from "./conversations.js";
 import type { Copilot } from "./copilot.js";

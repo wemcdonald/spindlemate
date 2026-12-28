@@ -18,7 +18,7 @@ import { CodeAsks, copilotCodeTools, registerCodeAsks } from "./projects/codeToo
 import { copilotJobFileTools, mcpJobFileTools, registerJobFiles } from "./jobFilesPlugin.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
-import { AI_PROVIDERS, escapePath, parseFileList, parseProbeLine } from "@mc/protocol";
+import { AI_PROVIDERS, escapePath, parseFileList, parseProbeLine } from "@spindlemate/protocol";
 import { PlanService } from "./plans.js";
 import { waitForQuiet } from "./shutdown.js";
 import { safetyClassifier } from "./classifier.js";
@@ -41,7 +41,7 @@ import { registerProjects } from "./projects/register.js";
 import { copilotDraftTools, withDraftContext } from "./onboarding/copilot.js";
 import { createOnboarding } from "./onboarding/plugin.js";
 import { copilotAgentHooks, copilotProjectTools, mcpHolder, mcpProjectTools, ProjectViews } from "./projects/tools.js";
-import type { JobState, Setup, WcsSlot } from "@mc/protocol";
+import type { JobState, Setup, WcsSlot } from "@spindlemate/protocol";
 
 const env = process.env;
 const readOnly = env["READ_ONLY"] !== "0";
@@ -316,7 +316,7 @@ aiModels.start(
 );
 await app.listen({ host: bind, port });
 if (!auth.passwordSet) app.log.warn("No password set: auth is disabled. Run `pnpm --filter server passwd` to set one.");
-app.log.info({ readOnly, transport, host: host ?? "(discovery)", bind, port }, "z1 controller up");
+app.log.info({ readOnly, transport, host: host ?? "(discovery)", bind, port }, "spindlemate up");
 
 // A stop signal waits (up to SHUTDOWN_WAIT_S, default 600) for a running plan step, an upload or a
 // copilot turn; a second signal stops at once. See shutdown.ts.

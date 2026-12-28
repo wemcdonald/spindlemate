@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Op, Process, Setup } from "@mc/protocol";
+import type { Op, Process, Setup } from "@spindlemate/protocol";
 import { parseProcessYaml, sharedWcsIssues, validateProcess } from "../src/projects/process.js";
 
 const setup = (id: string, name: string, wcs: Setup["wcs"]): Setup => ({ id, name, wcs, fixtureId: undefined, stock: undefined, clearanceZ: undefined, model: undefined });

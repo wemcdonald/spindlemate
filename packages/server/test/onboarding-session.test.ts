@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AdjustOp, CutOp, MeasureOp, ProbeOp } from "@mc/protocol";
+import type { AdjustOp, CutOp, MeasureOp, ProbeOp } from "@spindlemate/protocol";
 import { analyzeGcode } from "../src/analyze.js";
 import { Library } from "../src/library.js";
 import { Store } from "../src/store.js";

@@ -1,4 +1,4 @@
-import type { ClientMessage, CopilotEvent, ServerMessage, SessionInfo } from "@mc/protocol";
+import type { ClientMessage, CopilotEvent, ServerMessage, SessionInfo } from "@spindlemate/protocol";
 import { handleProjectMessage } from "./projectStore.ts";
 import { setCuttingTools } from "./cuttingTools.ts";
 import { setLeveling } from "./leveling.ts";

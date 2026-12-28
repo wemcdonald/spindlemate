@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SAFETY_CONFIG, type Plan, type PlanStep } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, type Plan, type PlanStep } from "@spindlemate/protocol";
 import { buildScene, placeToolpath, playedSplit, type BedInput } from "../src/bed/scene.ts";
 
 function step(index: number, gcode: string[], verdict: "auto" | "confirm" | "blocked" = "auto"): PlanStep {

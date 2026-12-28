@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import type { ClientMessage, CopilotConversationSummary, CopilotDisplayMessage, LibraryFile, Process, ServerMessage } from "@mc/protocol";
+import type { ClientMessage, CopilotConversationSummary, CopilotDisplayMessage, LibraryFile, Process, ServerMessage } from "@spindlemate/protocol";
 import type { AppExtension } from "../app.js";
 import { ProcessError } from "./process.js";
 import { saveProcessChecked } from "./processSave.js";

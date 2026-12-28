@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { parseOffsets, parseProbeLine } from "@mc/protocol";
+import { parseOffsets, parseProbeLine } from "@spindlemate/protocol";
 import type {
   AiLock,
   ConnectionState,
@@ -25,7 +25,7 @@ import type {
   ToolState,
   WcsName,
   WcsOffset,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 
 export type LinkState = "open" | "connecting" | "closed";
 export type ReadoutAxis = ReadoutExplanation["axis"];

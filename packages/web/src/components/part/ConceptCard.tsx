@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Process, Run } from "@mc/protocol";
+import type { Process, Run } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { requestDraft, useDraftRequest } from "./draftRequest.ts";
 import { ImportForm } from "./EmptyStates.tsx";

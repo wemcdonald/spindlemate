@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Op, Process } from "@mc/protocol";
+import type { Op, Process } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { dismissToast, useStore } from "../../store.ts";
 import { send } from "../../ws.ts";

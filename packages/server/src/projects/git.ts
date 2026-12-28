@@ -17,7 +17,7 @@ export class GitError extends Error {
 }
 
 export const CONTROLLER_BRANCH = "controller";
-export const CONTROLLER_IDENTITY = { name: "Makera Controller", email: "controller@makera-z1.local" };
+export const CONTROLLER_IDENTITY = { name: "Spindlemate", email: "controller@spindlemate.local" };
 
 const CONFIG = [
   "-c", "core.hooksPath=/dev/null",

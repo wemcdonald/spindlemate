@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ProcessDraft, ScannedFile, SessionItem } from "@mc/protocol";
+import type { ProcessDraft, ScannedFile, SessionItem } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { openConcept, openDraftSheet, showPartSection, shownDraftId, useUi, type DraftSource } from "../../ui.ts";

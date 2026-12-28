@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Suggestion } from "@mc/protocol";
+import type { Suggestion } from "@spindlemate/protocol";
 import { analyzeGcode } from "../src/analyze.js";
 import { Library } from "../src/library.js";
 import { Settings } from "../src/settings.js";

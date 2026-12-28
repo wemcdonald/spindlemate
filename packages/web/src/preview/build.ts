@@ -1,10 +1,10 @@
-import { run, toPolyline } from "@mc/gcode";
+import { run, toPolyline } from "@spindlemate/gcode";
 
 export interface PreviewData {
   positions: Float32Array;
   kinds: Uint8Array;
   lines: Uint32Array;
-  /** work A per segment endpoint for rotary files (see @mc/gcode Polyline) */
+  /** work A per segment endpoint for rotary files (see @spindlemate/gcode Polyline) */
   angles: Float32Array | undefined;
 }
 

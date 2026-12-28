@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useRotaryOn } from "../../bed/useBedScene.ts";
-import { codeInfo, offsetTargetName, workOriginName, type OffsetChange, type ReadoutExplanation, type WcsName } from "@mc/protocol";
+import { codeInfo, offsetTargetName, workOriginName, type OffsetChange, type ReadoutExplanation, type WcsName } from "@spindlemate/protocol";
 import { useLive, useCommandBlock, useMotionBlock } from "../../live.ts";
 import { usePlanRunning } from "../../plans.ts";
 import { useStore, type ReadoutAxis } from "../../store.ts";

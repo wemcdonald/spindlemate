@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeZ1 } from "makera-z1/sim";
 import WebSocket from "ws";
-import { DEFAULT_SAFETY_CONFIG, type ServerMessage } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, type ServerMessage } from "@spindlemate/protocol";
 import { buildApp } from "../src/app.js";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError, type HomedRecord } from "../src/driver.js";
 import { Store } from "../src/store.js";

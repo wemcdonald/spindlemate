@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { DraftErrorReason } from "@mc/protocol";
+import type { DraftErrorReason } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { addToast } from "../../store.ts";
 import { openDraftingSheet, openDraftSheet, useUi, type DraftSource } from "../../ui.ts";

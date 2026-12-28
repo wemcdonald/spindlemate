@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { glossaryPrompt, type ApprovalMode, type CopilotDisplayMessage, type CopilotEvent, type JobState, type LibraryFile, type Plan, type PlanInput, type PlanSource } from "@mc/protocol";
+import { glossaryPrompt, type ApprovalMode, type CopilotDisplayMessage, type CopilotEvent, type JobState, type LibraryFile, type Plan, type PlanInput, type PlanSource } from "@spindlemate/protocol";
 import type { Store } from "../store.js";
 import type { SubmitOptions } from "../plans.js";
 import { ConversationStore, summaryOf, type Conversation } from "./conversations.js";

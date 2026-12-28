@@ -1,4 +1,4 @@
-import { AI_EFFORTS, AI_PROVIDERS, AI_SUBSCRIPTION_CLI, type AiEffort, type AiProvider, type AiSettings as StoredAi } from "@mc/protocol";
+import { AI_EFFORTS, AI_PROVIDERS, AI_SUBSCRIPTION_CLI, type AiEffort, type AiProvider, type AiSettings as StoredAi } from "@spindlemate/protocol";
 import { AnthropicProvider } from "./anthropic.js";
 import { defaultCliDeps, type CliDeps } from "./cli/base.js";
 import { ClaudeCodeProvider } from "./cli/claudeCode.js";

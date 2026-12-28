@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { toolStock, type CatalogView, type CuttingData, type CuttingTool, type CuttingToolCreate, type CuttingToolPatch, type GcodeTool, type ToolStock } from "@mc/protocol";
+import { toolStock, type CatalogView, type CuttingData, type CuttingTool, type CuttingToolCreate, type CuttingToolPatch, type GcodeTool, type ToolStock } from "@spindlemate/protocol";
 import { api, errorMessage } from "./api.ts";
 import { addToast } from "./store.ts";
 

@@ -6,7 +6,7 @@
  * the model origin, translate; `origin: wcs` adds the setup's work zero (machine coords). In a rotary
  * setup the result then turns by work A about the rotary axis.
  */
-import type { ModelPlacement, Vec3 } from "@mc/protocol";
+import type { ModelPlacement, Vec3 } from "@spindlemate/protocol";
 
 export type Mat4 = number[];
 

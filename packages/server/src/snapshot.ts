@@ -1,4 +1,4 @@
-import { isRotarySetup, levelingMaxDelta, parseActiveWcs, probeKindOf, type KnownSurface, type Offsets, type OpStatus, type Process, type RotarySnapshot, type Run, type SafetySnapshot, type Setup, type Vec3 } from "@mc/protocol";
+import { isRotarySetup, levelingMaxDelta, parseActiveWcs, probeKindOf, type KnownSurface, type Offsets, type OpStatus, type Process, type RotarySnapshot, type Run, type SafetySnapshot, type Setup, type Vec3 } from "@spindlemate/protocol";
 import type { MachineDriver } from "./driver.js";
 
 /** Where the snapshot gets probe registration + signal state (MachineStateService). */

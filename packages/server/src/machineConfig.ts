@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CAMERA_STREAM_CHOICES, CAMERA_STREAM_KEY, parseConfigGet, type ConnectionState, type MachineConfigChange, type MachineStatus } from "@mc/protocol";
+import { CAMERA_STREAM_CHOICES, CAMERA_STREAM_KEY, parseConfigGet, type ConnectionState, type MachineConfigChange, type MachineStatus } from "@spindlemate/protocol";
 import type { CommandSource } from "./driver.js";
 import type { Store } from "./store.js";
 

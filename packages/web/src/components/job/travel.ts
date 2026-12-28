@@ -1,4 +1,4 @@
-import type { FileStats, SafetyConfig, Vec3, WcsName, WcsOffset } from "@mc/protocol";
+import type { FileStats, SafetyConfig, Vec3, WcsName, WcsOffset } from "@spindlemate/protocol";
 
 type Envelope = SafetyConfig["travel"];
 

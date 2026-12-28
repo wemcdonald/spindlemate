@@ -18,7 +18,7 @@ import { EventEmitter } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { z } from "zod";
-import { entryPlungeText, entryPlunges } from "@mc/gcode";
+import { entryPlungeText, entryPlunges } from "@spindlemate/gcode";
 import type {
   AdjustOp,
   AlignOp,
@@ -50,14 +50,14 @@ import type {
   Traveler,
   Vec3,
   WcsSlot,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 import type { SubmitOptions } from "../plans.js";
 import type { Store } from "../store.js";
 import { buildRoutine, type RoutineParams } from "../routines.js";
 import { ROUTINE_IDS, ROUTINE_SCHEMAS, isRoutine } from "./routineParams.js";
 import { sanitizeName } from "../library.js";
 import { evaluate, ExprError, fillTemplate, fmtNum, refsOf, scopeOf, templateExprs, type Scope } from "./expr.js";
-import { storedSlot, valueLabel, workOriginName, zRebasedText } from "@mc/protocol";
+import { storedSlot, valueLabel, workOriginName, zRebasedText } from "@spindlemate/protocol";
 import { opWritesWcs, type ProcessVersions } from "./process.js";
 import { OriginLog } from "./originLog.js";
 import type { ActiveFileUse } from "./parts.js";

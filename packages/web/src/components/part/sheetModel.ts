@@ -3,7 +3,7 @@
  * nearest end, shift-click ranges), the sheet's header / footer copy, and the copilot's starter
  * note. Pure; unit-tested.
  */
-import type { PartSummary, ProcessDraft, ScannedFile, SessionItem } from "@mc/protocol";
+import type { PartSummary, ProcessDraft, ScannedFile, SessionItem } from "@spindlemate/protocol";
 import { clock, sourceCite } from "./draftModel.ts";
 
 export interface Span {

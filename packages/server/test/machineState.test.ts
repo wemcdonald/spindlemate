@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeZ1, type FakeZ1Options } from "makera-z1/sim";
-import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type OffsetChange, type Plan, type Process, type Run, type ProbeState, type RotaryState, type ToolState } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, parseProbeLine, type OffsetChange, type Plan, type Process, type Run, type ProbeState, type RotaryState, type ToolState } from "@spindlemate/protocol";
 import { DEFAULT_DRIVER_OPTIONS, MachineDriver, ReadOnlyError } from "../src/driver.js";
 import { PlanService } from "../src/plans.js";
 import { Store } from "../src/store.js";
 import { tcpTransport } from "makera-z1/node";
 import { safetyClassifier } from "../src/classifier.js";
-import { classifyPlan } from "@mc/safety";
+import { classifyPlan } from "@spindlemate/safety";
 import { liveSnapshot, mountedSetup, rotaryFor } from "../src/snapshot.js";
 import { MachineStateService, probeFace } from "../src/machineState.js";
 import { readToolByName, type ToolDeps } from "../src/copilot/tools.js";

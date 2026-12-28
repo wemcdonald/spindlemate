@@ -1,5 +1,5 @@
 /**
- * The Z1's motion planner settings, for estimating run times (shaped like @mc/gcode MotionLimits).
+ * The Z1's motion planner settings, for estimating run times (shaped like @spindlemate/gcode MotionLimits).
  * Values are the firmware defaults in MakeraZ1Firmware src/configZ1.default: default_seek_rate,
  * alpha/beta/gamma/delta_max_rate, acceleration, delta_acceleration, junction_deviation,
  * spindle.delay_on_s / delay_off_s; planner_queue_size is Conveyor.cpp's default. A machine whose

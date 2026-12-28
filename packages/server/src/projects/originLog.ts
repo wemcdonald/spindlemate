@@ -5,7 +5,7 @@
  * An axis counts as set when its offset changed, or when the change came from a `G10 L20` command
  * naming that axis: zeroing X and Y at a spot where X was already zero changes only Y, but Will set both.
  */
-import type { OriginAxis, WcsSlot } from "@mc/protocol";
+import type { OriginAxis, WcsSlot } from "@spindlemate/protocol";
 import type { Store } from "../store.js";
 
 const WCS_TARGET = /^(G5[4-9])\.([XYZ])$/;

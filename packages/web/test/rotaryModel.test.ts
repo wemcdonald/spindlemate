@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SAFETY_CONFIG, resolveRotary, type ModelPlacement, type Process, type ResolvedRotary } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, resolveRotary, type ModelPlacement, type Process, type ResolvedRotary } from "@spindlemate/protocol";
 import { aboutAxis, apply, capTriangles, hull2D, mul, placementMatrix, silhouette, weld, type MeshData } from "../src/bed/model.ts";
 import { buildRotaryScene, DEFAULT_ROTARY_DIMS, jawFacesViewer, primExtent, rotatePositions, rotYZ, wrapSegments } from "../src/bed/rotary.ts";
 import { chooseModel, setupForRun } from "../src/bed/partContext.ts";

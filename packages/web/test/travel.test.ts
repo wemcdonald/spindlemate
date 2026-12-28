@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SAFETY_CONFIG } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG } from "@spindlemate/protocol";
 import { CLEARLY_OUT_MM, overrunText, travelCheck, travelChip, wcsTranslation, type TravelInput } from "../src/components/job/travel.ts";
 
 // Z1 envelope (machine coords): X/Y −206..−1, Z −102..−1

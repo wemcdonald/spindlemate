@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import type { AiEffort } from "@mc/protocol";
+import type { AiEffort } from "@spindlemate/protocol";
 import type { NativeMessage, Provider, ToolCall, ToolResult, TurnRequest, TurnResponse, TurnStop } from "./provider.js";
 import { dataUrl, type ImageInput } from "./images.js";
 import { ProviderError } from "./provider.js";

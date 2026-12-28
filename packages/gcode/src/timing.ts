@@ -179,7 +179,7 @@ export function estimateTime(moves: readonly Move[], events: readonly GEvent[], 
 
 /**
  * At most `max` [line, seconds] points of a TimeEstimate, from [0, 0] to [lastLine, total], for
- * interpolating the time at a line (@mc/protocol timeAtLine).
+ * interpolating the time at a line (@spindlemate/protocol timeAtLine).
  */
 export function timeCurve(est: TimeEstimate, max = 120): [number, number][] {
   const a = est.atLine;

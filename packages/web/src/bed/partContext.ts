@@ -2,7 +2,7 @@
  * Which setup and which part model the bed should show, from the run being followed, the open
  * part and the Part tab's "show on bed" pick. Pure.
  */
-import type { ModelPlacement, PartManifest, Process, Run, Setup } from "@mc/protocol";
+import type { ModelPlacement, PartManifest, Process, Run, Setup } from "@spindlemate/protocol";
 
 /** The setup of the run's current op, else of the next op that names one. */
 export function setupForRun(run: Pick<Run, "cursor"> | undefined, process: Pick<Process, "ops" | "setups"> | undefined): Setup | undefined {

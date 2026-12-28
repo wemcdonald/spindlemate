@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AdjustOp, ClientMessage, ProcessDraft, ServerMessage } from "@mc/protocol";
+import type { AdjustOp, ClientMessage, ProcessDraft, ServerMessage } from "@spindlemate/protocol";
 import type { FastifyInstance } from "fastify";
 import { analyzeGcode } from "../src/analyze.js";
 import { Copilot } from "../src/copilot/copilot.js";

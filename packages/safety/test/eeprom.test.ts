@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SAFETY_CONFIG } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG } from "@spindlemate/protocol";
 import { classifyStep } from "../src/index.js";
 
 const snap = { mpos: { x: -1, y: -1, z: -1 }, homed: true, activeWcs: "G54", wcsOffsets: {}, toolOffsetZ: 0, state: "Idle", tool: 1, probe: undefined };

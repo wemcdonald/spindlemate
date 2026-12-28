@@ -1,4 +1,4 @@
-import { storedSlot, WORK_ORIGINS, workOriginName, workOriginNumber, type Process, type WcsName, type WcsOffset } from "@mc/protocol";
+import { storedSlot, WORK_ORIGINS, workOriginName, workOriginNumber, type Process, type WcsName, type WcsOffset } from "@spindlemate/protocol";
 
 /**
  * What each work origin (G54 … G59.3) holds, for the Work origin picker: which of the open Part's

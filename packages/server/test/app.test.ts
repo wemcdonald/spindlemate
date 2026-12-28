@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { DEFAULT_SAFETY_CONFIG, type AiModelList, type AiTestResult, type EventsPage, type PublicSettings, type ServerMessage, type SessionInfo } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, type AiModelList, type AiTestResult, type EventsPage, type PublicSettings, type ServerMessage, type SessionInfo } from "@spindlemate/protocol";
 import type { AdminDeps } from "../src/copilot/admin.js";
 import { buildApp } from "../src/app.js";
 import { Auth, hashPassword, verifyPassword } from "../src/auth.js";

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { JogAxis } from "@mc/protocol";
+import type { JogAxis } from "@spindlemate/protocol";
 import { useJogA } from "../../bed/useBedScene.ts";
 import { useMotionBlock } from "../../live.ts";
 import { send } from "../../ws.ts";

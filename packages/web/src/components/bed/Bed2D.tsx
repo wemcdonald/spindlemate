@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
-import type { Plan, Vec3 } from "@mc/protocol";
-import { MOVE_KIND_INDEX } from "@mc/gcode";
+import type { Plan, Vec3 } from "@spindlemate/protocol";
+import { MOVE_KIND_INDEX } from "@spindlemate/gcode";
 import { useStore } from "../../store.ts";
 import { sameStep, selectStep, setHover, useUi, type LayerId, type StepRef } from "../../ui.ts";
 import { playedSplit, stockBox, type BedScene, type ModelScene, type PlacedToolpath, type PlanMove } from "../../bed/scene.ts";

@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
-import { entryPlunges } from "@mc/gcode";
-import { parseGcodeTools, type FileStats, type LibraryFile } from "@mc/protocol";
+import { entryPlunges } from "@spindlemate/gcode";
+import { parseGcodeTools, type FileStats, type LibraryFile } from "@spindlemate/protocol";
 
 export type Analyzer = (text: string) => FileStats | undefined;
 

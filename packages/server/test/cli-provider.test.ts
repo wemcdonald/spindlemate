@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CopilotEvent } from "@mc/protocol";
+import type { CopilotEvent } from "@spindlemate/protocol";
 import { ClaudeCodeProvider, CLAUDE_NOT_SIGNED_IN } from "../src/copilot/cli/claudeCode.js";
 import { CodexProvider, CODEX_NOT_SIGNED_IN } from "../src/copilot/cli/codex.js";
 import { CopilotMcpBridge } from "../src/copilot/cli/mcpBridge.js";

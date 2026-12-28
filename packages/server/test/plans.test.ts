@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ConnectionState, MachineStatus, Plan, PlanInput, SafetyConfig, SafetySnapshot, StepInput, StepVerdict, Vec3 } from "@mc/protocol";
-import { DEFAULT_SAFETY_CONFIG } from "@mc/protocol";
+import type { ConnectionState, MachineStatus, Plan, PlanInput, SafetyConfig, SafetySnapshot, StepInput, StepVerdict, Vec3 } from "@spindlemate/protocol";
+import { DEFAULT_SAFETY_CONFIG } from "@spindlemate/protocol";
 import type { CommandSource } from "../src/driver.js";
 import { PlanService, PROPOSAL_TTL_MS, type Classifier, type PlanDriver } from "../src/plans.js";
 import { Store } from "../src/store.js";

@@ -5,7 +5,7 @@
  * active), or by the UI (Revoke / Take over). Humans are never locked; Stop is never gated.
  */
 import { EventEmitter } from "node:events";
-import type { AiLock } from "@mc/protocol";
+import type { AiLock } from "@spindlemate/protocol";
 
 export type AiHolder = NonNullable<AiLock["holder"]>;
 

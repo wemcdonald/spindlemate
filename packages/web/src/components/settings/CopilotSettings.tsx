@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AI_EFFORTS, AI_SUBSCRIPTION_CLI, AI_SUBSCRIPTION_LABEL, AI_TIER_PREFIX, type AiAccess, type AiEffort, type AiModelChoice, type AiModelList, type AiProvider, type AiSettingsInput, type AiTestResult, type ApprovalMode, type PublicSettings } from "@mc/protocol";
+import { AI_EFFORTS, AI_SUBSCRIPTION_CLI, AI_SUBSCRIPTION_LABEL, AI_TIER_PREFIX, type AiAccess, type AiEffort, type AiModelChoice, type AiModelList, type AiProvider, type AiSettingsInput, type AiTestResult, type ApprovalMode, type PublicSettings } from "@spindlemate/protocol";
 import { api, errorMessage } from "../../api.ts";
 import { Icon } from "../shell/icons.tsx";
 import { CopilotCodeSection, MODES, save } from "./sections.tsx";

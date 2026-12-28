@@ -1,4 +1,4 @@
-import type { PlanInput, StepInput } from "@mc/protocol";
+import type { PlanInput, StepInput } from "@spindlemate/protocol";
 
 /**
  * Built-in probing routines expressed as plans, so they go through the same classifier and

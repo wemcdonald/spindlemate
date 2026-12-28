@@ -15,7 +15,7 @@ import type {
   Run,
   ServerMessage,
   ToolState,
-} from "@mc/protocol";
+} from "@spindlemate/protocol";
 
 export interface PieceSelection {
   runId: string;

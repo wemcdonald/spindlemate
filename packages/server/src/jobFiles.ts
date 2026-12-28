@@ -22,8 +22,8 @@ import {
   type LevelingState,
   type LibraryFile,
   type MachineStatus,
-} from "@mc/protocol";
-import { entryPlungeText, entryPlunges } from "@mc/gcode";
+} from "@spindlemate/protocol";
+import { entryPlungeText, entryPlunges } from "@spindlemate/gcode";
 import { SD_GCODE_DIR } from "./jobs.js";
 import { fileToolpath } from "./leveling.js";
 import { sanitizeName, type Library } from "./library.js";

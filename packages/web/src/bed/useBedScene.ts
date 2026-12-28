@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { DEFAULT_SAFETY_CONFIG, isRotarySetup, resolveRotary, type ResolvedRotary, type Setup, type Vec3 } from "@mc/protocol";
+import { DEFAULT_SAFETY_CONFIG, isRotarySetup, resolveRotary, type ResolvedRotary, type Setup, type Vec3 } from "@spindlemate/protocol";
 import { useStore } from "../store.ts";
 import { useActiveRun, useProjectStore } from "../projectStore.ts";
 import { useUi } from "../ui.ts";

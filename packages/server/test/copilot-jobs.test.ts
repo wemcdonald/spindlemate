@@ -5,7 +5,7 @@
  */
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it } from "vitest";
-import type { JobState } from "@mc/protocol";
+import type { JobState } from "@spindlemate/protocol";
 import { Copilot } from "../src/copilot/copilot.js";
 import { rig, say, StubProvider, until, type StubMsg, type StubUser } from "./support/scripted.js";
 

@@ -1,6 +1,6 @@
 import { StockChips } from "../tools/StockChips.tsx";
 import { useEffect, useRef, useState } from "react";
-import type { LibraryFile } from "@mc/protocol";
+import type { LibraryFile } from "@spindlemate/protocol";
 import { useStore } from "../../store.ts";
 import { useUi } from "../../ui.ts";
 import { send } from "../../ws.ts";

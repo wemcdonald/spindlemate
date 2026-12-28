@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ACCESSORY_HELP, ACCESSORY_LABEL, CLEAN_BED_NOW, accessoryCommand, accessoryState, type AccessoryKey, type AccessoryState } from "@mc/protocol";
+import { ACCESSORY_HELP, ACCESSORY_LABEL, CLEAN_BED_NOW, accessoryCommand, accessoryState, type AccessoryKey, type AccessoryState } from "@spindlemate/protocol";
 import { useShallow } from "zustand/react/shallow";
 import { useCommandBlock, useMotionBlock } from "../../live.ts";
 import { useStore } from "../../store.ts";
