@@ -1,15 +1,59 @@
 # Spindlemate
 
-A controller for the Makera Z1 CNC that runs as a server: the web app works from any browser on the
-network, and an optional copilot (Claude, OpenAI or a local model) can read the machine and propose
-plans that you approve. Every command that moves the machine goes through a deterministic safety
-check first.
+An AI-native controller for the Makera Z1 CNC. Say what you want made in plain words: the copilot reads
+the machine, works out the steps and proposes a plan. You approve it, and a safety checker that isn't
+AI checks every step before the machine moves.
 
-Runs on macOS and Linux. On Windows, use WSL2.
+![The copilot has checked the machine and proposed a seven-step plan to probe a walnut blank and cut a coaster. The bed shows the toolpath and the plan's moves in 3D.](docs/images/copilot-plan.png)
+
+## What the copilot does
+
+- **Looks before it answers.** It reads position, offsets, tools, probe results, files and the event
+  log. Reading never needs your approval.
+- **Proposes plans you can read.** Each step says what moves, where and how far. Steps that lower Z,
+  probe, cut or change an offset are marked, and stop to ask you. You choose how often it asks.
+- **Can't talk its way past the safety checker.** The checker is ordinary code. It predicts where each
+  step ends up, writes its own description next to the copilot's, and refuses moves outside the
+  machine's travel or before homing.
+- **Follows through.** It hears how the plan ended, with the probed values, and carries on from there.
+- **Works on your files too.** It writes G-code, and edits and runs a Part's scripts in a sandbox.
+  You can send it photos of the setup.
+
+Use Claude, OpenAI, Gemini, Grok, OpenRouter or a local model, with an API key, or your Claude or
+ChatGPT subscription through Claude Code or Codex. Other agents can connect over
+[MCP](https://modelcontextprotocol.io) at `/mcp`: they get most of the same tools, and their plans wait for
+the same approval.
+
+The AI is optional. Without it, Spindlemate is a full controller: jogging, probing, work origins, tool
+changes, files, camera and a 3D view of the bed.
+
+## Parts with many steps
+
+A Part is a git repo with its brief, G-code and steps. A run takes you through each piece: cuts, probing,
+alignment, measurements and the things to do by hand. The copilot knows the Part and where the run is.
+
+![A run of nine brass inserts, waiting for the bar to be moved to the rotary chuck. The bed shows the fourth axis, the stock and the part.](docs/images/part-run.png)
+
+See [the Part format](docs/part-format.md).
+
+## On your phone
+
+<img src="docs/images/phone-plan.png" width="300" align="right" alt="The same plan on a phone, with Run and Decline.">
+
+The web app fits a phone: swipe between the machine, the copilot and the bed. STOP is always on screen.
+
+The [iPhone app](apps/ios/README.md) adds notifications for tool changes, alarms, finished jobs and
+plans to approve, with buttons to answer them. The running job shows on the Lock Screen.
+
+<img src="docs/images/phone-notification.png" width="380" alt="A notification: Tool change, put T3 in the spindle.">
+
+<br clear="both">
+
+*The screenshots show the simulated Z1, with a scripted copilot.*
 
 ## Install
 
-Needs Node 22 (see `.nvmrc`), pnpm and git.
+Runs on macOS and Linux. On Windows, use WSL2. Needs Node 22 (see `.nvmrc`), pnpm and git.
 
 ```sh
 git clone <this repo> spindlemate
@@ -69,10 +113,6 @@ keeps running while the server is down, and the server picks it up again when it
 
 After pulling an update: `pnpm install && pnpm build`, then `scripts/install-service.sh --restart`.
 
-## iPhone app
-
-[`apps/ios`](apps/ios/README.md) is an iPhone app with notifications: tool changes, alarms, finished jobs and plans to approve, with buttons to answer them, and the running job on the Lock Screen.
-
 ## Development
 
 ```sh
@@ -84,7 +124,7 @@ pnpm typecheck
 ```
 
 `makera-z1/sim` simulates a Z1 well enough for the tests and for trying the app without a machine
-(`pnpm fake-z1`).
+(`pnpm fake-z1`). `packages/web/scripts/readme-screenshots.ts` retakes the web screenshots above.
 
 ## Layout
 
@@ -95,6 +135,7 @@ pnpm typecheck
 - `packages/safety`: the plan safety classifier.
 - `packages/server`: the server (machine driver, jobs, plans, Parts, copilot, MCP).
 - `packages/web`: the web app.
+- `apps/ios`: the iPhone app.
 
 ## Acknowledgements
 
