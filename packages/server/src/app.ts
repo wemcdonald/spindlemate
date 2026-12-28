@@ -65,7 +65,21 @@ export interface AppExtension {
   handle(m: ClientMessage, reply: (m: ServerMessage) => void): Promise<boolean>;
   onConnect?(send: (m: ServerMessage) => void): void;
 }
-export type AppPlugin = (app: FastifyInstance, ctx: { broadcast: (m: ServerMessage) => void }) => Promise<AppExtension | undefined>;
+export interface PluginContext {
+  broadcast: (m: ServerMessage) => void;
+  /** Calls `fn` with every message the browsers get, from now on. */
+  observe: (fn: (m: ServerMessage) => void) => void;
+  /** Runs a client message as if a browser had sent it, with the same checks. Resolves to the replies; throws what a browser would be told. */
+  dispatch: (m: ClientMessage) => Promise<ServerMessage[]>;
+  /** Someone is at a browser now (see the `presence` message). */
+  present: () => boolean;
+}
+export type AppPlugin = (app: FastifyInstance, ctx: PluginContext) => Promise<AppExtension | undefined>;
+
+/** Where a client message came from: a browser's socket, or `dispatch`. */
+interface Client {
+  send(data: string): void;
+}
 
 const CONSOLE_KEEP = 500;
 
@@ -85,14 +99,18 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     const path = req.url.split("?")[0] ?? "";
     const guarded = path.startsWith("/api/") || path === "/ws" || path.startsWith("/ws/");
     if (!guarded || OPEN_PATHS.has(path)) return;
-    const r = auth.check({ cookie: req.headers.cookie, authorization: req.headers.authorization });
+    const r = auth.check({ cookie: req.headers.cookie, authorization: req.headers.authorization, path });
     if (!r.ok) return reply.code(r.status).send({ error: r.error });
   });
   app.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
 
   const clients = new Set<WebSocket>();
   const consoleBuf: ConsoleLine[] = [];
+  const observers: ((m: ServerMessage) => void)[] = [];
+  /** The browsers someone is using, and when each last said so (once a minute, while it's true). */
+  const active = new Map<WebSocket, number>();
   const broadcast = (m: ServerMessage) => {
+    for (const fn of observers) fn(m);
     const s = JSON.stringify(m);
     for (const c of clients) if (c.readyState === 1) c.send(s);
   };
@@ -104,7 +122,16 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
 
   const extensions: AppExtension[] = [];
   for (const plugin of o.plugins ?? []) {
-    const ext = await plugin(app, { broadcast });
+    const ext = await plugin(app, {
+      broadcast,
+      observe: (fn) => observers.push(fn),
+      present: () => [...active.values()].some((at) => Date.now() - at < 90_000),
+      dispatch: async (m) => {
+        const replies: ServerMessage[] = [];
+        await handle({ send: (d) => replies.push(JSON.parse(d) as ServerMessage) }, m);
+        return replies;
+      },
+    });
     if (ext) extensions.push(ext);
   }
 
@@ -166,7 +193,7 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
 
   // --- jog heartbeat watchdog ---
   let lastHeartbeat = 0;
-  let jogOwner: WebSocket | undefined;
+  let jogOwner: Client | undefined;
   const hb = setInterval(() => {
     if (jogOwner && Date.now() - lastHeartbeat > o.jogHeartbeatTimeoutMs) {
       jogOwner = undefined;
@@ -219,6 +246,12 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     }
     store.log("ui", "login", { ip: req.ip });
     void reply.header("set-cookie", auth.cookieHeader(cookie, isSecure(req)));
+    return { ok: true };
+  });
+  // The iOS app signs its web view in with the phone's own token, so it never asks for the password again.
+  app.post("/api/session/device", async (req, reply) => {
+    if (!auth.deviceOf(req.headers.authorization)) return reply.code(401).send({ error: "unknown device" });
+    void reply.header("set-cookie", auth.cookieHeader(auth.createSession(), isSecure(req)));
     return { ok: true };
   });
   app.post("/api/logout", async (req, reply) => {
@@ -354,6 +387,7 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     for (const x of extensions) x.onConnect?.((m) => socket.send(JSON.stringify(m)));
     socket.on("close", () => {
       clients.delete(socket);
+      active.delete(socket);
       if (jogOwner === socket) {
         jogOwner = undefined;
         driver.jogStop("server");
@@ -366,6 +400,11 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
       } catch {
         return;
       }
+      if (msg.type === "presence") {
+        if (msg.active) active.set(socket, Date.now());
+        else active.delete(socket);
+        return;
+      }
       handle(socket, msg).catch((e: Error) => {
         socket.send(JSON.stringify({ type: "error", message: e.message } satisfies ServerMessage));
         pushConsole({ ts: Date.now(), dir: "error", source: undefined, text: e.message });
@@ -375,7 +414,7 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
 
   const toolContext = (): ToolContext => ({ status: driver.lastStatus, homed: driver.homed, jobActive: jobs.active });
 
-  async function handle(socket: WebSocket, m: ClientMessage): Promise<void> {
+  async function handle(socket: Client, m: ClientMessage): Promise<void> {
     const lock = MANUAL.has(m.type) ? o.manualLock?.() : undefined;
     if (lock) throw new Error(`${lock}: manual control is locked (use Stop or Hold)`);
     switch (m.type) {

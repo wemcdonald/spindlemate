@@ -1,4 +1,6 @@
 import type { ClientMessage, CopilotEvent, ServerMessage, SessionInfo } from "@spindlemate/protocol";
+import { inApp } from "./nativeApp.ts";
+import { trackPresence } from "./presence.ts";
 import { handleProjectMessage } from "./projectStore.ts";
 import { setCuttingTools } from "./cuttingTools.ts";
 import { setLeveling } from "./leveling.ts";
@@ -230,6 +232,7 @@ export function connectSocket(): void {
   ws.onopen = () => {
     attempt = 0;
     useStore.setState({ link: "open" });
+    presence.resend();
     send({ type: "listFiles", dir: useStore.getState().filesDir });
     send({ type: "plansList" });
     send({ type: "copilotList" });
@@ -253,6 +256,26 @@ export function connectSocket(): void {
   };
   ws.onerror = () => ws.close();
 }
+
+const presence = trackPresence((active) => send({ type: "presence", active }));
+
+// Back from the background: iOS drops a hidden page's connection, sometimes without telling it.
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    hiddenAt = Date.now();
+    return;
+  }
+  if (!socket) return;
+  const dead = socket.readyState !== WebSocket.OPEN && socket.readyState !== WebSocket.CONNECTING;
+  if (dead || (inApp() && Date.now() - hiddenAt > 5000)) {
+    attempt = 0;
+    const old = socket;
+    socket = undefined;
+    old.close();
+    void reconnectIfAllowed();
+  }
+});
 
 /** A rejected upgrade (401) looks like any close, so ask the session endpoint before retrying. */
 async function reconnectIfAllowed(): Promise<void> {

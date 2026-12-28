@@ -147,7 +147,7 @@ test("phone: Settings (in the ⋯ menu) opens the list of sections, then a secti
   await page.screenshot({ path: `${OUT}settings-phone-copilot-dark.png` });
   await settings.getByRole("button", { name: /^Settings$/ }).click();
   await settings.getByRole("button", { name: /Back to the machine/ }).click();
-  await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Show sections/ })).toBeVisible();
 });
 
 test("Camera: the stream size is read from the Z1's config.txt and saved back to it", async ({ page }) => {

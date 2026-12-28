@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { toNative } from "./nativeApp.ts";
 import { useUi } from "./ui.ts";
 
 export type ResolvedTheme = "light" | "dark";
@@ -32,9 +33,12 @@ export function useResolvedTheme(): ResolvedTheme {
 /** Mount once (App): keeps `data-theme` on <html> in sync. */
 export function useApplyTheme(): ResolvedTheme {
   const t = useResolvedTheme();
+  const choice = useUi((s) => s.theme);
   useEffect(() => {
     document.documentElement.dataset["theme"] = t;
   }, [t]);
+  // null: the app follows the phone, and the page follows the app
+  useEffect(() => toNative({ type: "theme", dark: choice === "system" ? null : choice === "dark" }), [choice]);
   return t;
 }
 

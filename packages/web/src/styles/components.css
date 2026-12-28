@@ -1491,7 +1491,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 16px calc(16px + var(--safe-r)) 16px calc(16px + var(--safe-l));
 }
 .login-card {
   width: min(340px, 100%);

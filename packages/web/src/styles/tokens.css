@@ -1,3 +1,14 @@
+@property --safe-l {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --safe-r {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* Design tokens. Dark is the default; `data-theme` on <html> is set by theme.ts (system or toggle). */
 
 :root {
@@ -9,8 +20,12 @@
   --pane-h: 38px;
   --rail: 44px;
   --split: 6px;
-  --mnav-h: 46px;
+  --mnav-h: 54px;
+  --grip-h: 18px;
   --rail-w: 56px;
+  /* registered, so a script can read them as px (useViewport) */
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
   color-scheme: dark;
 }
 

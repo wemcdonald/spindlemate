@@ -116,6 +116,10 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.set-sec .phone-name {
+  margin: 0 0 8px;
+  font: 600 15px var(--sans);
+}
 .set-sec .settings-section > legend {
   font: 600 14px var(--sans);
   letter-spacing: 0;

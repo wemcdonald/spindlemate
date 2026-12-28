@@ -8,6 +8,7 @@ import { CopilotBody, CopilotHeader } from "../copilot/CopilotPanel.tsx";
 import { InstrumentBody } from "../instrument/Instrument.tsx";
 import { PartDrawer } from "../job/JobStrip.tsx";
 import { OtherBody, OtherTabsHeader, OtherTools, RailTabs, SPLIT_MIN } from "../other/OtherPane.tsx";
+import { useNativeScreen } from "../../nativeApp.ts";
 import { isPlanPending } from "../../plans.ts";
 import { Icon } from "./icons.tsx";
 import { SheetHost } from "./Overlays.tsx";
@@ -108,6 +109,7 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
   const ws = useRef<HTMLElement>(null);
   const right = useRef<HTMLDivElement>(null);
   const [wsWidth, setWsWidth] = useState(1400);
+  const fold = useNativeScreen()?.fold;
   const e = effective(l, focus, mode === "tablet", tabletOpen);
   useCopilotUnread(!e.railRight && !e.railCopilot);
 
@@ -133,16 +135,23 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
       wi = Math.max(LIMITS.wiMin, wi - (over - cut));
     }
   }
+  // Partly folded like a book: the gap beside the right column is the fold, so no pane crosses it.
+  const box = ws.current?.getBoundingClientRect();
+  const crease = fold && box && fold.height > fold.width && !e.railBed && !e.railRight && fold.x - box.left > LIMITS.bedMin && box.right - fold.x - fold.width > LIMITS.wrMin ? fold : undefined;
+  if (crease && box) {
+    wr = Math.round(box.right - crease.x - crease.width);
+    if (!e.railI) wi = LIMITS.wiMin;
+  }
   const cols = [
     focus === "instrument" ? "minmax(0,1fr)" : `${wi}px`,
     `${splitW}px`,
     e.railBed ? `${rail}px` : "minmax(0,1fr)",
-    `${splitW}px`,
+    `${crease ? Math.round(crease.width) : splitW}px`,
     e.railBed && !e.railRight ? "minmax(0,1fr)" : `${wr}px`,
   ];
   const rows = e.railCopilot ? "38px 0 minmax(0,1fr)" : e.railOther ? "minmax(0,1fr) 0 38px" : `minmax(0,${l.rc}fr) 6px minmax(0,${1 - l.rc}fr)`;
   const canDragI = !e.railI && !e.railBed && focus === undefined;
-  const canDragR = !e.railRight && !e.railBed && focus === undefined;
+  const canDragR = !crease && !e.railRight && !e.railBed && focus === undefined;
 
   const dragI = (x: number) => {
     const r = ws.current?.getBoundingClientRect();

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -89,14 +89,16 @@ for (const size of [
     await page.screenshot({ path: `${OUT}/phone-${size.name}.png` });
     expect(await overflowing(page)).toEqual([]);
     const tab = (name: string) => page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name, exact: true });
+    const grip = page.getByRole("button", { name: /^Show sections/ });
     if (!landscape) {
-      // the tabs slide away while the page scrolls down, and come back scrolling up
-      const body = page.locator(".phone-main .instrument-body");
-      await body.evaluate((el) => el.scrollBy(0, 300));
-      await expect(page.locator(".app.tabs-hidden")).toHaveCount(1);
-      await page.waitForTimeout(100);
-      await body.evaluate((el) => el.scrollBy(0, -100));
-      await expect(page.locator(".app.tabs-hidden")).toHaveCount(0);
+      // the tabs show when the app opens, then leave a grip; a tap or a swipe up brings them back
+      await expect(tab("Copilot")).toBeHidden({ timeout: 6000 });
+      await grip.click();
+      await expect(tab("Copilot")).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${OUT}/phone-${size.name}-tabs.png` });
+      await page.locator(".phone-main .instrument-body").click({ position: { x: 4, y: 4 } });
+      await expect(tab("Copilot")).toBeHidden();
     }
     // the opened sheet: details, the Part and its steps, everything else waiting
     await page.locator(".nb-line").click();
@@ -104,6 +106,7 @@ for (const size of [
     await page.screenshot({ path: `${OUT}/phone-${size.name}-open.png` });
     expect(await overflowing(page)).toEqual([]);
     await page.locator(".nb-line").click();
+    if (!landscape) await grip.click();
     await tab("Copilot").click();
     await expect(page.getByRole("textbox", { name: "Message the copilot" })).toBeVisible();
     await page.screenshot({ path: `${OUT}/phone-${size.name}-copilot.png` });
@@ -116,3 +119,107 @@ for (const size of [
     await ctx.close();
   });
 }
+
+/**
+ * iPhone Duo in the iOS app: the status bar is a strip down the right side, so iOS keeps 84 px clear
+ * there (measured on the outer screen; the opened sizes assume the same strip).
+ */
+const COVERED = [{ x: -84, y: 0, width: 84, height: 170 }];
+async function duo(browser: Browser, width: number, height: number, fold?: object): Promise<Page> {
+  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await ctx.addInitScript(
+    ([covered, f, w]) => {
+      const w1 = window as unknown as Record<string, unknown>;
+      w1["spindlemateApp"] = { version: "test" };
+      w1["spindlemateScreen"] = { covered: covered.map((r) => ({ ...r, x: r.x + w })), ...(f ? { fold: f } : {}) };
+    },
+    [COVERED, fold as { x: number; y: number; width: number; height: number } | undefined, width] as const,
+  );
+  const page = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { right: 84, bottom: 34 } });
+  await page.goto(base());
+  await expect(page.locator(".stateband").first()).toContainText(/IDLE/, { timeout: 20000 });
+  await page.waitForTimeout(500);
+  return page;
+}
+
+/** Controls that end up in the strip under the clock, where a tap can't reach them. */
+const underClock = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>("button, input, select, a, textarea"))
+      .filter((el) => el.checkVisibility({ visibilityProperty: true }))
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.right > window.innerWidth - 83 && r.left < window.innerWidth && r.top < 169 && r.bottom > 0;
+      })
+      .map((el) => el.outerHTML.slice(0, 120)),
+  );
+
+/** A finger across the page. */
+async function swipe(page: Page, from: number, to: number, y = 0.5): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const { width, height } = page.viewportSize()!;
+  const at = (f: number) => [{ x: Math.round(width * f), y: Math.round(height * y) }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) });
+  for (let i = 1; i <= 6; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(from + ((to - from) * i) / 6) });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+for (const size of [
+  { name: "closed", width: 466, height: 678 },
+  { name: "closed-sideways", width: 678, height: 466 },
+  { name: "open-upright", width: 669, height: 951 },
+]) {
+  test(`iPhone Duo ${size.name}: tabs and STOP in the strip under the clock; swipe between machine and chat`, async ({ browser }) => {
+    const page = await duo(browser, size.width, size.height);
+    const rail = page.locator(".rail-right .mnav.rail");
+    await expect(rail.locator(".stop")).toBeInViewport({ ratio: 1 });
+    for (const name of ["Machine", "Copilot", "Bed", "More"]) await expect(rail.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    // nothing in the rail overlaps
+    const boxes = await rail.locator("button").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [r.top, r.bottom] as const));
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i]![0]).toBeGreaterThanOrEqual(boxes[i - 1]![1]);
+    for (const [name, pane] of [["Machine", "machine"], ["Copilot", "copilot"], ["Bed", "bed"], ["More", "more"]] as const) {
+      await rail.getByRole("button", { name, exact: true }).click();
+      await expect(page.locator(`.phone-main.m-${pane}`)).toHaveCount(1);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${OUT}/duo-${size.name}-${pane}.png` });
+      expect(await underClock(page)).toEqual([]);
+      expect(await overflowing(page)).toEqual([]);
+    }
+    await rail.getByRole("button", { name: "Machine", exact: true }).click();
+    await swipe(page, 0.6, 0.15);
+    await expect(page.locator(".phone-main.m-copilot")).toHaveCount(1);
+    await swipe(page, 0.15, 0.6);
+    await expect(page.locator(".phone-main.m-machine")).toHaveCount(1);
+    // nothing before the first page
+    await swipe(page, 0.15, 0.6);
+    await expect(page.locator(".phone-main.m-machine")).toHaveCount(1);
+    // the menu stays clear of the clock too
+    await page.getByRole("button", { name: "Machine, search and settings" }).click();
+    await expect(page.getByRole("button", { name: "Search and commands" })).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await underClock(page)).toEqual([]);
+    await page.context().close();
+  });
+}
+
+test("iPhone Duo open: panes side by side, clear of the clock; partly folded, no pane crosses the fold", async ({ browser }) => {
+  const flat = await duo(browser, 951, 669);
+  await expect(flat.locator(".ws.mode-tablet")).toBeVisible();
+  await flat.screenshot({ path: `${OUT}/duo-open.png` });
+  expect(await underClock(flat)).toEqual([]);
+  expect(await overflowing(flat)).toEqual([]);
+  await flat.context().close();
+
+  const fold = { x: 455.5, y: 0, width: 40, height: 669 };
+  const bent = await duo(browser, 951, 669, fold);
+  await bent.screenshot({ path: `${OUT}/duo-folded.png` });
+  const crossing = await bent.locator(".ws .pane").evaluateAll(
+    (els, f) => els.map((e) => ({ id: e.className, r: e.getBoundingClientRect() })).filter(({ r }) => r.left < f.x - 1 && r.right > f.x + 1).map((x) => x.id),
+    fold,
+  );
+  expect(crossing).toEqual([]);
+  expect(await overflowing(bent)).toEqual([]);
+  await bent.context().close();
+});

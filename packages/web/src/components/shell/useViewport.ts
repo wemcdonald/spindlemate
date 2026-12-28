@@ -9,8 +9,21 @@ export const SHORT_MAX = 520;
 interface Viewport {
   mode: ViewportMode;
   width: number;
-  /** Phone layout on a screen wider than tall: the tabs become a rail down the left side. */
-  landscape: boolean;
+  /**
+   * Phone layout: the side the sections go down as a rail, with the machine's state and STOP.
+   * "right" when the phone keeps a strip clear there for its status bar (iPhone Duo): the rail costs
+   * no room in it. "left" on its side. Undefined: a grip along the bottom.
+   */
+  rail: "left" | "right" | undefined;
+}
+
+/** A safe area at least this wide is a strip a rail fits in. */
+const STRIP_MIN = 60;
+
+/** The width iOS keeps clear on each side. */
+export function sideInsets(): { left: number; right: number } {
+  const s = getComputedStyle(document.documentElement);
+  return { left: parseFloat(s.getPropertyValue("--safe-l")) || 0, right: parseFloat(s.getPropertyValue("--safe-r")) || 0 };
 }
 
 function measure(): Viewport {
@@ -18,7 +31,10 @@ function measure(): Viewport {
   const height = window.innerHeight;
   const short = height < SHORT_MAX && width < TABLET_MAX;
   const mode: ViewportMode = width < PHONE_MAX || short ? "phone" : width < TABLET_MAX ? "tablet" : "desktop";
-  return { width, mode, landscape: mode === "phone" && width > height };
+  const inset = sideInsets();
+  // a plain iPhone on its side keeps both sides clear; only one side is a strip
+  const strip = inset.right >= STRIP_MIN && inset.right > inset.left + 20;
+  return { width, mode, rail: mode !== "phone" ? undefined : strip ? "right" : width > height ? "left" : undefined };
 }
 
 export function useViewport(): Viewport {
@@ -27,10 +43,16 @@ export function useViewport(): Viewport {
     const f = () =>
       setV((prev) => {
         const next = measure();
-        return next.mode === prev.mode && next.width === prev.width && next.landscape === prev.landscape ? prev : next;
+        return next.mode === prev.mode && next.width === prev.width && next.rail === prev.rail ? prev : next;
       });
+    f();
     window.addEventListener("resize", f);
-    return () => window.removeEventListener("resize", f);
+    // the insets can change after the size has
+    window.addEventListener("spindlemate:screen", f);
+    return () => {
+      window.removeEventListener("resize", f);
+      window.removeEventListener("spindlemate:screen", f);
+    };
   }, []);
   return v;
 }
@@ -77,33 +99,4 @@ export function useKeyboardInset(on: boolean): boolean {
     };
   }, [on]);
   return open;
-}
-
-/**
- * Phone: true after scrolling down a page, false again on scrolling up or reaching the top. The
- * tabs slide away while it's true, like a browser's address bar.
- */
-export function useHideOnScroll(on: boolean): boolean {
-  const [hidden, setHidden] = useState(false);
-  useEffect(() => {
-    if (!on) {
-      setHidden(false);
-      return;
-    }
-    const last = new WeakMap<EventTarget, number>();
-    const f = (e: Event) => {
-      const el = e.target;
-      if (!(el instanceof HTMLElement) || !el.closest(".app-body, .set-page")) return;
-      const top = el.scrollTop;
-      const prev = last.get(el) ?? 0; // pages start at the top
-      last.set(el, top);
-      const room = el.scrollHeight - el.clientHeight;
-      if (top < 24 || room < 120) setHidden(false);
-      else if (top - prev > 6) setHidden(true);
-      else if (prev - top > 6 && top < room - 4) setHidden(false); // iOS bounces back at the bottom
-    };
-    document.addEventListener("scroll", f, { capture: true, passive: true });
-    return () => document.removeEventListener("scroll", f, { capture: true });
-  }, [on]);
-  return hidden;
 }

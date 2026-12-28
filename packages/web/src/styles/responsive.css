@@ -80,13 +80,13 @@
   cursor: default;
 }
 /* portrait is tight: the state chip already says how urgent it is, and the question gets two lines */
-.app.is-phone:not(.is-landscape) .nowbar.phone .nb-line .ic {
+.app.is-phone:not(.rail-left) .nowbar.phone .nb-line .ic {
   display: none;
 }
-.app.is-phone:not(.is-landscape) .nowbar.phone .nb-line {
+.app.is-phone:not(.rail-left) .nowbar.phone .nb-line {
   padding-left: 6px;
 }
-.app.is-phone:not(.is-landscape) .nowbar.phone .nb-line:not(.open) .nb-title {
+.app.is-phone:not(.rail-left) .nowbar.phone .nb-line:not(.open) .nb-title {
   white-space: normal;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -201,26 +201,75 @@
   font-size: 11px;
 }
 
-/* tabs: icons along the bottom, in the page's flow; they slide away while a page scrolls down
-   or the keyboard is up */
-.app.is-phone .mnav {
-  display: flex;
+/* sections: a thin grip with a dot for each; the tabs slide up over it when asked for */
+.mnav-dock {
+  position: relative;
   flex: none;
-  height: calc(var(--mnav-h) + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
+  z-index: 40;
+  height: calc(var(--grip-h) + env(safe-area-inset-bottom));
   background: var(--s1);
   border-top: 1px solid var(--line);
-  overflow: hidden;
-  transition: height 0.18s ease;
-  z-index: 40;
 }
-.app.is-phone.tabs-hidden .mnav:not(.rail) {
-  height: 0;
-  padding-bottom: 0;
-  border-top-width: 0;
+.app.is-phone.tabs-hidden .mnav-dock {
+  display: none;
+}
+.mnav-grip {
+  position: absolute;
+  /* easier to hit than it looks: reaches a little over the page, and down to the screen's edge */
+  inset: -10px 0 0 0;
+  padding: 10px 0 env(safe-area-inset-bottom);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  touch-action: none;
+}
+.mnav-grip i {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line2);
+  transition: width 0.18s ease;
+}
+.mnav-grip i.on {
+  width: 20px;
+  background: var(--accent);
+}
+.mnav-grip i.new {
+  background: var(--accent);
+}
+.app.is-phone .mnav {
+  display: flex;
+  background: var(--s1);
+  overflow: hidden;
+}
+.app.is-phone .mnav:not(.rail) {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--mnav-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  transform: translateY(100%);
+  visibility: hidden;
+  transition: transform 0.2s ease, visibility 0.2s;
+}
+.app.is-phone .mnav-dock.open .mnav {
+  transform: none;
+  visibility: visible;
+}
+.mnav-l {
+  font-size: 10px;
+  line-height: 1;
 }
 @media (prefers-reduced-motion: reduce) {
-  .app.is-phone .mnav {
+  .app.is-phone .mnav:not(.rail),
+  .mnav-grip i {
     transition: none;
   }
 }
@@ -229,6 +278,8 @@
   border: 0;
   background: transparent;
   display: flex;
+  flex-direction: column;
+  gap: 4px;
   align-items: center;
   justify-content: center;
   color: var(--dim);
@@ -248,22 +299,63 @@
   right: calc(50% - 18px);
 }
 
-/* on its side: the tabs are a rail down the left, with the state at the top and STOP at the foot */
-.app.is-phone.is-landscape {
-  padding-left: calc(var(--rail-w) + env(safe-area-inset-left));
+/* a rail: on its side down the left; on an iPhone Duo down the right, in the strip under the clock */
+.app.is-phone.rail-left {
+  padding-left: calc(var(--rail-w) + var(--safe-l));
+  padding-right: var(--safe-r);
+}
+.app.is-phone.rail-right {
+  padding-left: var(--safe-l);
+  padding-right: var(--safe-r);
 }
 .app.is-phone .mnav.rail {
   position: fixed;
-  left: 0;
   top: var(--vv-top, 0px);
   height: var(--vv-h, 100dvh);
-  width: calc(var(--rail-w) + env(safe-area-inset-left));
   flex-direction: column;
   align-items: stretch;
   gap: 2px;
-  padding: env(safe-area-inset-top) 0 calc(6px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
-  border-top: 0;
+}
+.app.is-phone.rail-left .mnav.rail {
+  left: 0;
+  width: calc(var(--rail-w) + var(--safe-l));
+  padding: env(safe-area-inset-top) 0 calc(6px + env(safe-area-inset-bottom)) var(--safe-l);
   border-right: 1px solid var(--line);
+}
+.app.is-phone.rail-right .mnav.rail {
+  right: 0;
+  width: var(--safe-r);
+  padding: var(--rail-top) 0 calc(6px + env(safe-area-inset-bottom));
+  border-left: 1px solid var(--line);
+}
+.rail-right .mnav.rail button:not(.stop) {
+  flex: 0 1 60px;
+  min-height: 40px;
+}
+.rail-right .mnav.rail .stop.rstop {
+  height: 52px;
+  margin: auto 8px 0;
+  font-size: 13px;
+}
+.app.is-phone.rail-right .toasts {
+  right: calc(var(--safe-r) + 10px);
+  width: calc(100vw - 20px - var(--safe-r));
+}
+.app.is-phone.rail-right .sheet-host.phone {
+  right: var(--safe-r);
+}
+.app.is-phone.rail-left .sheet-host.phone {
+  left: calc(var(--rail-w) + var(--safe-l));
+}
+/* the page reaches the screen's bottom edge: keep its last row above the home bar */
+.app.is-phone.rail-left .app-body,
+.app.is-phone.rail-right .app-body {
+  background: var(--s1);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* the panes: an opened Duo keeps the same strip clear */
+.app:not(.is-phone) {
+  padding: env(safe-area-inset-top) var(--safe-r) env(safe-area-inset-bottom) var(--safe-l);
 }
 .mnav.rail .stateband {
   flex: none;
@@ -376,7 +468,7 @@
 }
 .app.is-phone .toasts {
   top: auto;
-  bottom: calc(var(--mnav-h) + 12px + env(safe-area-inset-bottom));
+  bottom: calc(var(--grip-h) + 12px + env(safe-area-inset-bottom));
   right: 10px;
   width: calc(100vw - 20px);
 }

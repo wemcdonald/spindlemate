@@ -41,6 +41,9 @@ import { registerProjects } from "./projects/register.js";
 import { copilotDraftTools, withDraftContext } from "./onboarding/copilot.js";
 import { createOnboarding } from "./onboarding/plugin.js";
 import { copilotAgentHooks, copilotProjectTools, mcpHolder, mcpProjectTools, ProjectViews } from "./projects/tools.js";
+import { apnsFromEnv } from "./push/apns.js";
+import { registerPush } from "./push/plugin.js";
+import { PushService } from "./push/service.js";
 import type { JobState, Setup, WcsSlot } from "@spindlemate/protocol";
 
 const env = process.env;
@@ -216,6 +219,14 @@ const copilot = new Copilot({
   },
 });
 copilotRef = copilot;
+let someoneHere = (): boolean => false;
+const push = new PushService({
+  db: store.db,
+  sender: apnsFromEnv(env, (m) => console.warn(m)),
+  present: () => someoneHere(),
+  log: (type, p) => store.log("server", type, p),
+  memory: { load: () => store.getState("push"), save: (v) => store.setState("push", v) },
+});
 const app = await buildApp({
   driver,
   store,
@@ -298,6 +309,10 @@ const app = await buildApp({
     async (a, { broadcast }) => registerCuttingTools(a, cuttingTools, broadcast),
     async (a, { broadcast }) => registerLeveling(a, leveling, broadcast),
     async (_a, { broadcast }) => registerJobFiles(jobFiles, library, broadcast),
+    async (a, ctx) => {
+      someoneHere = ctx.present;
+      return registerPush(a, push, auth, ctx, (type, p) => store.log("ui", type, p));
+    },
   ],
 });
 
@@ -314,8 +329,14 @@ aiModels.start(
     return tier ? [{ provider: ai.provider, tier }] : [];
   },
 );
+// what already waits (plans and run steps kept over a restart), then once a second
+push.observe({ type: "job", job: jobs.state });
+push.observe({ type: "plans", plans: plans.list(20) });
+push.observe({ type: "humanRequests", requests: projects.runs.requests() });
+push.start();
 await app.listen({ host: bind, port });
 if (!auth.passwordSet) app.log.warn("No password set: auth is disabled. Run `pnpm --filter server passwd` to set one.");
+if (!push.configured) app.log.info("No APNS_KEY_FILE: phones get no notifications.");
 app.log.info({ readOnly, transport, host: host ?? "(discovery)", bind, port }, "spindlemate up");
 
 // A stop signal waits (up to SHUTDOWN_WAIT_S, default 600) for a running plan step, an upload or a
@@ -348,6 +369,7 @@ const shutdown = async () => {
   aiModels.stop();
   await cliBridge.close();
   machineState.stop();
+  await push.stop();
   projects.close();
   await driver.stop();
   await app.close();

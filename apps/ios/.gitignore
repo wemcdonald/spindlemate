@@ -1,0 +1,8 @@
+# XcodeGen output: the project, Info.plists and entitlements are generated from project.yml.
+*.xcodeproj/
+App/Info.plist
+App/Spindlemate.entitlements
+Widgets/Info.plist
+Config/Local.xcconfig
+build/
+xcuserdata/

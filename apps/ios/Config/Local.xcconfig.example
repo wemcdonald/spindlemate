@@ -1,0 +1,6 @@
+// Copy to Config/Local.xcconfig (git-ignored).
+DEVELOPMENT_TEAM = ABCDE12345
+SPINDLEMATE_BUNDLE_PREFIX = com.example
+SPINDLEMATE_SIGNING = YES
+// `//` starts an xcconfig comment, so write the scheme as https:/$()/
+SPINDLEMATE_SERVER = https:/$()/spindlemate.example.com

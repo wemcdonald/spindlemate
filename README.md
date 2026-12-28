@@ -69,6 +69,10 @@ keeps running while the server is down, and the server picks it up again when it
 
 After pulling an update: `pnpm install && pnpm build`, then `scripts/install-service.sh --restart`.
 
+## iPhone app
+
+[`apps/ios`](apps/ios/README.md) is an iPhone app with notifications: tool changes, alarms, finished jobs and plans to approve, with buttons to answer them, and the running job on the Lock Screen.
+
 ## Development
 
 ```sh

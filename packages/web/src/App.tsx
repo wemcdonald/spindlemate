@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { LoginScreen } from "./components/Login.tsx";
 import { PasswordBanner } from "./components/PasswordBanner.tsx";
 import { NowBar } from "./components/shell/NowBar.tsx";
@@ -7,10 +7,11 @@ import { AddToolHost } from "./components/tools/AddToolDialog.tsx";
 import { Palette } from "./components/shell/Palette.tsx";
 import { PhoneMain, PhoneNav } from "./components/shell/Phone.tsx";
 import { TopBar } from "./components/shell/TopBar.tsx";
-import { useHideOnScroll, useKeyboardInset, useViewport } from "./components/shell/useViewport.ts";
+import { useKeyboardInset, useViewport } from "./components/shell/useViewport.ts";
 import { Workspace } from "./components/shell/Workspace.tsx";
 import { SettingsPage } from "./components/settings/SettingsPage.tsx";
 import { Toasts } from "./components/Toasts.tsx";
+import { toNative, useNativeScreen } from "./nativeApp.ts";
 import { feedHold } from "./machine.ts";
 import { useStore } from "./store.ts";
 import { useApplyTheme } from "./theme.ts";
@@ -50,25 +51,31 @@ export function App() {
   useGlobalKeys();
   const settingsOpen = useUi((s) => s.settingsOpen);
   const session = useStore((s) => s.session);
-  const { mode, landscape } = useViewport();
+  const { mode, rail } = useViewport();
+  const covered = useNativeScreen()?.covered.filter((r) => r.x > window.innerWidth / 2) ?? [];
   const phone = mode === "phone";
   const keyboard = useKeyboardInset(phone);
-  const scrolled = useHideOnScroll(phone && !landscape);
+  const shown = !session ? undefined : session.authRequired && !session.loggedIn ? "login" : "ready";
+  useEffect(() => {
+    if (shown) toNative({ type: shown });
+  }, [shown]);
   if (!session) return <div className="login dim">Connecting…</div>;
   if (session.authRequired && !session.loggedIn) return <LoginScreen />;
-  const cls = ["app", phone && "is-phone", phone && landscape && "is-landscape", phone && (keyboard || scrolled) && "tabs-hidden", keyboard && "kb-open"].filter(Boolean).join(" ");
+  const cls = ["app", phone && "is-phone", rail && `rail-${rail}`, phone && keyboard && "tabs-hidden", keyboard && "kb-open"].filter(Boolean).join(" ");
+  // the strip's rail starts under the clock
+  const style = rail === "right" ? ({ "--rail-top": `${covered.length ? Math.max(...covered.map((r) => r.y + r.height)) : 170}px` } as CSSProperties) : undefined;
   return (
-    <div className={cls}>
+    <div className={cls} style={style}>
       {/* phone: the Now bar line is the top bar (machine state, what's waiting, STOP, a menu) */}
       {!phone && <TopBar />}
       <PasswordBanner />
-      <NowBar phone={phone} landscape={landscape} />
+      <NowBar phone={phone} rail={rail !== undefined} />
       {settingsOpen && <SettingsPage phone={phone} />}
       {/* kept mounted under Settings so unsaved edits and the copilot's draft survive */}
       <div className="app-body" hidden={settingsOpen}>
         {phone ? <PhoneMain /> : <Workspace mode={mode} />}
       </div>
-      {phone && <PhoneNav landscape={landscape} />}
+      {phone && <PhoneNav rail={rail !== undefined} />}
       <ConceptHost />
       <AddToolHost />
       <Toasts />

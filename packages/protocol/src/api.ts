@@ -163,6 +163,8 @@ export type ClientMessage =
   | { type: "jogStart"; axis: JogAxis; direction: 1 | -1; feed: number }
   | { type: "jogStop" }
   | { type: "heartbeat" }
+  /** Someone is at this browser (visible, and touched in the last two minutes): phones wait before buzzing. */
+  | { type: "presence"; active: boolean }
   | { type: "listFiles"; dir: string }
   | { type: "diagnose" }
   | { type: "release" }

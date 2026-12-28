@@ -6,6 +6,7 @@ import { CuttingToolsSection } from "../tools/CuttingToolsSection.tsx";
 import { closeSettings, openSettings, useUi, type SettingsSection } from "../../ui.ts";
 import { Icon } from "../shell/icons.tsx";
 import { CopilotSettings, copilotStatus } from "./CopilotSettings.tsx";
+import { NotificationsSection } from "./NotificationsSection.tsx";
 import { AccountSection, CameraSection, FeaturesSection, MachineSection, McpSection, RotarySection, SafetySection } from "./sections.tsx";
 
 /**
@@ -29,6 +30,7 @@ export const SETTINGS_SECTIONS: readonly SectionDef[] = [
   { id: "rotary", label: "4th axis", blurb: "Where the rotary module sits, and its sizes for the bed drawing.", icon: Icon.rotate },
   { id: "camera", label: "Camera", blurb: "The Z1's camera.", icon: Icon.camera },
   { id: "features", label: "Features", blurb: "Optional helpers you can turn on or off.", icon: Icon.toggle },
+  { id: "notifications", label: "Notifications", blurb: "What the iOS app tells your phone about, and which phones.", icon: Icon.bell },
   { id: "access", label: "Access", blurb: "Who can control the machine: the password, and tokens for MCP clients.", icon: Icon.key },
 ];
 
@@ -69,6 +71,8 @@ function SectionBody({ id, settings }: { id: SettingsSection; settings: PublicSe
       return <CameraSection />;
     case "features":
       return <FeaturesSection settings={settings} />;
+    case "notifications":
+      return <NotificationsSection />;
     case "access":
       return (
         <>

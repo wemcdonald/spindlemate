@@ -449,7 +449,7 @@ function DesktopBar() {
  * main button, STOP, and ⋯ for the rest of the top bar. Tap the question for details, progress and
  * the queue. On its side the phone has a rail on the left with the state and STOP instead.
  */
-function PhoneBar({ landscape }: { landscape: boolean }) {
+function PhoneBar({ rail }: { rail: boolean }) {
   const s = useStore();
   const partId = useProjectStore((x) => x.openPartId);
   const name = useStore((x) => x.identity?.name ?? x.identity?.host ?? "No machine");
@@ -463,7 +463,7 @@ function PhoneBar({ landscape }: { landscape: boolean }) {
   const shown = open && top !== undefined;
   return (
     <div ref={ref} className={`nowbar phone lvl-${top?.level ?? "idle"}`} role="region" aria-label="Now bar" aria-live={top?.level === "bad" ? "assertive" : "polite"}>
-      {!landscape && <Band />}
+      {!rail && <Band />}
       {top ? (
         <button className={`nb-line${shown ? " open" : ""}`} aria-expanded={shown} title={shown ? "Hide details" : "Show details"} onClick={() => setOpen(!open)}>
           <span className="ic" aria-hidden="true">
@@ -490,7 +490,7 @@ function PhoneBar({ landscape }: { landscape: boolean }) {
         </button>
       )}
       <SuggestionsBulb onlyWhenAny />
-      {!landscape && <StopButton className="lstop" />}
+      {!rail && <StopButton className="lstop" />}
       <PhoneMenu />
       {top?.progress && !shown && <i className="nb-pbar" style={{ width: `${top.progress.pct}%` }} aria-hidden="true" />}
       {shown && (
@@ -522,6 +522,6 @@ function PhoneBar({ landscape }: { landscape: boolean }) {
   );
 }
 
-export function NowBar({ phone, landscape = false }: { phone: boolean; landscape?: boolean }) {
-  return phone ? <PhoneBar landscape={landscape} /> : <DesktopBar />;
+export function NowBar({ phone, rail }: { phone: boolean; rail: boolean }) {
+  return phone ? <PhoneBar rail={rail} /> : <DesktopBar />;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { sideInsets } from "./useViewport.ts";
 
 /**
  * Close on a pointer press outside `inside` elements, or on Escape. Escape is marked handled
@@ -94,17 +95,19 @@ export function Popover(props: {
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
-      const vw = window.innerWidth;
+      // the screen less a strip iOS keeps for its status bar (iPhone Duo)
+      const strip = sideInsets().right;
+      const vw = window.innerWidth - strip;
       const mid = r.left + r.width / 2;
       // the panel's width once it has rendered: keep it on screen
       const w = box.current?.offsetWidth ?? 0;
       if (vw < 560) {
         // phone: full width with an 8 px gutter
-        setPos({ top: r.bottom + 8, left: 8, right: 8, arrow: vw - 8 - mid, side: "end" });
+        setPos({ top: r.bottom + 8, left: 8, right: strip + 8, arrow: vw - 8 - mid, side: "end" });
       } else if (align === "end") {
         const right = Math.max(8, vw - r.right);
         if (w > 0 && vw - right - w < 8) setPos({ top: r.bottom + 8, left: 8, right: undefined, arrow: mid - 8, side: "start" });
-        else setPos({ top: r.bottom + 8, left: undefined, right, arrow: vw - right - mid, side: "end" });
+        else setPos({ top: r.bottom + 8, left: undefined, right: strip + right, arrow: vw - right - mid, side: "end" });
       } else {
         const left = Math.min(Math.max(8, r.left), w > 0 ? Math.max(8, vw - 8 - w) : Infinity);
         setPos({ top: r.bottom + 8, left, right: undefined, arrow: mid - left, side: "start" });

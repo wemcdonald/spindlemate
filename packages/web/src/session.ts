@@ -1,5 +1,6 @@
 import type { PublicSettings, SessionInfo } from "@spindlemate/protocol";
 import { api } from "./api.ts";
+import { toNative } from "./nativeApp.ts";
 import { useStore } from "./store.ts";
 import { connectSocket, disconnectSocket } from "./ws.ts";
 
@@ -32,6 +33,7 @@ export async function login(password: string): Promise<void> {
 
 export async function logout(): Promise<void> {
   await api<unknown>("POST", "/api/logout", {});
+  toNative({ type: "signedOut" });
   disconnectSocket();
   useStore.setState({ session: { authRequired: true, loggedIn: false }, settings: undefined });
 }

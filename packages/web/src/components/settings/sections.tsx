@@ -674,7 +674,7 @@ export function FeaturesSection({ settings }: { settings: PublicSettings }) {
         <FeatureRow name="Parts and runs" what="Keep a job's files, setups and steps so you can make it again, with a piece count and a traveler per piece." status={parts > 0 ? `${parts} Part${parts === 1 ? "" : "s"}` : "no Parts yet"} on={parts > 0} />
         <FeatureRow name="Camera" what="Watch the bed through the Z1's built-in camera (the Camera tab)." status="Z1 camera" on={true} />
         <FeatureRow name="MCP access" what="Let outside AI agents read the machine and propose plans, each with its own token (see MCP access below)." status={tokens > 0 ? `${tokens} token${tokens === 1 ? "" : "s"}` : "no tokens"} on={tokens > 0} />
-        <FeatureRow name="Notifications" what="An alert on your phone when a run needs you." status="not yet" on={undefined} />
+        <FeatureRow name="Notifications" what="Alerts on your phone, with buttons, when something needs you or a job ends (see Notifications)." status="iOS app" on={undefined} />
       </ul>
       <p className="dim small">
         Safety features are always on and aren't listed: jogs stop at the travel limits, <code>G10 L2</code> is never sent (on the Z1 it clears the tool length), probe registration is tracked, and every offset change goes in the journal with its cause.

@@ -247,7 +247,12 @@ describe("onboarding plugin: draftShown and the empty session", () => {
     const onb = createOnboarding({ store, settings: new Settings(store.db), library: c.library, jobs: new FakeJobs(c.library), projects: pr.projects, pollMs: 60_000 });
     cleanups.push(() => onb.close());
     const broadcasts: ServerMessage[] = [];
-    const ext = await onb.plugin({ addHook: () => undefined } as unknown as FastifyInstance, { broadcast: (m: ServerMessage) => void broadcasts.push(m) });
+    const ext = await onb.plugin({ addHook: () => undefined } as unknown as FastifyInstance, {
+      broadcast: (m: ServerMessage) => void broadcasts.push(m),
+      observe: () => undefined,
+      dispatch: async () => [],
+      present: () => false,
+    });
     if (!ext) throw new Error("no extension");
     const replies: ServerMessage[] = [];
     const send = (m: ClientMessage) => ext.handle(m, (r) => replies.push(r));

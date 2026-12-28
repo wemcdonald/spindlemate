@@ -1,0 +1,25 @@
+// Shared build settings. Your own values (team, bundle prefix, signing, server) go in the
+// git-ignored Local.xcconfig; see Local.xcconfig.example. Without it the build is unsigned and
+// runs only in the simulator.
+
+SPINDLEMATE_BUNDLE_PREFIX = dev.spindlemate.example
+DEVELOPMENT_TEAM =
+SPINDLEMATE_SIGNING = NO
+// The server the app suggests on first run. Empty: type it in.
+SPINDLEMATE_SERVER =
+
+SPINDLEMATE_APP_BUNDLE_ID = $(SPINDLEMATE_BUNDLE_PREFIX).spindlemate
+
+IPHONEOS_DEPLOYMENT_TARGET = 27.0
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+TARGETED_DEVICE_FAMILY = 1
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGNING_ALLOWED = $(SPINDLEMATE_SIGNING)
+CODE_SIGNING_REQUIRED = $(SPINDLEMATE_SIGNING)
+
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+#include? "Local.xcconfig"

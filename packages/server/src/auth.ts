@@ -44,6 +44,8 @@ export type GuardResult = { ok: true } | { ok: false; status: 401; error: string
 export class Auth {
   private readonly secret: Buffer;
   private failures: number[] = [];
+  /** The phone a device token belongs to (push/service.ts). */
+  devices: { verify(token: string): string | undefined; signOutAll(): void } | undefined;
 
   constructor(
     private readonly db: Database.Database,
@@ -70,6 +72,7 @@ export class Auth {
     if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
     this.settings.set("auth", { passwordHash: hashPassword(password) });
     this.db.prepare("DELETE FROM sessions").run(); // a new password signs everyone out
+    this.devices?.signOutAll();
   }
 
   private sign(id: string): string {
@@ -134,16 +137,19 @@ export class Auth {
     return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
   }
 
+  /** The phone behind an `Authorization: Bearer` header, if its token is good. */
+  deviceOf(authorization: string | undefined): string | undefined {
+    return authorization?.startsWith("Bearer ") ? this.devices?.verify(authorization.slice(7)) : undefined;
+  }
+
   /**
-   * Guard for /api/* and /ws. No password set = auth disabled. `Authorization: Bearer` is the hook
-   * for MCP tokens (settings.mcpTokens): currently always rejected.
+   * Guard for /api/* and /ws. No password set = auth disabled. A phone's token opens only the push
+   * routes and the one that signs its web view in.
    */
-  check(headers: { cookie?: string | undefined; authorization?: string | undefined }): GuardResult {
+  check(headers: { cookie?: string | undefined; authorization?: string | undefined; path?: string | undefined }): GuardResult {
     if (!this.passwordSet) return { ok: true };
-    if (headers.authorization?.startsWith("Bearer ")) {
-      // TODO(mcp): compare sha256(token) with settings.get("mcpTokens")[].hash and allow. Rejects until MCP lands.
-      return { ok: false, status: 401, error: "bearer tokens are not supported yet" };
-    }
+    const path = headers.path ?? "";
+    if ((path.startsWith("/api/push/") || path === "/api/session/device") && this.deviceOf(headers.authorization)) return { ok: true };
     if (this.hasSession(headers.cookie)) return { ok: true };
     return { ok: false, status: 401, error: "login required" };
   }

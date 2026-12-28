@@ -482,6 +482,14 @@ test("teaching empty states: Files, Console, Journal", async ({ page }) => {
 // phone
 // ---------------------------------------------------------------------------
 
+/** Phone: a section from the tabs, bringing them up first if they've slid away. */
+async function phoneTab(page: Page, label: string): Promise<void> {
+  const tab = page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: label, exact: true });
+  await page.waitForTimeout(250); // tabs on their way out
+  if (!(await tab.isVisible())) await page.getByRole("button", { name: /^Show sections/ }).click();
+  await tab.click();
+}
+
 const PHONE_TABS = [
   ["machine", "Machine"],
   ["bed", "Bed"],
@@ -495,7 +503,7 @@ for (const theme of THEMES) {
     await open(page, { theme });
     await showFileOnBed(page);
     for (const [id, label] of PHONE_TABS) {
-      await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: label, exact: true }).click();
+      await phoneTab(page, label);
       await page.waitForTimeout(400);
       if (id === "machine" || id === "bed") await expect(page.locator(".job-card")).toContainText("pocket-e2e.nc");
       if (id === "more") await expect(page.getByRole("tablist", { name: "Panels" }).getByRole("tab")).toHaveText(["Files", "Console", "Journal", "Tools", "Probe", "Camera"]);
@@ -508,7 +516,7 @@ for (const theme of THEMES) {
       await noHorizontalScroll(page);
       await page.screenshot({ path: `${OUT}phone-${id}-${theme}.png` });
     }
-    await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Bed", exact: true }).click();
+    await phoneTab(page, "Bed");
     await page.getByRole("button", { name: "Show jog pad" }).click();
     await expect(page.getByRole("button", { name: "Jog Z+" })).toBeVisible();
     await stopReachable(page, ".lstop");

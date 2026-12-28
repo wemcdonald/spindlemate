@@ -50,6 +50,7 @@ export const Icon = {
   camera: () => <I><path d="M4 7h3l2-2h6l2 2h3v12H4z" /><circle cx="12" cy="13" r="3.5" /></I>,
   image: () => <I><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M21 16l-5-5L6 20" /></I>,
   toggle: () => <I><rect x="2" y="6" width="20" height="12" rx="6" /><circle cx="16" cy="12" r="3" /></I>,
+  bell: () => <I><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4" /></I>,
   key: () => <I><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3" /></I>,
   back: () => <I><path d="M15 18l-6-6 6-6" /></I>,
   chevron: () => <I><path d="M9 6l6 6-6 6" /></I>,

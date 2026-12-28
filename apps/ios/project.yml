@@ -1,0 +1,86 @@
+# XcodeGen spec. `scripts/ci.sh` (or `xcodegen`) writes Spindlemate.xcodeproj, which is git-ignored.
+name: Spindlemate
+options:
+  bundleIdPrefix: dev.spindlemate.example
+  deploymentTarget: { iOS: "27.0" }
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+
+x-info: &info
+  CFBundleDisplayName: Spindlemate
+  CFBundleShortVersionString: $(MARKETING_VERSION)
+  CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+
+targets:
+  Spindlemate:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - target: SpindlemateWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SPINDLEMATE_APP_BUNDLE_ID)
+        PRODUCT_NAME: Spindlemate
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: App/Info.plist
+      properties:
+        <<: *info
+        SpindlemateServer: $(SPINDLEMATE_SERVER)
+        CFBundleIconName: AppIcon
+        CFBundleURLTypes:
+          - CFBundleURLName: $(SPINDLEMATE_APP_BUNDLE_ID)
+            CFBundleURLSchemes: [spindlemate]
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: { UIColorName: Background }
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes: [remote-notification]
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        # the server is usually on your own network
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        NSLocalNetworkUsageDescription: Spindlemate connects to the server that runs your machine.
+        NSCameraUsageDescription: Take a photo of the setup for the copilot.
+        NSPhotoLibraryUsageDescription: Pick a photo of the setup for the copilot.
+    entitlements:
+      path: App/Spindlemate.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
+    scheme:
+      testTargets: [SpindlemateTests]
+
+  SpindlemateWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SPINDLEMATE_APP_BUNDLE_ID).widgets
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Widgets/Info.plist
+      properties:
+        <<: *info
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+
+  SpindlemateTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Spindlemate }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SPINDLEMATE_APP_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Spindlemate.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Spindlemate
+        BUNDLE_LOADER: $(TEST_HOST)

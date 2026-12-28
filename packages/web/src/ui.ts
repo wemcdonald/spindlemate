@@ -10,7 +10,7 @@ import type { PartSection } from "./components/part/Overview.tsx";
 export type PaneId = "instrument" | "bed" | "copilot" | "other";
 export type OtherTab = "files" | "console" | "journal" | "tools" | "probe" | "camera" | "part";
 /** Sections of the Settings page (its own page since 2026-12-02, from the gear in the top bar). */
-export type SettingsSection = "copilot" | "machine" | "tools" | "safety" | "rotary" | "camera" | "features" | "access";
+export type SettingsSection = "copilot" | "machine" | "tools" | "safety" | "rotary" | "camera" | "features" | "notifications" | "access";
 export type MobileTab = "machine" | "bed" | "copilot" | "more";
 export type ThemeChoice = "light" | "dark" | "system";
 export type BedView = "top" | "front" | "3d";
