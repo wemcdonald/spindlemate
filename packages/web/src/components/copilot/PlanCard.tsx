@@ -4,6 +4,7 @@ import { useLive } from "../../live.ts";
 import { useStore } from "../../store.ts";
 import { sameStep, setHover, useUi } from "../../ui.ts";
 import { fmt3 } from "../../util.ts";
+import { probeNeed } from "./probeNeed.ts";
 import "./PlanCard.css";
 
 export interface PlanActions {
@@ -51,8 +52,8 @@ function useRequirements(plan: Plan): Req[] {
   if (cats.has("probe")) {
     const tool = toolState?.tool ?? status?.tool?.number;
     if (probe) {
-      const ok = probe.registered && probe.alive !== false;
-      reqs.push({ label: "probe registered", ok, why: ok ? undefined : probe.registered ? "probe signal check failed" : `T${tool ?? "?"} in spindle, probe T9999 needed` });
+      const need = probeNeed(plan.steps, tool, probe);
+      if (need) reqs.push({ label: need.ok && need.loadedBy !== undefined ? `probe goes in at step ${need.loadedBy + 1}` : "probe registered", ok: need.ok, why: need.why });
     } else {
       reqs.push({ label: "probe registered", ok: undefined, why: `server doesn't report probe state; active tool T${tool ?? "?"}` });
     }
