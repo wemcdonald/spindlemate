@@ -73,7 +73,7 @@ test("after a failed probe check, Run follows the setting that allows it", async
   await expect(runBtn).toBeDisabled();
   await setCheck(false);
   await expect(runBtn).toBeEnabled();
-  await expect(card.locator(".reqs")).toContainText("failed its signal check (allowed in Settings)");
+  await expect(card.locator(".reqs")).toContainText("✓ probe check failed, allowed");
   await card.screenshot({ path: `${OUT}probe-check-allowed.png`, animations: "disabled" });
   await setCheck(true);
   await expect(runBtn).toBeDisabled();

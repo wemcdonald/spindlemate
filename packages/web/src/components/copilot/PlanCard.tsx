@@ -54,7 +54,7 @@ function useRequirements(plan: Plan): Req[] {
     const tool = toolState?.tool ?? status?.tool?.number;
     if (probe) {
       const need = probeNeed(plan.steps, tool, probe, requireCheck);
-      if (need) reqs.push({ label: need.failedCheckAllowed ? "probe registered, failed its signal check (allowed in Settings)" : need.ok && need.loadedBy !== undefined ? `probe goes in at step ${need.loadedBy + 1}` : "probe registered", ok: need.ok, why: need.why });
+      if (need) reqs.push({ label: need.failedCheckAllowed ? "probe check failed, allowed" : need.ok && need.loadedBy !== undefined ? `probe goes in at step ${need.loadedBy + 1}` : "probe registered", ok: need.ok, why: need.failedCheckAllowed ? "The probe failed its signal check. Settings → Safety lets it probe anyway." : need.why });
     } else {
       reqs.push({ label: "probe registered", ok: undefined, why: `server doesn't report probe state; active tool T${tool ?? "?"}` });
     }
