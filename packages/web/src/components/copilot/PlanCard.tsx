@@ -42,6 +42,7 @@ function useRequirements(plan: Plan): Req[] {
   const status = useStore((s) => s.status);
   const probe = useStore((s) => s.probeState);
   const toolState = useStore((s) => s.toolState);
+  const requireCheck = useStore((s) => s.settings?.safety?.requireProbeCheck) !== false;
   const live = useLive();
   const cats = new Set(plan.steps.flatMap((s) => s.verdict.categories));
   const reqs: Req[] = [];
@@ -52,8 +53,8 @@ function useRequirements(plan: Plan): Req[] {
   if (cats.has("probe")) {
     const tool = toolState?.tool ?? status?.tool?.number;
     if (probe) {
-      const need = probeNeed(plan.steps, tool, probe);
-      if (need) reqs.push({ label: need.ok && need.loadedBy !== undefined ? `probe goes in at step ${need.loadedBy + 1}` : "probe registered", ok: need.ok, why: need.why });
+      const need = probeNeed(plan.steps, tool, probe, requireCheck);
+      if (need) reqs.push({ label: need.failedCheckAllowed ? "probe registered, failed its signal check (allowed in Settings)" : need.ok && need.loadedBy !== undefined ? `probe goes in at step ${need.loadedBy + 1}` : "probe registered", ok: need.ok, why: need.why });
     } else {
       reqs.push({ label: "probe registered", ok: undefined, why: `server doesn't report probe state; active tool T${tool ?? "?"}` });
     }

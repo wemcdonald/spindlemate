@@ -48,6 +48,37 @@ test.afterAll(async () => {
   model?.close();
 });
 
+test("after a failed probe check, Run follows the setting that allows it", async ({ page }) => {
+  let inject: (m: object) => void = () => {};
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer();
+    inject = (m) => ws.send(JSON.stringify(m));
+    ws.onMessage((m) => server.send(m));
+    // the simulated probe always passes its check: the test says which tool is in and that it failed
+    server.onMessage((m) => {
+      if (!String(m).startsWith('{"type":"toolState"')) ws.send(m);
+    });
+  });
+  await page.goto(stack.baseUrl);
+  await expect(page.locator(".live-pill")).toContainText(/Live/, { timeout: 20000 });
+  const { safety } = (await (await page.request.get(`${stack.baseUrl}/api/settings`)).json()) as { safety: object };
+  const setCheck = async (requireProbeCheck: boolean) => expect((await page.request.put(`${stack.baseUrl}/api/settings/safety`, { data: { ...safety, requireProbeCheck } })).ok()).toBe(true);
+
+  const step = { index: 0, description: "Probe down", gcode: ["G38.2 Z-5 F80"], status: "pending", output: [], verdict: { verdict: "confirm", categories: ["probe"], reasons: [] } };
+  inject({ type: "toolState", tool: { tool: 9999, tlo: 0 }, probe: { registered: true, which: "3d", alive: false } });
+  inject({ type: "plan", plan: { id: "p-failed-check", title: "Touch the top", summary: "", source: "copilot", mode: "auto", status: "proposed", steps: [step], results: {}, createdAt: Date.now(), updatedAt: Date.now() } });
+  const card = page.locator(".plan", { hasText: "Touch the top" }).first();
+  const runBtn = card.getByRole("button", { name: "Run", exact: true });
+  await expect(card).toContainText("Blocked now: probe signal check failed");
+  await expect(runBtn).toBeDisabled();
+  await setCheck(false);
+  await expect(runBtn).toBeEnabled();
+  await expect(card.locator(".reqs")).toContainText("failed its signal check (allowed in Settings)");
+  await card.screenshot({ path: `${OUT}probe-check-allowed.png`, animations: "disabled" });
+  await setCheck(true);
+  await expect(runBtn).toBeDisabled();
+});
+
 test("a plan that loads the probe itself can run from a cutter", async ({ page }) => {
   test.setTimeout(90_000);
   const port = (model.address() as AddressInfo).port;
