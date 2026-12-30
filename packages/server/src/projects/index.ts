@@ -22,6 +22,7 @@ export interface ProjectsDeps {
   wcsZShift?: RunEngineDeps["wcsZShift"];
   readOffsets?: RunEngineDeps["readOffsets"];
   onStatus?: (fn: () => void) => void;
+  accessories?: RunEngineDeps["accessories"];
   preflight?: Preflight;
   aiMarksSteps?: () => boolean;
   aiLockIdleMs?: number;
@@ -58,6 +59,7 @@ export function createProjects(d: ProjectsDeps): Projects {
     ...(d.preflight ? { preflight: d.preflight } : {}),
     ...(d.aiMarksSteps ? { aiMarksSteps: d.aiMarksSteps } : {}),
     ...(d.onStatus ? { onStatus: d.onStatus } : {}),
+    ...(d.accessories ? { accessories: d.accessories } : {}),
   });
   // open runs follow a new version of their process (steps already done stay done)
   const engine = runs;

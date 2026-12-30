@@ -17,7 +17,7 @@ import type { Provider } from "../copilot/provider.js";
 import type { PartStore } from "../projects/parts.js";
 import { parseProcessYaml, ProcessError, processToYaml, routineIssues, validateProcess } from "../projects/process.js";
 import type { EventRow, Store } from "../store.js";
-import { answerRecommended, applyAnswer, clock, syncDerived, toProcess, type Drafted } from "./draftModel.js";
+import { answerRecommended, applyAnswer, clock, labelDraft, syncDerived, toProcess, type Drafted } from "./draftModel.js";
 import { rewriteWcs } from "./gcodeText.js";
 import { refineDraft } from "./refine.js";
 import { draftFromScan } from "./repoDraft.js";
@@ -119,12 +119,16 @@ export class DraftService {
     // Drafts being reviewed survive a restart; ones left untouched for a month are dropped.
     for (const [key, h] of d.store.statesWithPrefix<Held>(DRAFT_KEY)) {
       if (this.now() - (h.savedAt ?? h.draft.createdAt) > DRAFT_KEEP_MS) d.store.setState(key, undefined);
-      else this.drafts.set(h.draft.id, { ...h, refining: undefined });
+      else {
+        labelDraft(h.draft);
+        this.drafts.set(h.draft.id, { ...h, refining: undefined });
+      }
     }
   }
 
   /** Save a draft's state after a change, so a restart doesn't lose it. */
   private keep(h: Held): void {
+    labelDraft(h.draft);
     h.savedAt = this.now();
     this.d.store.setState(`${DRAFT_KEY}${h.draft.id}`, { ...h, refining: undefined });
   }

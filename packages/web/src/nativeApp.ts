@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { closeSettings, revealPane, selectStep } from "./ui.ts";
+import { closeSettings, revealPane, showPlan } from "./ui.ts";
 
 /**
  * The iOS app (apps/ios) is this page in a web view. It sets `window.spindlemateApp` before the page
@@ -65,8 +65,6 @@ export const useNativeScreen = (): NativeScreen | undefined => useWindowValue("s
 window.addEventListener("spindlemate:open", (e) => {
   const { kind, planId } = (e as CustomEvent<{ kind?: string; planId?: string }>).detail;
   closeSettings();
-  if (planId !== undefined) {
-    revealPane("copilot");
-    selectStep({ planId, step: 0 });
-  } else revealPane(kind === "copilot" ? "copilot" : "instrument");
+  if (planId !== undefined) showPlan(planId);
+  else revealPane(kind === "copilot" ? "copilot" : "instrument");
 });

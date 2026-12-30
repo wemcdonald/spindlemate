@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
 import YAML from "yaml";
 import { z } from "zod";
-import type { ExpectedFeature, Gate, Op, PlanInput, Process, ProcessSummary, Requirement, Setup, WcsSlot } from "@spindlemate/protocol";
+import { stepInText, withStepLabels, type ExpectedFeature, type Gate, type Op, type PlanInput, type Process, type ProcessSummary, type Requirement, type Setup, type WcsSlot } from "@spindlemate/protocol";
 import { planInputSchema, toPlanInput } from "../copilot/tools.js";
 import { parseExpr, refsOf, templateExprs } from "./expr.js";
 import { fromModelPlacement, modelPlacementSchema, toModelPlacement } from "./model.js";
@@ -195,6 +195,7 @@ function yamlIdOf(p: Process): string {
   return p.partId && p.id.startsWith(`${p.partId}:`) ? p.id.slice(p.partId.length + 1) : p.id;
 }
 
+/** The label older versions gave a step without one of its own ("op10" → "Op 10"). */
 function labelFor(id: string): string {
   const m = /^op_?(\d+)$/i.exec(id);
   return m ? `Op ${m[1]}` : id;
@@ -220,7 +221,8 @@ function toFeature(f: z.output<typeof featureSchema>): ExpectedFeature {
 function toOp(o: OpIn): Op {
   const common = {
     id: o.id,
-    label: o.label ?? labelFor(o.id),
+    label: "",
+    savedLabel: o.label !== undefined && o.label !== labelFor(o.id) ? o.label : undefined,
     title: o.title,
     setupId: o.setup,
     requires: o.requires.map(toRequirement),
@@ -278,7 +280,7 @@ export function processFromObject(raw: unknown, partId: string | undefined): Pro
   if (!parsed.success) throw ProcessError.of(parsed.error.issues.map((i) => schemaIssue(raw, i)), "process.yaml");
   const d = parsed.data;
   const setups: Setup[] = d.setups.map((s) => ({ id: s.id, name: s.name ?? s.id, fixtureId: s.fixture, wcs: s.wcs, stock: s.stock, clearanceZ: s.clearanceZ, model: toModelPlacement(s.model) }));
-  const process: Process = { id: processId(partId, d.id), partId, name: d.name, version: 0, setups, ops: d.ops.map(toOp) };
+  const process: Process = withStepLabels({ id: processId(partId, d.id), partId, name: d.name, version: 0, setups, ops: d.ops.map(toOp) });
   validateProcess(process);
   return process;
 }
@@ -625,6 +627,7 @@ export function validateProcess(p: Process): void {
   }
   issues.push(...sharedWcsProblems(p));
   const allOps = new Map(p.ops.map((o, i) => [o.id, i] as const));
+  const labels = withStepLabels(p).ops;
   const seen = new Set<string>();
   for (const [i, op] of p.ops.entries()) {
     const where = stepWhere(i, op.id, op.title);
@@ -632,7 +635,7 @@ export function validateProcess(p: Process): void {
     if (op.setsOrigin?.length && !op.setupId) add("setsOrigin", "It sets a work origin, but it has no setup, so there's no origin to set. Give it a setup.");
     const laterOrMissing = (ref: string): string => {
       const j = allOps.get(ref);
-      return j === undefined ? `there's no step ${ref}` : j === i ? `${ref} is this step` : `${ref} is step ${j + 1}, which comes later`;
+      return j === undefined ? `there's no step ${ref}` : j === i ? `${ref} is this step` : `${ref} is ${stepInText(labels[j]?.label ?? `Step ${j + 1}`)}, which comes later`;
     };
     const checkExpr = (field: string, src: string) => {
       const what = exprField(field);
@@ -726,7 +729,7 @@ function featureOut(f: ExpectedFeature): unknown {
 function opOut(op: Op): unknown {
   const common = {
     id: op.id,
-    label: op.label === labelFor(op.id) ? undefined : op.label,
+    label: op.savedLabel,
     title: op.title,
     kind: op.kind,
     setup: op.setupId,
@@ -797,8 +800,22 @@ function stable(v: unknown): string {
   );
 }
 
+/**
+ * How a version is stored: with the step's own label (or the old "Op 10" default), as before steps
+ * were numbered by position. So a version saved earlier keeps its hash, and moving to a newer or
+ * older controller doesn't make every Part look changed.
+ */
+function toStored(p: Process): Process {
+  return { ...p, ops: p.ops.map(({ savedLabel, ...op }) => ({ ...op, label: savedLabel ?? labelFor(op.id) }) as Op) };
+}
+
+function fromStored(json: string): Process {
+  const p = JSON.parse(json) as Process;
+  return withStepLabels({ ...p, ops: p.ops.map((op) => (op.label === labelFor(op.id) ? op : { ...op, savedLabel: op.label })) });
+}
+
 export function contentHash(p: Process, files: Record<string, string>): string {
-  const { version: _v, ...rest } = p;
+  const { version: _v, ...rest } = toStored(p);
   return createHash("sha256").update(stable({ process: rest, files })).digest("hex");
 }
 
@@ -828,19 +845,19 @@ export class ProcessVersions {
     if (latest && latest.hash === hash) {
       // Same content; keep the version but remember the newest commit it is valid at.
       if (meta.commit && latest.commit_sha !== meta.commit) this.db.prepare("UPDATE process_versions SET commit_sha = ? WHERE id = ? AND version = ?").run(meta.commit, p.id, latest.version);
-      return { process: JSON.parse(latest.json) as Process, created: false };
+      return { process: fromStored(latest.json), created: false };
     }
     const version = (latest?.version ?? 0) + 1;
-    const process: Process = { ...p, version };
+    const process: Process = withStepLabels({ ...p, version });
     this.db
       .prepare("INSERT INTO process_versions (id, version, part, commit_sha, hash, files, created, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(p.id, version, p.partId ?? null, meta.commit ?? null, hash, JSON.stringify(meta.files), Date.now(), JSON.stringify(process));
+      .run(p.id, version, p.partId ?? null, meta.commit ?? null, hash, JSON.stringify(meta.files), Date.now(), JSON.stringify(toStored(process)));
     return { process, created: true };
   }
 
   get(id: string, version: number): Process | undefined {
     const r = this.db.prepare("SELECT * FROM process_versions WHERE id = ? AND version = ?").get(id, version) as VersionRow | undefined;
-    return r ? (JSON.parse(r.json) as Process) : undefined;
+    return r ? fromStored(r.json) : undefined;
   }
 
   meta(id: string, version: number): VersionMeta | undefined {
@@ -850,7 +867,7 @@ export class ProcessVersions {
 
   latest(id: string): Process | undefined {
     const r = this.latestRow(id);
-    return r ? (JSON.parse(r.json) as Process) : undefined;
+    return r ? fromStored(r.json) : undefined;
   }
 
   /** Latest version of each process belonging to a part. */
@@ -858,7 +875,7 @@ export class ProcessVersions {
     const rows = this.db
       .prepare("SELECT p.* FROM process_versions p JOIN (SELECT id, MAX(version) v FROM process_versions WHERE part = ? GROUP BY id) m ON p.id = m.id AND p.version = m.v ORDER BY p.id")
       .all(partId) as VersionRow[];
-    return rows.map((r) => JSON.parse(r.json) as Process);
+    return rows.map((r) => fromStored(r.json));
   }
 
   private latestRow(id: string): VersionRow | undefined {

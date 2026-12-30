@@ -8,6 +8,16 @@
   inherits: true;
   initial-value: 0px;
 }
+@property --safe-t {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --safe-b {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
 
 /* Design tokens. Dark is the default; `data-theme` on <html> is set by theme.ts (system or toggle). */
 
@@ -23,7 +33,9 @@
   --mnav-h: 54px;
   --grip-h: 18px;
   --rail-w: 56px;
-  /* registered, so a script can read them as px (useViewport) */
+  /* registered, so a script can read them as px (useViewport, Popover) */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   color-scheme: dark;

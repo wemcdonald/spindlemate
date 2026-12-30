@@ -682,6 +682,6 @@ function processTemplate(name: string): string {
     name,
     version: 0,
     setups: [{ id: "setup1", name: "Setup 1", fixtureId: undefined, wcs: "G54", stock: undefined, clearanceZ: undefined, model: undefined }],
-    ops: [{ id: "op10", label: "Op 10", title: "Set up the stock", kind: "manual", setupId: "setup1", requires: [], passIf: [], notes: undefined, checklist: ["Clamp the stock", "Check the probe and tool"] }],
+    ops: [{ id: "op10", label: "Step 1", title: "Set up the stock", kind: "manual", setupId: "setup1", requires: [], passIf: [], notes: undefined, checklist: ["Clamp the stock", "Check the probe and tool"] }],
   });
 }

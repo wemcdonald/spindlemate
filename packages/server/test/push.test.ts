@@ -100,6 +100,24 @@ describe("push: what gets sent", () => {
     expect(r.alerts()).toHaveLength(2);
   });
 
+  it("sends one notification for one stop: the alarm, not the job and the step it stopped too", () => {
+    const r = rig();
+    r.phone();
+    r.push.observe(job({ phase: "running" }));
+    r.push.observe({ type: "notify", level: "error", title: "Job failed", body: "Alarm 21: e-stop" } as ServerMessage); // before the status says so
+    r.push.observe(job({ phase: "failed", message: "Alarm 21: e-stop" }));
+    r.push.observe({ type: "humanRequests", requests: [{ kind: "gate_failed", runId: "r", piece: 1, opId: "op20", failures: ["job: Job failed: Alarm 21: e-stop"] }] } as ServerMessage);
+    r.push.observe(status({ state: "Alarm", haltReason: 21 }));
+    r.pass(30_000);
+    expect(r.alerts().map((a) => a.aps.alert.title)).toEqual([expect.stringMatching(/^Alarm/)]);
+  });
+
+  it("still tells about a step that failed its own check", () => {
+    const r = rig();
+    r.push.observe({ type: "humanRequests", requests: [{ kind: "gate_failed", runId: "r", piece: 1, opId: "op20", failures: ["runout <= 0.05: 0.12"] }] } as ServerMessage);
+    expect(r.push.attention.items()).toHaveLength(1);
+  });
+
   it("offers Continue only when the whole prompt fits", () => {
     const r = rig();
     r.push.observe(confirm("x".repeat(READABLE)));

@@ -2,7 +2,7 @@
  * Draft review model (M3/M4): pure edits on a ProcessDraft, the source cites, and spotting the
  * draft that answers a request. No React; unit-tested.
  */
-import type { DraftOp, ExpectedFeature, Op, Process, ProcessDraft, SourceRef } from "@spindlemate/protocol";
+import { withStepLabels, type DraftOp, type ExpectedFeature, type Op, type Process, type ProcessDraft, type SourceRef } from "@spindlemate/protocol";
 import { groupSteps, moveOp, type StepGroup } from "./stepModel.ts";
 
 function basename(path: string): string {
@@ -42,7 +42,7 @@ export function draftGroups(d: ProcessDraft): StepGroup[] {
 }
 
 function asProcess(d: ProcessDraft): Process {
-  return { id: d.id, partId: d.partId, name: d.name, version: 0, setups: d.setups, ops: d.ops.map((x) => x.op) };
+  return withStepLabels({ id: d.id, partId: d.partId, name: d.name, version: 0, setups: d.setups, ops: d.ops.map((x) => x.op) });
 }
 
 function withOps(d: ProcessDraft, ops: DraftOp[]): ProcessDraft {

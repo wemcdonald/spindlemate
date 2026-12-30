@@ -173,7 +173,7 @@ describe("draftAnswer transforms (where did 0.15 come from?)", () => {
     expect(m).toMatchObject({ kind: "measure", title: "Measure thickness", features: [{ name: "thickness", nominal: 0 }] });
     expect(a).toMatchObject({ kind: "adjust", title: "Lower Z by what's over", changes: [{ target: "wcs.Z", expr: "-(op70.thickness - 0)" }] });
     expect(x.draft.questions[0]).toMatchObject({ answer: "measured", opIds: ["op70", "op75"] });
-    expect(syncDerived(x)).toEqual([expect.stringMatching(/^Op 70 \(Measure thickness\): say what you measure and what it should be/)]);
+    expect(syncDerived(x)).toEqual([expect.stringMatching(/^B4 \(Measure thickness\): say what you measure and what it should be/)]);
     // The person fills in the blanks in the step editor; the adjust follows the expected value.
     x.draft.ops[6]!.op = { ...m, features: [{ ...m.features[0]!, nominal: 6, where: "thickness, middle of the part" }] };
     expect(syncDerived(x)).toEqual([]);

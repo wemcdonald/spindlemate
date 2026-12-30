@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import { storedSlot, workOriginName, type CaptureSpec, type ExpectedFeature, type Gate, type Op, type OpKind, type OriginAxis, type PartDetail, type PlanInput, type Process, type Requirement, type StepInput, type StoredValue, type WcsSlot } from "@spindlemate/protocol";
+import { stepInText, storedSlot, workOriginName, type CaptureSpec, type ExpectedFeature, type Gate, type Op, type OpKind, type OriginAxis, type PartDetail, type PlanInput, type Process, type Requirement, type StepInput, type StoredValue, type WcsSlot } from "@spindlemate/protocol";
 import { NumIn, NumOrExprIn, ProblemList } from "./bits.tsx";
 import { ROUTINES, routineInfo } from "./routines.ts";
 import { blankFeature, changeKind, earlierValues, exprRefs, KIND_INFO, KIND_ORDER, ownValues, WCS_SLOTS, type ValueRef } from "./stepModel.ts";
@@ -56,12 +56,12 @@ function ExprIn({ value, onChange, label, process, index, placeholder }: { value
             if (j >= index)
               return (
                 <span key={k} className="pv-ref bad" title="A step can only use values from steps before it">
-                  {j === index ? `${r.op} is this step: use just ${r.name}` : `${r.name}: ${r.op} is step ${j + 1}, which comes later`}
+                  {j === index ? `${r.op} is this step: use just ${r.name}` : `${r.name}: ${r.op} is ${stepInText(op?.label || `Step ${j + 1}`)}, which comes later`}
                 </span>
               );
             return (
               <span key={k} className="pv-ref" title={`${r.op}.${r.name}`}>
-                <b>{r.name}</b> from step {j + 1}
+                <b>{r.name}</b> from {stepInText(op?.label || `Step ${j + 1}`)}
                 {op ? `, ${op.title}` : ""}
               </span>
             );

@@ -35,6 +35,30 @@ function needIdleAndHomed(c: ToolContext, what: string): void {
   if (c.homed !== true) throw new Error(`Home the machine first: ${what} moves to the tool setter, which needs the machine homed`);
 }
 
+/** "T3", "the 3D probe (T9999)": a tool inside a sentence. */
+export function toolWords(t: number | undefined): string {
+  if (t === undefined || t < 0) return "the next tool";
+  if (t === 0) return "the wired probe (T0)";
+  if (t === PROBE_3D) return "the 3D probe (T9999)";
+  if (t === 8888) return "the laser (T8888)";
+  return `T${t}`;
+}
+
+/**
+ * The tool a program asks for before it cuts or probes anything: its first `M6 Tn`. Undefined when
+ * it moves at feed (or touches) first, since what it does then happens with the tool already in.
+ */
+export function firstToolChange(lines: Iterable<string>): number | undefined {
+  for (const raw of lines) {
+    const line = raw.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();
+    // the firmware acts on an M6 only with a T on its line
+    const t = /T\s*(\d+)/.exec(line)?.[1];
+    if (t !== undefined && /M\s*0*6(?![\d.])/.test(line)) return Number(t);
+    if (/G\s*0*(?:[123]|38\.[2-5])(?![\d.])/.test(line)) return undefined;
+  }
+  return undefined;
+}
+
 /** The line that changes to tool `tool`, or an Error saying why not. */
 export function toolChangeLine(tool: number, c: ToolContext): string {
   if (!isValidTool(tool)) throw new Error("Tool must be T0 (wired probe), T1 to T99, or T9999 (3D probe)");

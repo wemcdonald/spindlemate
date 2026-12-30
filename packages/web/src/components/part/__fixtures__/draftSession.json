@@ -22,7 +22,7 @@
     {
       "op": {
         "id": "op10",
-        "label": "Op 10",
+        "label": "A1",
         "title": "Load and clamp the stock",
         "setupId": "setup1",
         "requires": [],
@@ -45,7 +45,7 @@
     {
       "op": {
         "id": "op20",
-        "label": "Op 20",
+        "label": "A2",
         "title": "Corner probe, front-left + top",
         "setupId": "setup1",
         "requires": [
@@ -180,7 +180,7 @@
         {
           "kind": "session",
           "at": 1796148300000,
-          "text": "Corner probe, front-left + top · G54 X −150.00 → −160.40 Y −100.00 → −110.62 Z −10.00 → −12.75"
+          "text": "Corner probe, front-left + top · G54 X -150.00 → -160.40 Y -100.00 → -110.62 Z -10.00 → -12.75"
         }
       ],
       "guess": false
@@ -188,7 +188,7 @@
     {
       "op": {
         "id": "op30",
-        "label": "Op 30",
+        "label": "A3",
         "title": "Face and profile",
         "setupId": "setup1",
         "requires": [
@@ -221,7 +221,7 @@
     {
       "op": {
         "id": "op40",
-        "label": "Op 40",
+        "label": "B1",
         "title": "Flip the part",
         "setupId": "setup2",
         "requires": [],
@@ -244,7 +244,7 @@
     {
       "op": {
         "id": "op50",
-        "label": "Op 50",
+        "label": "B2",
         "title": "Z probe, top",
         "setupId": "setup2",
         "requires": [
@@ -328,7 +328,7 @@
         {
           "kind": "session",
           "at": 1796150760000,
-          "text": "Z probe, top · G54 Z −12.75 → −16.80"
+          "text": "Z probe, top · G54 Z -12.75 → -16.80"
         }
       ],
       "guess": false
@@ -336,7 +336,7 @@
     {
       "op": {
         "id": "op60",
-        "label": "Op 60",
+        "label": "B3",
         "title": "Face",
         "setupId": "setup2",
         "requires": [
@@ -368,7 +368,7 @@
     {
       "op": {
         "id": "op70",
-        "label": "Op 70",
+        "label": "B4",
         "title": "Lower Z 0.15 mm (where from?)",
         "setupId": "setup2",
         "requires": [],
@@ -383,7 +383,7 @@
         {
           "kind": "session",
           "at": 1796151480000,
-          "text": "G10 L20 P0 Z-0.15 · G54 Z −16.80 → −16.95 · lowered by hand"
+          "text": "G10 L20 P0 Z-0.15 · G54 Z -16.80 → -16.95 · lowered by hand"
         }
       ],
       "guess": true
@@ -391,7 +391,7 @@
     {
       "op": {
         "id": "op80",
-        "label": "Op 80",
+        "label": "B5",
         "title": "Face again at the lowered Z",
         "setupId": "setup2",
         "requires": [
@@ -425,7 +425,7 @@
     {
       "id": "q-offset-s9",
       "text": "At 10:58 you lowered Z by 0.15 mm by hand. Where did 0.15 come from?",
-      "detail": "G54.Z −16.8 → −16.95",
+      "detail": "G54.Z -16.8 → -16.95",
       "opIds": [
         "op70"
       ],
@@ -438,7 +438,7 @@
         {
           "id": "fixed",
           "label": "It's the same every time",
-          "detail": "A fixed −0.15 mm adjustment, applied after asking."
+          "detail": "A fixed -0.15 mm adjustment, applied after asking."
         },
         {
           "id": "once",
@@ -499,7 +499,7 @@
       "at": 1796148300000,
       "kind": "probe",
       "text": "Corner probe, front-left + top",
-      "detail": "G54 X −150.00 → −160.40 Y −100.00 → −110.62 Z −10.00 → −12.75",
+      "detail": "G54 X -150.00 → -160.40 Y -100.00 → -110.62 Z -10.00 → -12.75",
       "minor": false,
       "flagged": false
     },
@@ -534,7 +534,7 @@
       "at": 1796150760000,
       "kind": "probe",
       "text": "Z probe, top",
-      "detail": "G54 Z −12.75 → −16.80",
+      "detail": "G54 Z -12.75 → -16.80",
       "minor": false,
       "flagged": false
     },
@@ -561,7 +561,7 @@
       "at": 1796151480000,
       "kind": "offset",
       "text": "MDI G10 L20 P0 Z-0.15",
-      "detail": "G54 Z −16.80 → −16.95 · lowered by hand",
+      "detail": "G54 Z -16.80 → -16.95 · lowered by hand",
       "minor": false,
       "flagged": true
     },

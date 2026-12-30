@@ -1,6 +1,6 @@
 import { OpStockChips } from "../tools/StockChips.tsx";
 import { useEffect, useRef, useState } from "react";
-import { workOriginName, type OpKind, type PartDetail, type Process, type Setup } from "@spindlemate/protocol";
+import { shortStepLabel, stepInText, workOriginName, type Op, type OpKind, type PartDetail, type Process, type Setup } from "@spindlemate/protocol";
 import { errorMessage } from "../../api.ts";
 import { useProjectStore } from "../../projectStore.ts";
 import { cleanStreak } from "./actor.ts";
@@ -130,7 +130,8 @@ function SaveBar({ part, working, base, problems }: { part: PartDetail; working:
   );
 }
 
-function SetupHead({ setup, count, from, saved, runBlock }: { setup: Setup | undefined; count: number; from: number; saved: Process | undefined; runBlock: string | undefined }) {
+function SetupHead({ setup, items, saved, runBlock }: { setup: Setup | undefined; items: { op: Op }[]; saved: Process | undefined; runBlock: string | undefined }) {
+  const first = items[0] && shortStepLabel(items[0].op.label);
   const savedSetup = setup && saved?.setups.find((x) => x.id === setup.id);
   return (
     <div className="pv-setup-h">
@@ -150,7 +151,7 @@ function SetupHead({ setup, count, from, saved, runBlock }: { setup: Setup | und
         </>
       )}
       <span className="sp" />
-      <span className="faint small">{count === 0 ? "no steps yet" : count === 1 ? `step ${from + 1}` : `steps ${from + 1}–${from + count}`}</span>
+      <span className="faint small">{first === undefined ? "no steps yet" : items.length === 1 ? `step ${first}` : `steps ${first}–${shortStepLabel(items[items.length - 1]?.op.label ?? "")}`}</span>
     </div>
   );
 }
@@ -205,7 +206,7 @@ function StepsEditor({ part, working, base, saved }: { part: PartDetail; working
       )}
       {groups.map((g, gi) => (
         <section key={`${g.setupId ?? "bench"}-${gi}`} className={`pv-setup${g.setup ? "" : " bench"}`} aria-label={g.setup ? g.setup.name : "Bench steps"}>
-          <SetupHead setup={g.setup} count={g.items.length} from={g.items[0]?.index ?? 0} saved={saved} runBlock={runBlock} />
+          <SetupHead setup={g.setup} items={g.items} saved={saved} runBlock={runBlock} />
           {g.setupId !== undefined && gi === groups.findIndex((x) => x.setupId === g.setupId) && <ProblemList items={problems.setups[g.setupId]} />}
           <ol className="pv-rows">
             {g.items.map(({ op, index }) => {
@@ -240,7 +241,7 @@ function StepsEditor({ part, working, base, saved }: { part: PartDetail; working
                     >
                       ⋮⋮
                     </span>
-                    <span className="pv-n mono">{index + 1}</span>
+                    <span className="pv-n mono">{shortStepLabel(op.label)}</span>
                     <button className="pv-row-title" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? undefined : op.id)}>
                       <b>{op.title || <span className="faint">Untitled step</span>}</b>
                       <small>{opDetail(op)}</small>
@@ -257,15 +258,15 @@ function StepsEditor({ part, working, base, saved }: { part: PartDetail; working
                       return savedOp ? <RunStepButton op={savedOp} process={saved} disabled={runBlock} /> : null;
                     })()}
                     <span className="pv-rowacts">
-                      <button className="ghost small" aria-label={`Move step ${index + 1} up`} title="Move up" disabled={index === 0} onClick={() => editProcess((p) => moveOp(p, index, -1))}>
+                      <button className="ghost small" aria-label={`Move ${stepInText(op.label)} up`} title="Move up" disabled={index === 0} onClick={() => editProcess((p) => moveOp(p, index, -1))}>
                         ↑
                       </button>
-                      <button className="ghost small" aria-label={`Move step ${index + 1} down`} title="Move down" disabled={index === working.ops.length - 1} onClick={() => editProcess((p) => moveOp(p, index, 1))}>
+                      <button className="ghost small" aria-label={`Move ${stepInText(op.label)} down`} title="Move down" disabled={index === working.ops.length - 1} onClick={() => editProcess((p) => moveOp(p, index, 1))}>
                         ↓
                       </button>
                       <button
                         className="ghost small"
-                        aria-label={`Duplicate step ${index + 1}`}
+                        aria-label={`Duplicate ${stepInText(op.label)}`}
                         title="Duplicate"
                         onClick={() => {
                           const id = nextOpId(working.ops);
@@ -275,7 +276,7 @@ function StepsEditor({ part, working, base, saved }: { part: PartDetail; working
                       >
                         ⧉
                       </button>
-                      <button className="ghost small" aria-label={`Delete step ${index + 1}`} title="Delete" onClick={() => editProcess((p) => deleteOp(p, index))}>
+                      <button className="ghost small" aria-label={`Delete ${stepInText(op.label)}`} title="Delete" onClick={() => editProcess((p) => deleteOp(p, index))}>
                         ✕
                       </button>
                     </span>

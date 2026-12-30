@@ -1,17 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
-import { openConcept } from "../../ui.ts";
+import { openConcept, openPartView, setPartDrawer } from "../../ui.ts";
 import { send } from "../../ws.ts";
 import { requestDraft, useDraftRequest } from "../part/draftRequest.ts";
 import { Popover } from "../shell/Popover.tsx";
 
+/** What a Part is for, and the two ways to make one without writing anything. */
+function Teach({ drafting, onSession, onImport }: { drafting: boolean; onSession: () => void; onImport: () => void }) {
+  return (
+    <div className="menu-teach">
+      <b>Make the same part more than once?</b>
+      <p>A Part keeps the files, how the stock is held and the steps between files, so the controller can walk you through each piece.</p>
+      <div className="menu-teach-acts">
+        <button role="menuitem" className="primary small" disabled={drafting} onClick={onSession}>
+          Make one from today's session
+        </button>
+        <button role="menuitem" className="small" onClick={onImport}>
+          Open a folder or repo
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
- * The job strip's way into Parts. At the top, what a Part is for and the two ways to make one
- * without writing anything (from today's session, or from a folder or repo); then the recent
- * Parts, a new empty one, and "What's a Part?".
+ * The Now bar's way into Parts, and between them. With Parts, the list comes first and choosing one
+ * opens it with its steps showing; what a Part is for, and the ways to make one, come after. With
+ * none yet, that comes first. `children` replaces the button's label (the open Part's name).
  */
-export function PartMenu({ label = "Open a Part…", className }: { label?: string; className?: string | undefined }) {
+export function PartMenu({ label = "Open a Part…", title, className, children }: { label?: string; title?: string | undefined; className?: string | undefined; children?: ReactNode }) {
   const parts = useProjectStore((s) => s.parts);
   const openPartId = useProjectStore((s) => s.openPartId);
   const off = useStore((s) => s.link !== "open");
@@ -33,35 +51,27 @@ export function PartMenu({ label = "Open a Part…", className }: { label?: stri
   };
   const recent = [...parts].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
 
+  const teach = (
+    <Teach
+      drafting={drafting}
+      onSession={() => {
+        close();
+        requestDraft({ type: "draftFromSession", from: undefined, to: undefined });
+      }}
+      onImport={() => setMode("import")}
+    />
+  );
+
   return (
     <>
-      <button ref={btn} className={`part-menu-btn ${className ?? ""}`} aria-haspopup="menu" aria-expanded={open} disabled={off} title={off ? "Not connected" : "Open, create or import a Part"} onClick={() => (open ? close() : setOpen(true))}>
-        {label}
+      <button ref={btn} className={`part-menu-btn ${className ?? ""}`} aria-haspopup="menu" aria-expanded={open} disabled={off} title={off ? "Not connected" : (title ?? "Open, create or import a Part")} onClick={() => (open ? close() : setOpen(true))}>
+        {children ?? label}
         <span className="caret" aria-hidden="true">▾</span>
       </button>
       <Popover anchor={btn} open={open} onClose={close} role={mode === "menu" ? "menu" : "dialog"} label="Parts" className="menu part-menu">
         {mode === "menu" && (
           <>
-            <div className="menu-teach">
-              <b>Make the same part more than once?</b>
-              <p>A Part keeps the files, how the stock is held and the steps between files, so the controller can walk you through each piece.</p>
-              <div className="menu-teach-acts">
-                <button
-                  role="menuitem"
-                  className="primary small"
-                  disabled={drafting}
-                  onClick={() => {
-                    close();
-                    requestDraft({ type: "draftFromSession", from: undefined, to: undefined });
-                  }}
-                >
-                  Make one from today's session
-                </button>
-                <button role="menuitem" className="small" onClick={() => setMode("import")}>
-                  Open a folder or repo
-                </button>
-              </div>
-            </div>
+            {recent.length === 0 && teach}
             <div className="menu-h lbl">Parts</div>
             {recent.length === 0 && <div className="menu-empty">No Parts yet.</div>}
             {recent.map((p) => (
@@ -70,7 +80,8 @@ export function PartMenu({ label = "Open a Part…", className }: { label?: stri
                 role="menuitem"
                 className={`menu-item ${p.id === openPartId ? "cur" : ""}`}
                 onClick={() => {
-                  send({ type: "partOpen", partId: p.id });
+                  if (p.id !== openPartId) send({ type: "partOpen", partId: p.id });
+                  openPartView();
                   close();
                 }}
               >
@@ -79,6 +90,20 @@ export function PartMenu({ label = "Open a Part…", className }: { label?: stri
               </button>
             ))}
             <div className="menu-sep" />
+            {openPartId !== undefined && (
+              <button
+                role="menuitem"
+                className="menu-item"
+                title="Back to plain files. The Part and its run stay as they are."
+                onClick={() => {
+                  setPartDrawer(false);
+                  send({ type: "partOpen", partId: undefined });
+                  close();
+                }}
+              >
+                Close this Part
+              </button>
+            )}
             <button role="menuitem" className="menu-item" onClick={() => setMode("new")}>
               New Part…
             </button>
@@ -92,6 +117,7 @@ export function PartMenu({ label = "Open a Part…", className }: { label?: stri
             >
               What's a Part?
             </button>
+            {recent.length > 0 && teach}
           </>
         )}
 

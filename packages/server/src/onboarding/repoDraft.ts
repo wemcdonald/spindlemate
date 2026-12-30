@@ -532,7 +532,7 @@ function renumber(b: Builder): void {
   const fix = (s: string) => s.replace(/\b(op\d+|load_setup\d+)\.(?=[A-Za-z_])/g, (m, id: string) => (map.has(id) ? `${map.get(id)}.` : m));
   for (const o of b.ops) {
     const id = map.get(o.op.id)!;
-    let op: Op = { ...o.op, id, label: `Op ${id.slice(2)}`, requires: o.op.requires.map((r) => (r.kind === "op_passed" ? { ...r, op: map.get(r.op) ?? r.op } : r)) };
+    let op: Op = { ...o.op, id, requires: o.op.requires.map((r) => (r.kind === "op_passed" ? { ...r, op: map.get(r.op) ?? r.op } : r)) };
     if (op.kind === "adjust") op = { ...op, changes: op.changes.map((c) => ({ ...c, expr: fix(c.expr) })) };
     o.op = op;
   }

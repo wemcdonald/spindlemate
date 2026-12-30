@@ -1,6 +1,6 @@
 import { SignedInput } from "../SignedInput.tsx";
 import { useState } from "react";
-import type { DraftOp, DraftQuestion, ExpectedFeature, Op, ProcessDraft } from "@spindlemate/protocol";
+import { shortStepLabel, stepInText, type DraftOp, type DraftQuestion, type ExpectedFeature, type Op, type ProcessDraft } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { send } from "../../ws.ts";
 import { ActorChip } from "./bits.tsx";
@@ -69,7 +69,7 @@ function DraftNum({ value, blank, label, onCommit, placeholder }: { value: numbe
  * Inline edit of a measure step's measurement (what and where, the expected value, ±). Blanks the
  * drafter left (___, expect 0) show as unfilled; the server re-works the Z change from them.
  */
-function MeasureEdit({ draft, index, features }: { draft: ProcessDraft; index: number; features: ExpectedFeature[] }) {
+function MeasureEdit({ draft, index, label, features }: { draft: ProcessDraft; index: number; label: string; features: ExpectedFeature[] }) {
   return (
     <div className="pv-dmeasure">
       {features.map((f, fi) => {
@@ -80,19 +80,19 @@ function MeasureEdit({ draft, index, features }: { draft: ProcessDraft; index: n
           <div key={`${fi}:${f.name}:${f.where}:${f.nominal}:${f.tolPlus}`} className="pv-dmeasure-row">
             <label className="pv-field pv-grow">
               <span className="lbl">{b.where ? "Fill in: what you measure, where" : "What you measure, where"}</span>
-              <DraftText value={b.where ? "" : f.where} blank={b.where} label={`Step ${index + 1}: what you measure`} placeholder={b.where ? blankHint(f.where) || "e.g. thickness at the four corners, calipers" : ""} onCommit={(where) => set({ where })} />
+              <DraftText value={b.where ? "" : f.where} blank={b.where} label={`${label}: what you measure`} placeholder={b.where ? blankHint(f.where) || "e.g. thickness at the four corners, calipers" : ""} onCommit={(where) => set({ where })} />
             </label>
             <label className="pv-field pv-dnum">
               <span className="lbl">{b.nominal ? "Fill in: expect" : "Expect"}</span>
-              <DraftNum value={f.nominal} blank={b.nominal} label={`Step ${index + 1}: expected value`} placeholder="___" onCommit={(nominal) => set({ nominal })} />
+              <DraftNum value={f.nominal} blank={b.nominal} label={`${label}: expected value`} placeholder="___" onCommit={(nominal) => set({ nominal })} />
             </label>
             <label className="pv-field pv-dnum">
               <span className="lbl">±</span>
-              <DraftNum value={f.tolPlus} blank={false} label={`Step ${index + 1}: tolerance`} placeholder="0.02" onCommit={(t) => set({ tolPlus: t, tolMinus: t })} />
+              <DraftNum value={f.tolPlus} blank={false} label={`${label}: tolerance`} placeholder="0.02" onCommit={(t) => set({ tolPlus: t, tolMinus: t })} />
             </label>
             <label className="pv-field pv-dname">
               <span className="lbl">Name</span>
-              <DraftText value={f.name} blank={false} mono label={`Step ${index + 1}: measurement name`} placeholder="thickness" onCommit={(name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && set({ name })} />
+              <DraftText value={f.name} blank={false} mono label={`${label}: measurement name`} placeholder="thickness" onCommit={(name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && set({ name })} />
             </label>
           </div>
         );
@@ -120,7 +120,7 @@ function DraftText({ value, blank, label, placeholder, mono, onCommit }: { value
   );
 }
 
-function DraftRow({ draft, dop, index, waiting }: { draft: ProcessDraft; dop: DraftOp; index: number; waiting: boolean }) {
+function DraftRow({ draft, dop, index, label, waiting }: { draft: ProcessDraft; dop: DraftOp; index: number; label: string; waiting: boolean }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(dop.op.title);
   const blanks = hasBlanks(dop.op);
@@ -131,13 +131,13 @@ function DraftRow({ draft, dop, index, waiting }: { draft: ProcessDraft; dop: Dr
   };
   return (
     <li className={`pv-drow${dop.guess ? " guess" : ""}${waiting ? " waiting" : ""}${blanks ? " blanks" : ""}`}>
-      <span className="pv-n mono">{index + 1}</span>
+      <span className="pv-n mono">{shortStepLabel(label)}</span>
       <div className="pv-drow-t">
         {editing ? (
           <input
             className="pv-in"
             autoFocus
-            aria-label={`Rename step ${index + 1}`}
+            aria-label={`Rename ${stepInText(label)}`}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onBlur={commit}
@@ -189,17 +189,17 @@ function DraftRow({ draft, dop, index, waiting }: { draft: ProcessDraft; dop: Dr
       <ActorChip op={dop.op} />
       <Cites dop={dop} />
       <span className="pv-rowacts">
-        <button className="ghost small" aria-label={`Move step ${index + 1} up`} disabled={index === 0} onClick={() => update(moveDraftOp(draft, index, -1))}>
+        <button className="ghost small" aria-label={`Move ${stepInText(label)} up`} disabled={index === 0} onClick={() => update(moveDraftOp(draft, index, -1))}>
           ↑
         </button>
-        <button className="ghost small" aria-label={`Move step ${index + 1} down`} disabled={index === draft.ops.length - 1} onClick={() => update(moveDraftOp(draft, index, 1))}>
+        <button className="ghost small" aria-label={`Move ${stepInText(label)} down`} disabled={index === draft.ops.length - 1} onClick={() => update(moveDraftOp(draft, index, 1))}>
           ↓
         </button>
-        <button className="ghost small" aria-label={`Delete step ${index + 1}`} onClick={() => update(deleteDraftOp(draft, index))}>
+        <button className="ghost small" aria-label={`Delete ${stepInText(label)}`} onClick={() => update(deleteDraftOp(draft, index))}>
           ✕
         </button>
       </span>
-      {dop.op.kind === "measure" && (blanks || measuring) && <MeasureEdit draft={draft} index={index} features={dop.op.features} />}
+      {dop.op.kind === "measure" && (blanks || measuring) && <MeasureEdit draft={draft} index={index} label={label} features={dop.op.features} />}
     </li>
   );
 }
@@ -285,9 +285,9 @@ export function DraftReview({ draft, hideLeftOut = false }: { draft: ProcessDraf
               <p className="pv-note pv-dempty">No steps in this setup.</p>
             ) : (
               <ol className="pv-drows">
-                {g.items.map(({ index }) => {
+                {g.items.map(({ op, index }) => {
                   const dop = draft.ops[index];
-                  return dop ? <DraftRow key={dop.op.id} draft={draft} dop={dop} index={index} waiting={waiting.has(dop.op.id)} /> : null;
+                  return dop ? <DraftRow key={dop.op.id} draft={draft} dop={dop} index={index} label={op.label} waiting={waiting.has(dop.op.id)} /> : null;
                 })}
               </ol>
             )}

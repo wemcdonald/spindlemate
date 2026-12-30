@@ -90,6 +90,8 @@ export interface UiLayoutState {
   hover: StepRef | undefined;
   /** plan step clicked on the bed: the plan card scrolls to it */
   selected: StepRef | undefined;
+  /** Review asked for this plan: its card scrolls its Run button into view, then clears this. */
+  shownPlan: string | undefined;
   paletteOpen: boolean;
   bedView: BedView;
   layers: Record<LayerId, boolean>;
@@ -227,6 +229,7 @@ export const useUi = create<UiLayoutState>(() => ({
   sheetOpen: false,
   hover: undefined,
   selected: undefined,
+  shownPlan: undefined,
   paletteOpen: false,
   copilotUnread: false,
   journalQuery: "",
@@ -333,6 +336,12 @@ export function setHover(ref: StepRef | undefined): void {
 export function selectStep(ref: StepRef | undefined): void {
   useUi.setState({ selected: ref });
   if (ref) revealPane("copilot");
+}
+
+/** Show a plan's card with its Run button, wherever the app is now (Review, a tapped notification). */
+export function showPlan(planId: string): void {
+  useUi.setState({ settingsOpen: false, paletteOpen: false, selected: undefined, shownPlan: planId });
+  revealPane("copilot");
 }
 
 export const sameStep = (a: StepRef | undefined, planId: string, step: number): boolean => a !== undefined && a.planId === planId && a.step === step;

@@ -333,7 +333,7 @@ const processPatchFields = {
         set: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe("Op fields to replace, e.g. {title}, {notes}, {checklist}, {file}, {passIf: [{label, expr}]}, {changes: [{target, expr, label}]}, {features}, {setupId}, {requires}, {setsOrigin: [\"x\", \"y\", \"z\"]} (Will sets the setup's work origin on these axes in this step). id and kind can't change."),
+          .describe("Op fields to replace, e.g. {title}, {notes}, {checklist}, {file}, {passIf: [{label, expr}]}, {changes: [{target, expr, label}]}, {features}, {setupId}, {requires}, {setsOrigin: [\"x\", \"y\", \"z\"]} (Will sets the setup's work origin on these axes in this step). id and kind can't change; the label (A1, B2, Step 3) comes from the step's place."),
         remove: z.boolean().optional().describe("Delete the step"),
       }),
     )
@@ -343,7 +343,7 @@ const processPatchFields = {
     .array(
       z.object({
         after: z.string().optional().describe("Op id the new step goes after; omit to put it first"),
-        op: z.record(z.string(), z.unknown()).describe("A whole op: id (new, unique), label, kind, title, setupId, requires, passIf, notes, and the kind's own fields (as process_get shows them)"),
+        op: z.record(z.string(), z.unknown()).describe("A whole op: id (new, unique), kind, title, setupId, requires, passIf, notes, and the kind's own fields (as process_get shows them)"),
       }),
     )
     .max(20)

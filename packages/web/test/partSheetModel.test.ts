@@ -109,7 +109,7 @@ describe("header and footer copy", () => {
     expect(g.programs.map((f) => f.path)).toEqual(["bracket-op1-profile.nc", "bracket-op2-face.nc", "bracket-op2-finish.nc", "probe-corner.nc"]);
     expect(g.models.map((f) => f.path)).toEqual(["bracket.step"]);
     expect(g.other).toEqual([]); // the README is shown as its own section
-    expect(fileFacts(g.programs[0]!)).toBe("T1 Ø6 flat, T3 Ø3 drill · G54 · 39 s · stock 80 × 60 × 8 (Makera header) · outside profile and two holes, side A.");
+    expect(fileFacts(g.programs[0]!)).toBe("T1 Ø6 flat, T3 Ø3 drill · G54 · 2 min · stock 80 × 60 × 8 (Makera header) · outside profile and two holes, side A.");
     expect(fileFacts(g.programs[3]!)).toMatch(/^probing only: 3 × G38.2 then G10 L20 P1 · becomes a probe step/);
     const lfs: ScannedFile = { path: "big.nc", kind: "gcode", tools: [], wcs: [], estimatedSec: undefined, stock: undefined, notes: ["large file stored in Git LFS, not fetched (48.0 MB)"] };
     expect(notFetched(lfs)).toBe(true);

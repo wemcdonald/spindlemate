@@ -1,14 +1,15 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Plan, Run } from "@spindlemate/protocol";
-import { useNow } from "../../live.ts";
+import { goToBlock, type Plan, type Run } from "@spindlemate/protocol";
+import { useMotionBlock, useNow } from "../../live.ts";
 import { stopAll } from "../../machine.ts";
-import { planActions } from "../../plans.ts";
+import { planActions, usePlanActive } from "../../plans.ts";
 import { useActiveRun, useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
-import { openTab, setPartDrawer, useUi } from "../../ui.ts";
+import { openPartView, openTab, setPartDrawer, useUi } from "../../ui.ts";
 import { send } from "../../ws.ts";
 import { FileChips, FileIcon, useLoaded, YouNext } from "../job/JobStrip.tsx";
 import { currentPiece, nextHumanStep, opSegments, type OpSegment } from "../job/jobInfo.ts";
+import { parkOffered } from "../job/park.ts";
 import { PartMenu } from "../job/PartMenu.tsx";
 import { RunFileButton } from "../job/RunFile.tsx";
 import { Popover, useEscape } from "./Popover.tsx";
@@ -54,8 +55,11 @@ function Segments({ segs, wide }: { segs: OpSegment[]; wide?: boolean }) {
   );
 }
 
-/** Where you are in the open Part: name, piece, setup, step k of n. Click to open the Part. */
-function PartContext({ partId, compact }: { partId: string; compact: boolean }) {
+/**
+ * Where you are in the open Part: name, piece, setup, step k of n. The name is the menu of Parts
+ * (switch, or close this one); the button beside it shows and hides this one's steps.
+ */
+function PartContext({ partId, onOpen }: { partId: string; /** phone: show the Part's own section */ onOpen?: (() => void) | undefined }) {
   const name = useProjectStore((s) => s.part?.name ?? s.parts.find((p) => p.id === partId)?.name);
   const active = useActiveRun();
   const run = active?.partId === partId ? active : undefined;
@@ -69,19 +73,15 @@ function PartContext({ partId, compact }: { partId: string; compact: boolean }) 
   const sub = run ? `piece ${currentPiece(run)} of ${run.quantity}${setupNo > 0 && process ? ` · setup ${setupNo} of ${process.setups.length}` : ""}` : "no run yet";
   return (
     <div className={`nb-part ${drawer ? "on" : ""}`}>
-      <button
-        className="nb-ptoggle"
-        aria-expanded={drawer}
-        aria-label={drawer ? "Collapse the Part view" : "Expand the Part view"}
-        title={drawer ? "Hide the Part" : `Show the Part: ${done} of ${segs.length} steps done`}
-        onClick={() => setPartDrawer(!drawer)}
-      >
+      <PartMenu className="nb-pmenu ghost" title="Switch to another Part, or close this one">
         <span className="nb-pn">
           <b>{name ?? "Part"}</b>
           <span>{sub}</span>
         </span>
-        {!compact && segs.length > 0 && <Segments segs={segs} />}
-        {!compact && cur && (
+      </PartMenu>
+      <div className="nb-where" title={segs.length > 0 ? `${done} of ${segs.length} steps done` : undefined}>
+        {segs.length > 0 && <Segments segs={segs} />}
+        {cur && (
           <span className="nb-step">
             <span>
               step {segs.indexOf(cur) + 1} of {segs.length}
@@ -91,21 +91,16 @@ function PartContext({ partId, compact }: { partId: string; compact: boolean }) 
             </b>
           </span>
         )}
-        <span className="nb-chev" aria-hidden="true">
-          {drawer ? "▴" : "▾"}
-        </span>
-      </button>
-      <button
-        className="ghost job-close"
-        aria-label="Close the Part"
-        title="Close the Part (back to plain files)"
-        onClick={() => {
-          setPartDrawer(false);
-          send({ type: "partOpen", partId: undefined });
-        }}
-      >
-        <Icon.close />
-      </button>
+      </div>
+      {onOpen ? (
+        <button className="small nb-steps" onClick={onOpen}>
+          Steps & details
+        </button>
+      ) : (
+        <button className="small nb-steps" aria-expanded={drawer} title={drawer ? "Hide the Part's steps (Esc)" : "Show the Part's steps, setups and runs above the bed"} onClick={() => setPartDrawer(!drawer)}>
+          {drawer ? "Hide steps" : "Steps & details"}
+        </button>
+      )}
     </div>
   );
 }
@@ -140,7 +135,7 @@ function Idle({ partId }: { partId: string | undefined }) {
     const next = run ? nextHumanStep(run, process, requests, Math.floor(now / 30000) * 30000) : undefined;
     return (
       <>
-        <div className="nb-now idle">{next ? <YouNext next={next} /> : <span className="dim small">{run ? "Nothing waiting for you" : "No run yet: open the Part to start one"}</span>}</div>
+        <div className="nb-now idle">{next ? <YouNext next={next} /> : <span className="dim small">{run ? "Nothing waiting for you" : "No run yet: start one in Steps & details, under Runs"}</span>}</div>
       </>
     );
   }
@@ -404,6 +399,32 @@ function SetAside() {
   );
 }
 
+/**
+ * A job just ended: offer to move the head out of the way. Never on its own; the button goes once
+ * the head has moved (parked, jogged, or the next job).
+ */
+function ParkButton() {
+  const phase = useStore((x) => x.job.phase);
+  const endedAt = useStore((x) => x.job.endedAt);
+  const status = useStore((x) => x.status);
+  const homed = useStore((x) => x.homed);
+  const motion = useMotionBlock();
+  const planActive = usePlanActive();
+  const now = useNow();
+  const endedAtSpot = useRef<{ endedAt: number; x: number; y: number } | undefined>(undefined);
+  const spot = status?.mpos;
+  const over = phase === "done" || phase === "aborted" || phase === "failed";
+  const ready = over && endedAt !== undefined && spot !== undefined && goToBlock({ state: status?.state, homed, jobActive: false }) === undefined;
+  if (ready && endedAtSpot.current?.endedAt !== endedAt) endedAtSpot.current = { endedAt, x: spot.x, y: spot.y };
+  const from = endedAtSpot.current;
+  if (!ready || !from || planActive || !parkOffered(from, spot, now)) return null;
+  return (
+    <button className="small nb-park" disabled={motion !== undefined} title={motion ?? "Raise Z, then move the head to the clearance position, out of the way of the work (M496.1)"} onClick={() => send({ type: "goTo", target: "park" })}>
+      Park the head
+    </button>
+  );
+}
+
 function DesktopBar() {
   const s = useStore();
   const partId = useProjectStore((x) => x.openPartId);
@@ -416,7 +437,7 @@ function DesktopBar() {
   const more = items.slice(1);
   return (
     <div ref={ref} className={`nowbar lvl-${top?.level ?? "idle"}`} role="region" aria-label="Now bar" aria-live={top?.level === "bad" ? "assertive" : "polite"}>
-      {partId !== undefined ? <PartContext partId={partId} compact={false} /> : top && hasParts ? <PartMenu label="Parts" className="ghost" /> : null}
+      {partId !== undefined ? <PartContext partId={partId} /> : top && hasParts ? <PartMenu label="Parts" className="ghost" /> : null}
       {top ? (
         <>
           <span className="ic" aria-hidden="true">
@@ -438,6 +459,7 @@ function DesktopBar() {
           {open ? "Hide" : `${more.length} more waiting`} {open ? "▴" : "▾"}
         </button>
       )}
+      <ParkButton />
       <SetAside />
       {open && more.length > 0 && <MoreList items={more} />}
     </div>
@@ -489,6 +511,7 @@ function PhoneBar({ rail }: { rail: boolean }) {
           Read
         </button>
       )}
+      {!top && <ParkButton />}
       <SuggestionsBulb onlyWhenAny />
       {!rail && <StopButton className="lstop" />}
       <PhoneMenu />
@@ -506,7 +529,15 @@ function PhoneBar({ rail }: { rail: boolean }) {
               <ActionButton key={a.label} a={a} />
             ))}
           </div>
-          {partId !== undefined && <PartContext partId={partId} compact={false} />}
+          {partId !== undefined && (
+            <PartContext
+              partId={partId}
+              onOpen={() => {
+                setOpen(false);
+                openPartView();
+              }}
+            />
+          )}
           {more.length > 0 && (
             <>
               <span className="lbl">Also waiting</span>
@@ -514,6 +545,7 @@ function PhoneBar({ rail }: { rail: boolean }) {
             </>
           )}
           <div className="nb-acts">
+            <ParkButton />
             <SetAside />
           </div>
         </div>

@@ -4,6 +4,8 @@ import { parseProcessYaml, processToYaml } from "../src/projects/process.js";
 import { saveProcessChecked } from "../src/projects/processSave.js";
 import { rig, type Rig } from "./support/scripted.js";
 import { FakeJobs, projectsRig, type ProjectsRig } from "./support/projects.js";
+import { firstToolChange } from "../src/toolChange.js";
+import type { RunEngineDeps } from "../src/projects/runs.js";
 
 /**
  * A step that has Will set the setup's work origin (setsOrigin): the Now bar request says which
@@ -30,7 +32,7 @@ interface T extends Rig, ProjectsRig {
   processId: string;
 }
 
-async function setup(files: Record<string, string> = {}): Promise<T> {
+async function setup(files: Record<string, string> = {}, accessories?: RunEngineDeps["accessories"]): Promise<T> {
   const r = rig({});
   cleanups.push(r.cleanup);
   const jobs = new FakeJobs(r.library);
@@ -43,7 +45,7 @@ async function setup(files: Record<string, string> = {}): Promise<T> {
     },
     homed: true as boolean | undefined,
   };
-  const pr = projectsRig({ store: r.store, plans: r.plans, jobs, library: r.library, machine });
+  const pr = projectsRig({ store: r.store, plans: r.plans, jobs, library: r.library, machine, ...(accessories ? { accessories } : {}) });
   cleanups.push(pr.cleanup);
   const part = await pr.projects.parts.create("board");
   await pr.projects.parts.commitFiles(part.id, { "process.yaml": PROCESS, "gcode/iso.nc": "G54\nG0 X1 Y1\nG1 Z-0.1 F100\nM2\n", ...files }, "test process");
@@ -87,6 +89,68 @@ describe("work origin steps", () => {
     set(t, ["G54.Z"], "G10 L20 P0 Z0");
     const after = await t.projects.runs.checkOp(run.id, 1, "op20");
     expect(after.warnings.join(" ")).not.toMatch(/hasn't been set on this piece/);
+  });
+
+  it("asks about an unset origin once per piece, not at every cut", async () => {
+    const two = `${PROCESS}  - { id: op30, title: Drill, kind: cut, setup: bottom, file: gcode/iso.nc }\n`;
+    const t = await setup({ "process.yaml": two });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    await t.projects.runs.checklistDone(run.id, 1, "op10");
+    const unset = async (op: string) => (await t.projects.runs.checkOp(run.id, 1, op)).warnings.some((w) => /hasn't been set on this piece/.test(w));
+    expect(await unset("op20")).toBe(true);
+    await expect(t.projects.runs.startOp(run.id, 1, "op20", "ui")).rejects.toThrow(/Check first/);
+    await t.projects.runs.startOp(run.id, 1, "op20", "ui", { acknowledge: true });
+    expect(await unset("op30")).toBe(false);
+    // Z set since, X and Y still old: that's a different question
+    await new Promise((r) => setTimeout(r, 5));
+    set(t, ["G54.X"], "G10 L20 P0 X0");
+    expect(await unset("op30")).toBe(true);
+  });
+
+  it("a tool the file changes to itself isn't a warning: it says the machine will ask for it", async () => {
+    const t = await setup({
+      "process.yaml": PROCESS.replace("setup: bottom, file: gcode/iso.nc", "setup: bottom, requires: [{ tool: 5 }], file: gcode/iso.nc"),
+      "gcode/iso.nc": "(T7 first)\nG54\nM6 T5\nG0 X1 Y1\nG1 Z-0.1 F100\nM2\n",
+    });
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    set(t, ["G54.X", "G54.Y", "G54.Z"]);
+    await t.projects.runs.checklistDone(run.id, 1, "op10");
+    const req = (): HumanRequest | undefined => t.projects.runs.requests().find((r) => r.runId === run.id);
+    expect(req()).toMatchObject({ kind: "start_op", warnings: [], note: "After Start, the machine stops and asks for T5." });
+    t.ms.tool.tool = 5;
+    expect(req()).toMatchObject({ warnings: [], note: "T5 stays in." });
+  });
+
+  it("finds the tool a file asks for before it cuts", () => {
+    expect(firstToolChange(["G0 X1", "T3 M06"])).toBe(3);
+    expect(firstToolChange(["M6T9999"])).toBe(9999);
+    expect(firstToolChange(["G1 X1", "M6 T3"])).toBeUndefined(); // it cuts with the old tool first
+    expect(firstToolChange(["; M6 T3", "(M6 T4)", "M60 T1", "G10 L20 P0"])).toBeUndefined();
+  });
+
+  it("a vacuum bed step warns while the suction is off, once, and again after an alarm", async () => {
+    let suction: boolean | undefined = false;
+    const t = await setup(
+      { "process.yaml": PROCESS.replace("wcs: G54 }", "wcs: G54, fixture: vacuum_bed }") },
+      { state: () => ({ suction, autoVacuum: false, autoBlow: false, autoBedClean: false, probeLaser: false }), ask: async () => undefined },
+    );
+    const run = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined });
+    await t.projects.runs.startRun(run.id);
+    set(t, ["G54.X", "G54.Y", "G54.Z"]);
+    await t.projects.runs.checklistDone(run.id, 1, "op10");
+    const req = (): HumanRequest | undefined => t.projects.runs.requests().find((r) => r.runId === run.id);
+    expect(req()).toMatchObject({ kind: "start_op", suctionOff: true, warnings: [expect.stringMatching(/^Suction is off, and Board bottom is held on the vacuum bed/)] });
+    suction = true;
+    expect(req()).toMatchObject({ suctionOff: undefined, warnings: [] });
+    suction = undefined; // not reported yet: nothing to say
+    expect(req()).toMatchObject({ warnings: [] });
+    suction = false; // it was on, and went off
+    expect(req()).toMatchObject({ suctionOff: true });
+    // a pump on its own switch: Will starts anyway, and it isn't asked again
+    await t.projects.runs.gotoOp(run.id, 1, "op20", "ui", { acknowledge: true });
+    expect(req()).toMatchObject({ suctionOff: undefined, warnings: [] });
   });
 
   it("no zeroing step in the setup (a fixed fixture): no origin warning", async () => {

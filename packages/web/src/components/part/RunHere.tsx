@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Op, OpRecord, Process, Run, Setup } from "@spindlemate/protocol";
+import { stepInText, type Op, type OpRecord, type Process, type Run, type Setup } from "@spindlemate/protocol";
 import { opCheckKey, useProjectStore } from "../../projectStore.ts";
 import { showPartSection } from "../../ui.ts";
 import { send } from "../../ws.ts";
@@ -278,7 +278,7 @@ export function RunStepButton({ op, process, disabled }: { op: Op; process: Proc
   const run = useOpenRun(process);
   return (
     <>
-      <button ref={btn} className="ghost small rh-run" aria-label={`Run step ${op.label}: ${op.title}`} disabled={disabled !== undefined} title={disabled ?? `Run ${op.title}${run ? ` in "${run.name}"` : " in a short run"}`} onClick={() => setOpen(!open)}>
+      <button ref={btn} className="ghost small rh-run" aria-label={`Run ${stepInText(op.label)}: ${op.title}`} disabled={disabled !== undefined} title={disabled ?? `Run ${op.title}${run ? ` in "${run.name}"` : " in a short run"}`} onClick={() => setOpen(!open)}>
         ▶ Run
       </button>
       <Popover anchor={btn} open={open} onClose={() => setOpen(false)} label={`Run ${op.title}`} className="rhpop" align="end" arrow>

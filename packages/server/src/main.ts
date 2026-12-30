@@ -18,7 +18,7 @@ import { CodeAsks, copilotCodeTools, registerCodeAsks } from "./projects/codeToo
 import { copilotJobFileTools, mcpJobFileTools, registerJobFiles } from "./jobFilesPlugin.js";
 import { Auth } from "./auth.js";
 import { CameraBroker, DEFAULT_BROKER_OPTIONS, socketFactoryFor, Z1CameraSource } from "./camera.js";
-import { AI_PROVIDERS, escapePath, parseFileList, parseProbeLine } from "@spindlemate/protocol";
+import { accessoryState, AI_PROVIDERS, escapePath, parseFileList, parseProbeLine } from "@spindlemate/protocol";
 import { PlanService } from "./plans.js";
 import { waitForQuiet } from "./shutdown.js";
 import { safetyClassifier } from "./classifier.js";
@@ -134,6 +134,20 @@ const readWcs = async (wcs: WcsSlot) => {
   const v = o.wcs[wcs];
   return v ? { x: v.x, y: v.y, z: v.z } : undefined;
 };
+/** Ask for a diagnose report (suction, probe laser) and wait for it, a second at most. */
+async function freshDiagnose(d: typeof driver): Promise<void> {
+  if (d.connection !== "connected") return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(t);
+      d.off("diagnose", done);
+      resolve();
+    };
+    const t = setTimeout(done, 1000);
+    d.on("diagnose", done);
+    d.command("diagnose", "server").catch(done);
+  });
+}
 let copilotRef: Copilot | undefined;
 const partsDir = env["PARTS_DIR"] ?? fileURLToPath(new URL("../../../data/parts", import.meta.url));
 const projects = createProjects({
@@ -147,7 +161,14 @@ const projects = createProjects({
   readWcs,
   wcsZShift: (wcs) => machineState.wcsZShift(wcs),
   readOffsets: () => driver.readOffsets("server"),
-  onStatus: (fn) => driver.on("status", fn),
+  onStatus: (fn) => {
+    driver.on("status", fn);
+    driver.on("diagnose", fn);
+  },
+  accessories: {
+    state: () => accessoryState(driver.lastStatus, driver.lastDiagnose),
+    ask: () => freshDiagnose(driver),
+  },
   aiMarksSteps: () => settings.get("features").aiMarksSteps,
   ...(env["AI_LOCK_IDLE_MS"] ? { aiLockIdleMs: Number(env["AI_LOCK_IDLE_MS"]) } : {}),
   copilot: {

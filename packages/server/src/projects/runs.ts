@@ -57,9 +57,10 @@ import { buildRoutine, type RoutineParams } from "../routines.js";
 import { ROUTINE_IDS, ROUTINE_SCHEMAS, isRoutine } from "./routineParams.js";
 import { sanitizeName } from "../library.js";
 import { evaluate, ExprError, fillTemplate, fmtNum, refsOf, scopeOf, templateExprs, type Scope } from "./expr.js";
-import { storedSlot, valueLabel, workOriginName, zRebasedText } from "@spindlemate/protocol";
+import { storedSlot, valueLabel, workOriginName, zRebasedText, type AccessoryState } from "@spindlemate/protocol";
 import { opWritesWcs, type ProcessVersions } from "./process.js";
 import { OriginLog } from "./originLog.js";
+import { firstToolChange, toolWords } from "../toolChange.js";
 import type { ActiveFileUse } from "./parts.js";
 import { OpenTopics, type NoticeEvents, type NoticeLevel } from "../notices.js";
 
@@ -139,6 +140,8 @@ export interface RunEngineDeps {
   preflight?: Preflight;
   /** Subscribe to machine status ticks (live requirement checks). */
   onStatus?: (fn: () => void) => void;
+  /** Suction and the other helpers as last reported, and a way to ask the machine for them now (the suction isn't in the status line). */
+  accessories?: { state(): AccessoryState; ask(): Promise<void> };
   /** Min interval between live request refreshes. Default 250 ms. */
   refreshMs?: number;
   /** Agents mark steps themselves (Settings → Features); false or missing: they ask in the Now bar. */
@@ -378,6 +381,11 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   private lastMachineSetup: { processId: string; setupId: string; name: string } | undefined;
   /** Cuts whose setup's work origin read 0 when last checked: the warning text, by op key. */
   private originUnset = new Map<string, string>();
+  /** The tool a cut's file asks for before it cuts (undefined: it doesn't), by process version and step. */
+  private fileTools = new Map<string, number | undefined>();
+  /** Will started a vacuum bed step with the suction reading off (a pump on its own switch): don't ask again until an alarm, or the suction is seen on. */
+  private suctionOk = false;
+  private lastState: MachineStatus["state"] | undefined;
   private chains = new Map<string, Promise<unknown>>();
   private lastRequests = "";
   private refreshTimer: NodeJS.Timeout | undefined;
@@ -434,6 +442,12 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     deps.jobs.on("job", (j) => this.onJob(j));
     deps.onStatus?.(() => {
       this.checkUnseenJob();
+      const state = deps.machine.lastStatus?.state;
+      if (state !== this.lastState) {
+        this.lastState = state;
+        if (state === "Alarm") this.suctionOk = false; // an e-stop or alarm turns the suction off
+        if (state === "Idle") this.askSuction();
+      }
       this.scheduleRefresh();
     });
     for (const run of this.runs.values()) void this.serial(run.id, () => this.ensureCursor(run));
@@ -959,7 +973,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       if (peek.op.kind === "cut" && by !== "ui") throw new Error(`Only a person starts a cut. Ask Will to press Start for ${peek.op.label} (${peek.op.title}).`);
       const atCur = run.status === "active" && run.cursor?.piece === piece && run.cursor.opId === opId;
       if (atCur && !["pending", "ready", "blocked"].includes(peek.rec.status)) throw new Error(`${peek.op.label} is ${peek.rec.status}`);
-      await this.checkOrigin(peek);
+      await Promise.all([this.checkOrigin(peek), this.checkFileTool(peek), this.checkSuction(peek)]);
       const warnings = this.warningsSync(peek);
       if (warnings.length && (by !== "ui" || opts.acknowledge !== true)) {
         if (by !== "ui") throw new Error(`Will needs to confirm ${peek.op.label} on piece ${piece} first: ${warnings.join(" ")} Ask Will to start it in the UI.`);
@@ -967,6 +981,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       }
       if (!atCur) await this.moveTo(run, piece, opId, by);
       const c = this.atCursor(runId, piece, opId);
+      this.accepted(c);
       if (!["pending", "ready", "blocked"].includes(c.rec.status)) throw new Error(`${c.op.label} is ${c.rec.status}`);
       const blocked = await this.blockedBy(c);
       if (blocked.length) throw new Error(`Can't start ${c.op.label}: ${blocked.join("; ")}`);
@@ -993,7 +1008,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
   checkOp(runId: string, piece: number, opId: string): Promise<{ warnings: string[]; blockedBy: string[] }> {
     return this.serial(runId, async () => {
       const c = this.peek(runId, piece, opId);
-      await this.checkOrigin(c);
+      await Promise.all([this.checkOrigin(c), this.checkFileTool(c), this.checkSuction(c)]);
       const atCur = c.run.cursor?.piece === piece && c.run.cursor.opId === opId;
       // a step moved to gets its preflight then; don't report "preflight is running" before that
       const blockedBy = MACHINE_OPS.has(c.op.kind) ? this.blockedSync(c).filter((b) => atCur || !/^Preflight/.test(b)) : [];
@@ -1010,12 +1025,13 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     return this.serial(runId, async () => {
       const run = this.mustOpen(runId);
       const c = this.peek(runId, piece, opId);
-      await this.checkOrigin(c);
+      await Promise.all([this.checkOrigin(c), this.checkFileTool(c), this.checkSuction(c)]);
       const warnings = this.warningsSync(c);
       if (warnings.length && (by !== "ui" || opts.acknowledge !== true)) {
         if (by !== "ui") throw new Error(`Will needs to confirm moving to ${c.op.label} on piece ${piece}: ${warnings.join(" ")}`);
         throw new Error(`Check first: ${warnings.join(" ")}`);
       }
+      this.accepted(c);
       await this.moveTo(run, piece, opId, by);
     });
   }
@@ -1301,6 +1317,8 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     }
     // Per-op preparation that may need recomputing (after restart / retry).
     if (c.op.kind === "cut" && !this.preflights.has(c.key) && ["ready", "blocked"].includes(c.rec.status)) await this.runPreflight(c as Ctx & { op: CutOp });
+    await this.checkFileTool(c);
+    this.askSuction();
     if (c.op.kind === "adjust" && c.rec.status === "awaiting_human" && !this.adjusts.has(c.key)) {
       try {
         this.adjusts.set(c.key, await this.prepareAdjust(c, c.op.changes, "op", undefined));
@@ -1321,7 +1339,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     }
     if (r.status === "ready" || r.status === "blocked" || r.status === "pending") {
       if (!MACHINE_OPS.has(c.op.kind)) return undefined;
-      return { kind: "start_op", ...base, title: `${c.op.label}: ${c.op.title}`, blockedBy: this.blockedSync(c), warnings: this.warningsSync(c) };
+      return { kind: "start_op", ...base, title: `${c.op.label}: ${c.op.title}`, blockedBy: this.blockedSync(c), warnings: this.warningsSync(c), note: this.startNote(c), suctionOff: this.suctionOff(c) || undefined };
     }
     if (r.status !== "awaiting_human") return undefined;
     switch (c.op.kind) {
@@ -1389,10 +1407,12 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
         return this.deps.machine.homed === true ? undefined : "Machine is not homed";
       case "tool": {
         const cur = ms?.tool?.tool ?? st?.tool?.number;
-        return cur === req.tool ? undefined : `Needs T${req.tool}; the active tool is ${cur === undefined ? "unknown" : `T${cur}`}`;
+        // the file changes to it itself: the machine stops and asks (startNote says so)
+        return cur === req.tool || this.asksFor(c) === req.tool ? undefined : `Needs T${req.tool}; the active tool is ${cur === undefined ? "unknown" : `T${cur}`}`;
       }
       case "probe_registered": {
         const p = ms?.probe;
+        if (this.asksFor(c) === (req.probe === "3d" ? 9999 : 0) && !(p?.registered && p.which === req.probe)) return undefined; // the step puts it in itself
         const name = req.probe === "3d" ? "3D probe" : "wired probe";
         if (!p?.registered) return `The ${name} is not the registered active tool (active tool ${ms?.tool?.tool ?? st?.tool?.number ?? "unknown"}); register it before probing`;
         if (p.which !== undefined && p.which !== req.probe) return `Needs the ${name}, but the ${p.which === "3d" ? "3D probe" : "wired probe"} is registered`;
@@ -1409,7 +1429,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       }
       case "op_passed": {
         const r = c.trav.ops.find((x) => x.opId === req.op);
-        return r && (r.status === "passed" || r.status === "overridden") ? undefined : `${req.op} has not passed on piece ${c.trav.pieceNo}`;
+        return r && (r.status === "passed" || r.status === "overridden") ? undefined : `${c.proc.ops.find((o) => o.id === req.op)?.label ?? req.op} has not passed on piece ${c.trav.pieceNo}`;
       }
     }
   }
@@ -2005,10 +2025,11 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
       const mounted = proc.ops.slice(0, idx).some((o) => o.setupId === c.setup!.id && FINISHED.has(c.trav.ops.find((x) => x.opId === o.id)?.status ?? "pending"));
       if (!atCur || !mounted) w.push(`The last machine step was in ${this.lastMachineSetup.name}; this one is in ${c.setup.name}. Is that setup on the machine?`);
     }
+    if (this.suctionOff(c)) w.push(`Suction is off, and ${c.setup?.name ?? "this setup"} is held on the vacuum bed. Turn it on before starting.`);
     const origin = this.originUnset.get(c.key);
     if (origin) w.push(origin);
     const notSet = c.op.kind === "cut" ? this.originNotSet(c, idx) : undefined;
-    if (notSet) w.push(notSet);
+    if (notSet && c.trav.keptOrigins?.[c.setup?.id ?? ""] !== notSet.key) w.push(notSet.text);
     // A cut's preflight warnings (a file that plunges onto the tool setter, a WCS it doesn't own) are acknowledged at Start.
     if (c.op.kind === "cut") for (const x of this.preflights.get(c.key)?.warnings ?? []) w.push(/[.!?]$/.test(x) ? x : `${x}.`);
     return w;
@@ -2026,7 +2047,7 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
    * zeroes it, an adjust), each of those axes must have been set since this setup began on this
    * piece. Otherwise the cut would run on an old zero (another board's, yesterday's).
    */
-  private originNotSet(c: Ctx, idx: number): string | undefined {
+  private originNotSet(c: Ctx, idx: number): { text: string; key: string } | undefined {
     const setup = c.setup;
     if (!setup) return undefined;
     const own = c.proc.ops.filter((o) => o.setupId === setup.id);
@@ -2050,7 +2071,77 @@ export class RunEngine extends EventEmitter<RunEngineEvents> {
     const groups = new Map<string, OriginAxis[]>();
     for (const a of missing) groups.set(when(last[a]), [...(groups.get(when(last[a])) ?? []), a]);
     const parts = [...groups].map(([w, as]) => `${as.map((a) => a.toUpperCase()).join(" and ")} ${w}`);
-    return `${workOriginName(setup.wcs)} (${setup.wcs}), the zero for ${setup.name}, hasn't been set on this piece: ${parts.join("; ")}. Set it before cutting, or this cut runs on that old zero.`;
+    return {
+      text: `${workOriginName(setup.wcs)} (${setup.wcs}), the zero for ${setup.name}, hasn't been set on this piece: ${parts.join("; ")}. Set it before cutting, or this cut runs on that old zero.`,
+      key: `${setup.wcs} ${missing.map((a) => `${a}@${last[a] ?? "never"}`).join(" ")}`,
+    };
+  }
+
+  /** Will started (or moved to) this step with its warnings shown: remember the ones that would only repeat. */
+  private accepted(c: Ctx): void {
+    const notSet = c.op.kind === "cut" ? this.originNotSet(c, c.proc.ops.findIndex((o) => o.id === c.op.id)) : undefined;
+    if (notSet && c.setup) c.trav.keptOrigins = { ...c.trav.keptOrigins, [c.setup.id]: notSet.key };
+    if (this.suctionOff(c)) this.suctionOk = true;
+  }
+
+  /** What right after Start needs Will: a tool change the file or the probe plan makes itself. */
+  private startNote(c: Ctx): string | undefined {
+    const asks = this.asksFor(c);
+    if (asks === undefined) return undefined;
+    const cur = this.deps.machineState()?.tool?.tool ?? this.deps.machine.lastStatus?.tool?.number;
+    return cur === asks ? `${asks > 0 && asks < 8888 ? `T${asks}` : toolWords(asks).replace(/^t/, "T")} stays in.` : `After Start, the machine stops and asks for ${toolWords(asks)}.`;
+  }
+
+  /** The tool a step changes to before it cuts or probes anything (undefined: it uses what's in). */
+  private asksFor(c: Ctx): number | undefined {
+    if (c.op.kind === "cut") return this.fileTools.get(this.fileToolKey(c));
+    const plan = c.op.kind === "probe" ? c.op.plan : c.op.kind === "align" ? c.op.measure.plan : undefined;
+    return plan ? firstToolChange(plan.steps.flatMap((s) => s.gcode)) : undefined;
+  }
+
+  private fileToolKey(c: Ctx): string {
+    return `${c.run.processId}|${c.run.processVersion}|${c.op.id}`;
+  }
+
+  /** Read which tool a cut's file asks for first (the committed file never changes for a process version, so once). */
+  private async checkFileTool(c: Ctx): Promise<void> {
+    if (c.op.kind !== "cut" || this.fileTools.has(this.fileToolKey(c))) return;
+    try {
+      const text = (await this.fileBytes(c as Ctx & { op: CutOp })).toString("utf8");
+      this.fileTools.set(this.fileToolKey(c), firstToolChange(text.split(/\r?\n/)));
+    } catch {
+      /* the preflight says why the file can't be read */
+    }
+  }
+
+  /** A machine step on the vacuum bed, with the suction known to be off and nothing that turns it on. */
+  private suctionOff(c: Ctx): boolean {
+    if (!this.onVacuum(c)) return false;
+    const a = this.deps.accessories?.state();
+    if (a?.suction === true) this.suctionOk = false; // it's in use from here: say so if it goes off
+    return a?.suction === false && a.autoVacuum !== true && !this.suctionOk;
+  }
+
+  private onVacuum(c: Ctx): boolean {
+    return MACHINE_OPS.has(c.op.kind) && /vacuum|suction/i.test(c.setup?.fixtureId ?? "");
+  }
+
+  private async checkSuction(c: Ctx): Promise<void> {
+    if (this.onVacuum(c)) await this.deps.accessories?.ask().catch(() => undefined);
+  }
+
+  /** The step waiting for Start is on the vacuum bed: ask the machine for the suction (it only reports it on request). */
+  private askSuction(): void {
+    if (!this.deps.accessories) return;
+    for (const run of this.runs.values()) {
+      if (run.status !== "active" || !run.cursor) continue;
+      try {
+        const c = this.ctx(run.id, run.cursor.piece, run.cursor.opId);
+        if (["ready", "blocked"].includes(c.rec.status) && this.onVacuum(c)) return void this.checkSuction(c).then(() => this.scheduleRefresh());
+      } catch {
+        /* process missing */
+      }
+    }
   }
 
   /**

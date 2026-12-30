@@ -648,6 +648,8 @@ useProjectStore.subscribe((s, prev) => {
   forgetDraftEdits(saved.draftId);
   if (shownDraftId() !== saved.draftId) return;
   openDraftSheet(undefined);
+  // a run going on in another Part keeps the screen; the server's notice says where the new Part is
+  if (Object.values(s.runs).some((r) => r.status === "active" && r.partId !== saved.partId)) return;
   if (s.openPartId !== saved.partId) send({ type: "partOpen", partId: saved.partId });
   showStepsWhenOpen(saved.partId);
 });

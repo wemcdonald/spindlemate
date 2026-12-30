@@ -206,8 +206,13 @@ export function storedSlot(from: string): { slot: string; axis: "X" | "Y" | "Z" 
 
 interface OpBase {
   id: string;
-  /** "Op 10", "Op 20" style label shown on chips. */
+  /**
+   * The step's number, by where it is: "A1", "A2", "B1" (setup letter, count in that setup), or
+   * "Step 1" when there is one setup. Worked out by `withStepLabels`, never saved.
+   */
   label: string;
+  /** The `label:` the Part's file gives the step, when it has one (older notes may use it). Kept in the file, not shown. */
+  savedLabel?: string | undefined;
   title: string;
   kind: OpKind;
   setupId: string | undefined;
@@ -310,6 +315,43 @@ export interface Process {
   ops: Op[];
 }
 
+/** 0 → "A", 1 → "B", … (after "Z": "S27"). */
+export function setupLetter(index: number): string {
+  return index < 26 ? String.fromCharCode(65 + index) : `S${index + 1}.`;
+}
+
+/**
+ * Number the steps by where they are, the one name every screen, notification and copilot tool
+ * uses. Several setups: the setup's letter and the count inside it (A1, A2, B1); the count goes on
+ * if a setup comes back later. One setup: "Step 1", "Step 2". A step in no setup, among several:
+ * "Bench 1". The ids (op10) stay as they are: expressions and run records use those.
+ */
+export function withStepLabels<P extends { setups: readonly { id: string }[]; ops: readonly { setupId: string | undefined; label: string }[] }>(p: P): P {
+  const several = p.setups.length > 1;
+  const letters = new Map(p.setups.map((s, i) => [s.id, setupLetter(i)] as const));
+  const counts = new Map<string, number>();
+  let changed = false;
+  const ops = p.ops.map((op, i) => {
+    let label = `Step ${i + 1}`;
+    if (several) {
+      const group = (op.setupId !== undefined && letters.get(op.setupId)) || "Bench ";
+      const n = (counts.get(group) ?? 0) + 1;
+      counts.set(group, n);
+      label = `${group}${n}`;
+    }
+    if (op.label === label) return op;
+    changed = true;
+    return { ...op, label };
+  });
+  return changed ? { ...p, ops } : p;
+}
+
+/** The label where the column already says "step": "A3" as it is, "Step 3" and "Bench 3" as "3". */
+export const shortStepLabel = (label: string): string => label.replace(/^(?:Step|Bench) /, "");
+
+/** The label inside a sentence: "step 3", "A3". */
+export const stepInText = (label: string): string => label.replace(/^(Step|Bench) /, (_m, w: string) => `${w.toLowerCase()} `);
+
 // ---------------------------------------------------------------------------
 // Run, piece, traveler
 // ---------------------------------------------------------------------------
@@ -350,6 +392,11 @@ export interface Traveler {
   status: "pending" | "in_progress" | "done" | "scrapped";
   ops: OpRecord[];
   notes: string[];
+  /**
+   * Origins Will chose to cut on although they weren't set on this piece, by setup id: which axes and
+   * when each was last set. The same warning isn't asked again on this piece until that changes.
+   */
+  keptOrigins?: Record<string, string> | undefined;
 }
 
 export type RunStatus = "draft" | "active" | "paused" | "done" | "aborted";
@@ -380,8 +427,12 @@ export interface Run {
 
 /** What the UI's attention strip / process bar should ask right now. */
 export type HumanRequest =
-  /** blockedBy: why it can't start. warnings: what to check first (Start asks to confirm them). */
-  | { kind: "start_op"; runId: string; piece: number; opId: string; title: string; blockedBy: string[]; warnings: string[] }
+  /**
+   * blockedBy: why it can't start. warnings: what to check first (Start asks to confirm them).
+   * note: what happens right after Start that needs Will ("The machine stops first and asks for T1").
+   * suctionOff: the setup is on the vacuum bed and the suction is off (one of the warnings; offer to turn it on).
+   */
+  | { kind: "start_op"; runId: string; piece: number; opId: string; title: string; blockedBy: string[]; warnings: string[]; note?: string | undefined; suctionOff?: boolean | undefined }
   | { kind: "checklist"; runId: string; piece: number; opId: string; items: string[]; origin?: OriginNeed | undefined }
   | { kind: "measure"; runId: string; piece: number; opId: string; features: ExpectedFeature[] }
   | { kind: "approve_adjust"; runId: string; piece: number; opId: string; diff: OffsetDiff[] }

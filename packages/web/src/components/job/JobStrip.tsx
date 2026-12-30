@@ -240,7 +240,7 @@ export function JobStrip() {
   return partId !== undefined ? <PartStrip partId={partId} /> : <PlainStrip />;
 }
 
-/** The expanded strip: an overlay over the top of the bed with the Part view. */
+/** The open Part's view, docked above the bed (the bed gives up the room; nothing is covered). */
 export function PartDrawer() {
   const open = useUi((s) => s.partDrawer);
   const partOpen = useProjectStore((s) => s.openPartId !== undefined);
@@ -252,12 +252,8 @@ export function PartDrawer() {
   return (
     <div className="part-drawer" role="region" aria-label="Part view">
       <div className="drawer-body">
-        <PartView key={ps?.n ?? 0} section={ps?.section} />
+        <PartView key={ps?.n ?? 0} section={ps?.section} onClose={() => setPartDrawer(false)} />
       </div>
-      <button className="drawer-close" aria-label="Collapse the Part view" title="Collapse (Esc)" onClick={() => setPartDrawer(false)}>
-        <Icon.collapseDown />
-        Collapse
-      </button>
     </div>
   );
 }

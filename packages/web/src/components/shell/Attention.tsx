@@ -3,12 +3,14 @@ import { RECOVERY_TEXT, alarmInfo, jobTimeLeft, type HumanRequest } from "@spind
 import { isPlanActive, planActions } from "../../plans.ts";
 import { useProjectStore } from "../../projectStore.ts";
 import { useStore, type UiState } from "../../store.ts";
-import { openPartView, revealPane, selectStep } from "../../ui.ts";
+import { openPartView, revealPane, selectStep, showPlan } from "../../ui.ts";
+import { handStops, stopsText } from "../copilot/handStops.ts";
+import { probeNeed } from "../copilot/probeNeed.ts";
 import { hms } from "../../util.ts";
-import { toolName, waitingFor } from "../../tools.ts";
+import { activeTool, toolName, waitingFor } from "../../tools.ts";
 import { send } from "../../ws.ts";
 import { axesWords, probeZeroZ, zeroOrigin } from "../../origin.ts";
-import { workOriginName, type OriginNeed } from "@spindlemate/protocol";
+import { accessoryCommand, workOriginName, type OriginNeed } from "@spindlemate/protocol";
 
 export interface Action {
   label: string;
@@ -74,15 +76,27 @@ function originNote(o: OriginNeed): string {
  * A checklist step that sets its setup's work origin: buttons that write that origin (selecting it
  * first), for the axes not set yet; Done asks first while any are missing.
  */
+/** Why another probe can't start now: a plan is open (its own question is in the Now bar above this one). */
+function planOpen(): string | undefined {
+  const p = Object.values(useStore.getState().plans).find(isPlanActive);
+  return p ? `"${p.title}" is ${p.status === "paused" ? "waiting for you" : "running"}` : undefined;
+}
+
 function originActions(o: OriginNeed, done: () => void): Action[] {
   const missing = o.axes.filter((a) => !o.set.includes(a));
   const active = useStore.getState().activeWcs;
   const xy = missing.filter((a) => a !== "z");
   const out: Action[] = [];
   if (xy.length) out.push({ label: `Set ${o.wcs} ${axesWords(xy)} here`, kind: "primary", confirm: true, run: () => zeroOrigin(o.wcs, xy, active) });
-  if (missing.includes("z")) out.push({ label: `Probe Z (sets ${o.wcs} Z0)`, kind: xy.length ? "plain" : "primary", run: () => probeZeroZ(o.wcs) });
+  if (missing.includes("z")) out.push({ label: `Probe Z (sets ${o.wcs} Z0)`, kind: xy.length ? "plain" : "primary", run: () => probeZeroZ(o.wcs), disabled: planOpen() });
   out.push(missing.length ? { label: `Done without ${o.wcs} ${missing.map((a) => a.toUpperCase()).join(" ")}`, kind: "plain", confirm: true, run: done } : { label: "Done", kind: "primary", run: done });
   return out;
+}
+
+/** Suction is only in the diagnose report, so ask for one after: the step's warning goes when it says on. */
+function turnSuctionOn(): void {
+  send({ type: "command", line: accessoryCommand("suction", true) });
+  send({ type: "diagnose" });
 }
 
 function humanItemBody(r: HumanRequest, i: number): AttentionItem {
@@ -97,10 +111,12 @@ function humanItemBody(r: HumanRequest, i: number): AttentionItem {
         read: r.warnings.length > 0,
         title: `Piece ${r.piece}: start ${r.title}`,
         detail: r.blockedBy.length ? `Blocked: ${r.blockedBy.join("; ")}` : r.warnings.length ? `Check first: ${r.warnings.join("; ")}` : undefined,
+        note: r.note,
         actions: [
+          ...(r.suctionOff ? [{ label: "Turn suction on", kind: "primary" as const, run: turnSuctionOn }] : []),
           {
             label: r.warnings.length ? "Start anyway" : "Start",
-            kind: "primary",
+            kind: r.suctionOff ? "plain" : "primary",
             run: () => send({ type: "opStart", ...at, acknowledge: r.warnings.length ? true : undefined }),
             disabled: r.blockedBy.length ? r.blockedBy.join("; ") : undefined,
           },
@@ -327,18 +343,26 @@ export function attentionItems(s: UiState): AttentionItem[] {
       ],
     });
   }
+  const busyNow = plans.some(isPlanActive) || jobActive || job.phase === "paused" || job.phase === "toolchange";
   for (const p of plans.filter((x) => x.status === "proposed")) {
     const age = Date.now() - p.createdAt;
+    const tool = activeTool(st, s.toolState?.tool);
+    const stops = handStops(p.steps, tool);
+    // Nothing in it asks and its probe is in: one press runs it. Anything to read first is on the card.
+    const probeOk = s.probeState === undefined || probeNeed(p.steps, tool, s.probeState, s.settings?.safety?.requireProbeCheck !== false)?.ok !== false;
+    const simple = p.mode !== "per_step" && p.steps.every((x) => x.waitFor === undefined && (x.verdict.verdict === "auto" || x.trusted === true)) && probeOk && !busyNow;
     out.push({
       key: `proposed-${p.id}`,
       level: "info",
       fromRun: false,
       title: `Plan waiting for approval: ${p.title}`,
       detail: `${p.steps.length} steps · from ${p.source} · ${hhmm(p.createdAt)}`,
+      note: stops.size > 0 ? `After Run, ${stopsText(stops)}` : undefined,
       progress: undefined,
       stale: age > STALE_MS ? `Proposed ${Math.round(age / 60000)} min ago; the machine may have moved on since.` : undefined,
       actions: [
-        { label: "Review", kind: "primary", run: () => { revealPane("copilot"); selectStep({ planId: p.id, step: 0 }); } },
+        ...(simple ? [{ label: "Run", kind: "primary" as const, run: () => planActions.approve(p.id), disabled: s.readOnly ? "Read-only" : undefined }] : []),
+        { label: "Review", kind: simple ? "plain" : "primary", run: () => showPlan(p.id) },
         { label: "Discard", kind: "plain", run: () => planActions.decline(p.id) },
       ],
     });

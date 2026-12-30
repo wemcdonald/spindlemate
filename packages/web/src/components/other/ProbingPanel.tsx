@@ -1,12 +1,14 @@
 import { SignedInput } from "../SignedInput.tsx";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { create } from "zustand";
 import { workOriginName, type RoutineRequest } from "@spindlemate/protocol";
-import { usePlanList } from "../../plans.ts";
+import { isPlanActive, usePlanList } from "../../plans.ts";
 import { useMotionBlock } from "../../live.ts";
 import { RO_TIP } from "../../util.ts";
 import { useStore } from "../../store.ts";
 import { send } from "../../ws.ts";
 import { fmtValue } from "../copilot/PlanCard.tsx";
+import { ActionButton, attentionItems } from "../shell/Attention.tsx";
 
 const num = (s: string): number | undefined => (s.trim() !== "" && Number.isFinite(Number(s)) ? Number(s) : undefined);
 
@@ -28,20 +30,64 @@ function opt(s: string): { ok: boolean; v: number | undefined } {
   return { ok: v !== undefined, v };
 }
 
+/**
+ * The form pressed last, so its plan's question, or why the server refused it, shows under that
+ * button. `sent`: pressed, and nothing has come back yet. `after`: the newest toast at the press.
+ */
+const useAsked = create<{ form: string | undefined; sent: boolean; after: number }>(() => ({ form: undefined, sent: false, after: 0 }));
+const newestToast = (): number => Math.max(0, ...useStore.getState().toasts.map((t) => t.id));
+/** With no plan after this long, the press came to nothing (refused: the server says why): let go of the button. */
+const SENT_MS = 6000;
+
+/** The question (or progress) of the plan that is open now, with its buttons, where the person is looking. */
+function OpenPlan() {
+  const s = useStore();
+  const it = attentionItems(s).find((i) => i.key.startsWith("plan-"));
+  if (!it) return null;
+  return (
+    <div className={`probe-ask lvl-${it.level}`} role="group" aria-label="Waiting for you" aria-live="polite">
+      <b>{it.title}</b>
+      {it.note && <span className="small">{it.note}</span>}
+      {it.detail && <span className="small prewrap">{it.detail}</span>}
+      <div className="btnrow">
+        {it.actions.map((a) => (
+          <ActionButton key={a.label} a={a} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Form(props: { title: string; blurb: string; action: string; valid: boolean; onSubmit: () => void; children: ReactNode }) {
   const block = useMotionBlock();
   const state = useStore((s) => s.status?.state);
-  const why = block ?? (state !== "Idle" ? `Only while the machine is idle (it is ${state ? state.toLowerCase() : "not reporting"})` : undefined);
+  const asked = useAsked();
+  const open = useStore((s) => Object.values(s.plans).find(isPlanActive));
+  const mine = asked.form === props.title;
+  const refused = useStore((s) => (mine ? s.toasts.find((t) => t.id > asked.after && t.title.startsWith("Not started")) : undefined));
+  const paused = open?.status === "paused" ? `"${open.title}" is waiting for you: answer it first` : undefined;
+  const why = (asked.sent ? "Starting…" : undefined) ?? block ?? paused ?? (state !== "Idle" ? `Only while the machine is idle (it is ${state ? state.toLowerCase() : "not reporting"})` : undefined);
   return (
     <fieldset className="settings-section">
       <legend>{props.title}</legend>
       <div className="dim small">{props.blurb} Starts when you press {props.action}; the Now bar shows each step, with Stop.</div>
       <div className="grid2">{props.children}</div>
       <div className="btnrow">
-        <button className="primary" disabled={!props.valid || why !== undefined} title={why ?? `${props.action} with these values. Nothing else to approve; Stop is in the Now bar.`} onClick={props.onSubmit}>
-          {props.action}
+        <button className="primary" disabled={!props.valid || why !== undefined} title={why ?? `${props.action} with these values. Nothing else to approve; Stop is in the Now bar.`} onClick={() => {
+          useAsked.setState({ form: props.title, sent: true, after: newestToast() });
+          props.onSubmit();
+        }}>
+          {mine && asked.sent ? "Starting…" : props.action}
         </button>
+        {why !== undefined && !asked.sent && !(mine && open) && <span className="dim small">{why}</span>}
       </div>
+      {mine && open && <OpenPlan />}
+      {refused && !open && (
+        <div className="probe-ask lvl-bad" role="group" aria-label="Not started">
+          <b>{refused.title}</b>
+          {refused.body && <span className="small prewrap">{refused.body}</span>}
+        </div>
+      )}
     </fieldset>
   );
 }
@@ -253,8 +299,21 @@ function ProbeStatus() {
 export function ProbingPanel() {
   const plans = usePlanList();
   const prefill = latestTopZ(plans);
+  const asked = useAsked();
+  const open = plans.some(isPlanActive);
+  const refused = useStore((s) => s.toasts.some((t) => t.id > asked.after && t.title.startsWith("Not started")));
+  useEffect(() => {
+    if (!asked.sent) return;
+    if (open || refused) {
+      useAsked.setState({ sent: false });
+      return;
+    }
+    const t = setTimeout(() => useAsked.setState({ sent: false }), SENT_MS);
+    return () => clearTimeout(t);
+  }, [asked.sent, open, refused]);
   return (
     <div className="tab-pad probing">
+      {open && asked.form === undefined && <OpenPlan />}
       <ProbeStatus />
       <ProbeZForm />
       <StockLengthForm />

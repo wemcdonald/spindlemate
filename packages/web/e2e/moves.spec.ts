@@ -173,6 +173,9 @@ test("Probe panel: the button starts the probe at once, and says so when the saf
   await page.screenshot({ path: `${OUT}probe-panel-dark.png` });
   // the e2e machine has T1 in the spindle, not a registered probe: refused, and the reason shows
   await go.click();
-  await expect(page.getByText("Not started: the safety check refused it")).toBeVisible({ timeout: 5000 });
-  await expect(page.getByText(/has not registered the probe/).first()).toBeVisible();
+  // under the button that was pressed, not only in a notice across the screen
+  const why = page.getByRole("group", { name: "Z probe" }).getByRole("group", { name: "Not started" });
+  await expect(why).toContainText("the safety check refused it", { timeout: 5000 });
+  await expect(why).toContainText("has not registered the probe");
+  await expect(go).toBeEnabled();
 });

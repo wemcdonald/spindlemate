@@ -23,7 +23,7 @@
     {
       "op": {
         "id": "op10",
-        "label": "Op 10",
+        "label": "A1",
         "title": "Clamp the blank in the vise",
         "setupId": "setup1",
         "requires": [],
@@ -46,7 +46,7 @@
     {
       "op": {
         "id": "op20",
-        "label": "Op 20",
+        "label": "A2",
         "title": "Probe the front-left corner and top",
         "setupId": "setup1",
         "requires": [
@@ -76,14 +76,14 @@
               "risk": "low"
             },
             {
-              "description": "Touch the top of the blank: Probe −Z up to 10 mm at 150 mm/min (records probe_z)",
+              "description": "Touch the top of the blank: Probe -Z up to 10 mm at 150 mm/min (records probe_z)",
               "gcode": [
                 "G90 G21",
                 "G91",
                 "G38.2 Z-10 F150"
               ],
               "risk": "high",
-              "expect": "The probe touches the part along −Z",
+              "expect": "The probe touches the part along -Z",
               "capture": {
                 "kind": "probe",
                 "name": "probe_z",
@@ -113,7 +113,7 @@
               "risk": "low"
             },
             {
-              "description": "Move X−8 mm (relative)",
+              "description": "Move X-8 mm (relative)",
               "gcode": [
                 "G0 X-8"
               ],
@@ -148,7 +148,7 @@
               "expect": "G54 is zeroed here; the machine does not move"
             },
             {
-              "description": "Move X−2 mm (relative)",
+              "description": "Move X-2 mm (relative)",
               "gcode": [
                 "G0 X-2"
               ],
@@ -162,7 +162,7 @@
               "risk": "low"
             },
             {
-              "description": "Move X10 Y−8 mm (relative)",
+              "description": "Move X10 Y-8 mm (relative)",
               "gcode": [
                 "G0 X10 Y-8"
               ],
@@ -197,7 +197,7 @@
               "expect": "G54 is zeroed here; the machine does not move"
             },
             {
-              "description": "Move Y−2 mm (relative)",
+              "description": "Move Y-2 mm (relative)",
               "gcode": [
                 "G0 Y-2"
               ],
@@ -238,7 +238,7 @@
     {
       "op": {
         "id": "op30",
-        "label": "Op 30",
+        "label": "A3",
         "title": "Profile and drill",
         "setupId": "setup1",
         "requires": [
@@ -282,7 +282,7 @@
     {
       "op": {
         "id": "op40",
-        "label": "Op 40",
+        "label": "B1",
         "title": "Flip it onto the 4 mm parallels",
         "setupId": "setup2",
         "requires": [],
@@ -305,7 +305,7 @@
     {
       "op": {
         "id": "op50",
-        "label": "Op 50",
+        "label": "B2",
         "title": "Touch off the top again",
         "setupId": "setup2",
         "requires": [
@@ -343,7 +343,7 @@
     {
       "op": {
         "id": "op60",
-        "label": "Op 60",
+        "label": "B3",
         "title": "Face",
         "setupId": "setup2",
         "requires": [
@@ -386,7 +386,7 @@
     {
       "op": {
         "id": "op70",
-        "label": "Op 70",
+        "label": "B4",
         "title": "Measure thickness",
         "setupId": "setup2",
         "requires": [],
@@ -417,7 +417,7 @@
     {
       "op": {
         "id": "op80",
-        "label": "Op 80",
+        "label": "B5",
         "title": "Lower Z by half of what's over",
         "setupId": "setup2",
         "requires": [],
@@ -428,7 +428,7 @@
           {
             "target": "wcs.Z",
             "expr": "-(op70.thickness - 6) / 2",
-            "label": "Z −(thickness − 6) / 2"
+            "label": "Z -(thickness - 6) / 2"
           }
         ]
       },
@@ -445,7 +445,7 @@
     {
       "op": {
         "id": "op90",
-        "label": "Op 90",
+        "label": "B6",
         "title": "Finish face",
         "setupId": "setup2",
         "requires": [
@@ -488,7 +488,7 @@
     {
       "op": {
         "id": "op100",
-        "label": "Op 100",
+        "label": "B7",
         "title": "Deburr and bag",
         "setupId": "setup2",
         "requires": [],
@@ -554,7 +554,7 @@
         "wcs": [
           "G54"
         ],
-        "estimatedSec": 39,
+        "estimatedSec": 118,
         "stock": "stock 80 × 60 × 8 (Makera header)",
         "notes": [
           "T1 Ø6 flat",
@@ -574,7 +574,7 @@
         "wcs": [
           "G54"
         ],
-        "estimatedSec": 15,
+        "estimatedSec": 58,
         "stock": "stock 80 × 60 × 8 (Makera header)",
         "notes": [
           "T1 Ø6 flat",
@@ -592,7 +592,7 @@
         "wcs": [
           "G54"
         ],
-        "estimatedSec": 12,
+        "estimatedSec": 56,
         "stock": "stock 80 × 60 × 8 (Makera header)",
         "notes": [
           "T1 Ø6 flat",
@@ -617,7 +617,7 @@
         "wcs": [
           "G54"
         ],
-        "estimatedSec": 13,
+        "estimatedSec": 17,
         "notes": [
           "probing only: 3 × G38.2 then G10 L20 P1",
           "becomes a probe step",

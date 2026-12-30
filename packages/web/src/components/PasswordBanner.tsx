@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "../api.ts";
 import { setPassword } from "../session.ts";
 import { addToast, useStore } from "../store.ts";
@@ -13,6 +13,19 @@ export function PasswordBanner() {
   const [error, setError] = useState<string | undefined>();
 
   const noPassword = settings ? !settings.auth.hasPassword : session !== undefined && !session.authRequired;
+  // its height, so toasts stay below the Now bar it pushes down
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement.style;
+    const ro = new ResizeObserver(() => root.setProperty("--banner-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.removeProperty("--banner-h");
+    };
+  }, [noPassword]);
   if (!noPassword) return null;
 
   const submit = async (e: FormEvent) => {
@@ -30,7 +43,7 @@ export function PasswordBanner() {
   };
 
   return (
-    <div className="banner banner-warn" role="alert">
+    <div ref={box} className="banner banner-warn" role="alert">
       <div className="banner-row">
         <strong>No password set — anyone on the tailnet can control the machine</strong>
         <button onClick={() => setOpen(!open)}>{open ? "Cancel" : "Set password"}</button>

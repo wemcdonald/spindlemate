@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { analyzeGcode } from "../../src/analyze.js";
 import { Library } from "../../src/library.js";
 import { Store } from "../../src/store.js";
-import { applyAnswer, syncDerived } from "../../src/onboarding/draftModel.js";
+import { applyAnswer, labelDraft, syncDerived } from "../../src/onboarding/draftModel.js";
 import { draftFromScan } from "../../src/onboarding/repoDraft.js";
 import { scanPart } from "../../src/onboarding/scan.js";
 import { libraryLookup } from "../../src/onboarding/service.js";
@@ -38,6 +38,9 @@ if (!offsetQ) throw new Error("no offset question in the M4 draft");
 applyAnswer(x, offsetQ.id, "measured");
 syncDerived(x);
 const measured = x.draft;
+
+// the service numbers the steps when it keeps a draft
+for (const d of [repo, session, measured]) labelDraft(d);
 
 const write = (name: string, v: unknown) => writeFileSync(join(OUT, name), `${JSON.stringify(v, null, 2)}\n`);
 write("draftRepo.json", repo);

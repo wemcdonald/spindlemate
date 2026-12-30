@@ -114,7 +114,7 @@ afterEach(() => {
   for (const c of cleanups.splice(0)) c();
 });
 
-function setup(mode: Plan["mode"] = "plan_with_checkpoints", extra: { jobStartTimeoutMs?: number; linkGraceMs?: number; safety?: () => SafetyConfig; snap?: () => Partial<SafetySnapshot> } = {}) {
+function setup(mode: Plan["mode"] = "plan_with_checkpoints", extra: { idleTimeoutMs?: number; jobStartTimeoutMs?: number; linkGraceMs?: number; safety?: () => SafetyConfig; snap?: () => Partial<SafetySnapshot> } = {}) {
   const driver = new ScriptedDriver();
   const store = new Store(":memory:");
   cleanups.push(() => driver.stop(), () => store.close());
@@ -129,7 +129,7 @@ function setup(mode: Plan["mode"] = "plan_with_checkpoints", extra: { jobStartTi
       const m = /^\[PRB:(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(?:,[^:]*)?:(\d)\]$/.exec(l);
       return m ? { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]), success: m[4] === "1" } : undefined;
     },
-    idleTimeoutMs: 2000,
+    idleTimeoutMs: extra.idleTimeoutMs ?? 2000,
     ...(extra.jobStartTimeoutMs !== undefined ? { jobStartTimeoutMs: extra.jobStartTimeoutMs } : {}),
     ...(extra.linkGraceMs !== undefined ? { linkGraceMs: extra.linkGraceMs } : {}),
   });
@@ -156,6 +156,29 @@ const zProbe: PlanInput = {
 };
 
 describe("PlanService", () => {
+  it("a line that keeps moving longer than the idle timeout (a levelling grid) isn't a failure; one that hangs is", async () => {
+    const { svc, driver } = setup("plan_with_checkpoints", { idleTimeoutMs: 150 });
+    let mover: NodeJS.Timeout | undefined;
+    driver.onLine = (l) => {
+      if (!l.startsWith("M495")) return;
+      driver.state = "Run";
+      mover = setInterval(() => (driver.pos = { ...driver.pos, x: driver.pos.x - 0.5 }), 20);
+      setTimeout(() => {
+        clearInterval(mover);
+        driver.state = "Idle";
+      }, 500);
+    };
+    const p = await svc.submit({ title: "Level", summary: "", steps: [{ description: "Probe the grid", gcode: ["M495 X0 Y0 A60 B80 I6 J5 H5"] }] }, "ui", { preApproved: true });
+    await until(() => p.status !== "running" && p.status !== "proposed");
+    expect(p.status, p.message).toBe("done");
+    driver.onLine = (l) => {
+      if (l.startsWith("M495")) driver.state = "Run";
+    };
+    const q = await svc.submit({ title: "Level", summary: "", steps: [{ description: "Probe the grid", gcode: ["M495 X0 Y0 A60 B80 I6 J5 H5"] }] }, "ui", { preApproved: true });
+    await until(() => q.status === "failed");
+    expect(q.message).toMatch(/nothing moved for/);
+  });
+
   it("rejects plans with blocked steps before approval, with reasons", async () => {
     const { svc } = setup();
     const p = await svc.submit({ title: "bad", summary: "", steps: [{ description: "x", gcode: ["BLOCK me"] }] }, "copilot");

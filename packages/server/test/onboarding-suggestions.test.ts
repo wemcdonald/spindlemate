@@ -68,6 +68,20 @@ describe("suggestions: the M4 session", () => {
     expect(r.changes[r.changes.length - 1]).toEqual(r.engine.list());
   });
 
+  it("held back while a Part run is active, and up again when it ends", () => {
+    const o = { runActive: false };
+    const r = rig(o);
+    r.feed(m4Journal(addM4Files(r.library)).rows);
+    const before = r.engine.list();
+    expect(before.length).toBeGreaterThan(0);
+    o.runActive = true;
+    r.engine.runChanged();
+    expect(r.changes.at(-1)).toEqual([]);
+    o.runActive = false;
+    r.engine.runChanged();
+    expect(r.changes.at(-1)).toEqual(before);
+  });
+
   it("no file_repeat while a Part run is active, or for a Part run's own plays", () => {
     const r = rig({ runActive: true });
     r.feed(m4Journal(addM4Files(r.library)).rows);

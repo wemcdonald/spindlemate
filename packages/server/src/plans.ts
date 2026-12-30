@@ -136,6 +136,9 @@ export function spindleOnlyRun(st: MachineStatus, prev: MachineStatus | undefine
   return dist(st.mpos, prev.mpos) < 0.0005;
 }
 
+/** The head is somewhere else than in the last report. */
+const moved = (st: MachineStatus, prev: MachineStatus | undefined): boolean => prev !== undefined && dist(st.mpos, prev.mpos) >= 0.0005;
+
 /**
  * Runs plans step by step through the driver, gated by the deterministic classifier.
  * One active plan at a time. Pauses on confirm steps, alarms, probe failure, position
@@ -649,13 +652,15 @@ export class PlanService extends EventEmitter<PlanEvents> {
         // moves, and it can take far longer than the timeout; so can a manual tool change (M6),
         // which waits for the person to swap the tool and press Continue.
         const playing = st.progress !== undefined;
-        if (st.state === "Tool" || playing) end = Date.now() + timeout;
+        // So can one line that moves for minutes by itself (M495 probing a levelling grid): the
+        // timeout counts from the last time the head moved.
+        if (st.state === "Tool" || playing || (st.state === "Run" && moved(st, prevSeen))) end = Date.now() + timeout;
         const settled = (st.state === "Idle" || spindleOnlyRun(st, prevSeen)) && !playing;
         idleCount = settled ? idleCount + 1 : 0;
         prevSeen = st;
         if (idleCount >= need) return;
       }
-      if (Date.now() > end) throw new Error(`Timed out waiting for Idle (state ${st?.state ?? "unknown"})`);
+      if (Date.now() > end) throw new Error(`Timed out waiting for Idle: nothing moved for ${Math.round(timeout / 1000)} s (state ${st?.state ?? "unknown"})`);
       await this.nextStatus();
     }
   }

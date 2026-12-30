@@ -122,7 +122,7 @@ test.describe.serial("Part view", () => {
       // the adjust step: the expression helper lists values from earlier steps
       await pv.getByRole("button", { name: /^Set the finish allowance/ }).click();
       await expect(pv.locator(".pv-valchip", { hasText: "op60.stem_d" })).toBeVisible();
-      await expect(pv.locator(".pv-ref").first()).toContainText("stem_d from step 6");
+      await expect(pv.locator(".pv-ref").first()).toContainText("stem_d from B5, Measure the rough stem");
       await shotOpenStep(page, `${OUT}part-step-adjust-${theme}.png`);
       await pv.getByRole("button", { name: /^Set the finish allowance/ }).click();
       await section(page, "Setups");
@@ -163,7 +163,7 @@ test.describe.serial("Part view", () => {
 
     // put the demo back the way it was (other specs use it): delete the step and save
     await pv.locator(".pv-row").nth(8).hover();
-    await pv.getByRole("button", { name: "Delete step 9" }).click();
+    await pv.getByRole("button", { name: "Delete B8" }).click();
     await pv.getByRole("button", { name: "Save steps" }).click();
     await expect(pv.getByRole("region", { name: "Save steps" })).toContainText(`Saved · v${v0 + 2}`, { timeout: 10000 });
     const after = await processYaml(id);
@@ -183,10 +183,10 @@ test.describe.serial("Part view", () => {
     await page.getByRole("menu", { name: "Kind of step" }).getByRole("menuitem", { name: /Change an offset/ }).click();
     const form = pv.locator(".pv-row.open");
     await form.getByRole("textbox", { name: "How to work it out" }).fill("op60.stem_d * 0.5");
-    await expect(form.locator(".pv-ref.bad")).toContainText("op60 is step 7, which comes later");
+    await expect(form.locator(".pv-ref.bad")).toContainText("op60 is B5, which comes later");
     await pv.getByRole("button", { name: "Save steps" }).click();
     const problems = form.locator(".pv-problems");
-    await expect(problems).toContainText("The change to G54.Z uses op60.stem_d, but op60 is step 7, which comes later. A step can only use values from steps before it.", { timeout: 10000 });
+    await expect(problems).toContainText("The change to G54.Z uses op60.stem_d, but op60 is B5, which comes later. A step can only use values from steps before it.", { timeout: 10000 });
     await expect(pv.getByRole("region", { name: "Save steps" })).toContainText("1 problem to fix");
     await shotOpenStep(page, `${OUT}part-step-problem-dark.png`);
     await pv.getByRole("button", { name: "Revert" }).click();

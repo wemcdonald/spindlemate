@@ -92,7 +92,10 @@ export function createOnboarding(o: OnboardingDeps): Onboarding {
     library: o.library,
     store,
     ...(o.provider ? { provider: o.provider } : {}),
-    openPart: (id) => projects.agents.open(id),
+    // A run going on keeps the screen: the new Part is in the Parts list when it's wanted.
+    openPart: (id) => {
+      if (!runActive()) projects.agents.open(id);
+    },
     log,
     ...(o.refineTimeoutMs !== undefined ? { refineTimeoutMs: o.refineTimeoutMs } : {}),
   });
@@ -151,6 +154,13 @@ export function createOnboarding(o: OnboardingDeps): Onboarding {
       }
     }
   };
+  let wasActive = runActive();
+  projects.runs.on("run", () => {
+    const active = runActive();
+    if (active === wasActive) return;
+    wasActive = active;
+    suggestions.runChanged();
+  });
   const timer = setInterval(poll, o.pollMs ?? 1000);
   timer.unref?.();
   projects.agents.on("openPart", (id) => {
@@ -215,7 +225,7 @@ export function createOnboarding(o: OnboardingDeps): Onboarding {
               const title = `Saved Part ${before?.name ?? r.partId} · ${n} step${n === 1 ? "" : "s"}`;
               const body =
                 before?.origin.kind === "session"
-                  ? "A new Part with copies of the files it runs. Nothing runs until you start a run."
+                  ? `A new Part with copies of the files it runs. ${runActive() ? "It's in Parts when this run is done." : "Nothing runs until you start a run."}`
                   : `process.yaml (v${r.process.version}) committed on the controller branch. Nothing runs until you start a run.`;
               log("server", "notify", { level: "success", title, body });
               broadcast({ type: "notify", level: "success", title, body });

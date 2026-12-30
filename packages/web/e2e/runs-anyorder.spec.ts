@@ -97,13 +97,13 @@ test.describe.serial("Running steps your way", () => {
     const pv = await openPartView(page);
     await section(page, "Steps");
     await expect(pv.getByRole("button", { name: "▶ Run setup" }).first()).toBeVisible();
-    await pv.getByRole("button", { name: /^Run step Op 20:/ }).click();
+    await pv.getByRole("button", { name: /^Run B1:/ }).click();
     const pop = page.getByRole("dialog", { name: /^Run / });
-    await expect(pop).toContainText("No run is open. Start a short run with only this step (Op 20");
+    await expect(pop).toContainText("No run is open. Start a short run with only this step (B1");
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${OUT}run-step-short-dark.png` });
     await pop.getByRole("button", { name: "Start a short run" }).click();
-    await expect.poll(async () => (await runs()).find((r) => r.partId === id && r.status === "active")?.name, { timeout: 10000 }).toMatch(/^Menorah insert: Op 20 /);
+    await expect.poll(async () => (await runs()).find((r) => r.partId === id && r.status === "active")?.name, { timeout: 10000 }).toMatch(/^Menorah insert: B1 /);
     // the short run's only step is waiting for its checklist
     await expect(page.locator(".pv").first()).toContainText(/Chuck/, { timeout: 10000 });
   });
@@ -119,9 +119,9 @@ test.describe.serial("Running steps your way", () => {
     const row = pv.locator(".rn-grid tbody tr", { hasText: "#2" });
     await row.locator("td").nth(2).click();
     const starter = pv.locator(".rh-starter");
-    await expect(starter).toContainText("Piece 2 · Op 20");
+    await expect(starter).toContainText("Piece 2 · B1");
     await expect(starter).toContainText("It isn't the run's next step");
-    await expect(starter).toContainText("Earlier steps on piece 2 aren't done: Op 10");
+    await expect(starter).toContainText("Earlier steps on piece 2 aren't done: A1");
     await page.waitForTimeout(200);
     await page.screenshot({ path: `${OUT}run-board-any-cell-dark.png` });
     await starter.getByRole("button", { name: "Go to this step anyway" }).click();
@@ -146,7 +146,7 @@ test.describe.serial("Running steps your way", () => {
     await expect.poll(async () => (await runs()).find((r) => r.name === "e2e left open")?.cursor, { timeout: 10000 }).toEqual({ piece: 1, opId: "op10" });
     await open(page);
     const bar = page.getByRole("region", { name: "Now bar" });
-    await expect(bar).toContainText("Piece 1: start Op 10");
+    await expect(bar).toContainText("Piece 1: start A1");
     await expect(bar).toContainText("e2e left open");
     await expect(bar.getByRole("button", { name: "Parts" })).toBeVisible();
     // "Open Part" switches to the run's Part when none is open
@@ -156,6 +156,6 @@ test.describe.serial("Running steps your way", () => {
     await bar.getByRole("button", { name: "End run…" }).click();
     await bar.getByRole("button", { name: "Yes" }).click();
     await expect.poll(async () => (await runs()).find((r) => r.name === "e2e left open")?.status, { timeout: 10000 }).toBe("aborted");
-    await expect(bar).not.toContainText("Piece 1: start Op 10");
+    await expect(bar).not.toContainText("Piece 1: start A1");
   });
 });

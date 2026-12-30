@@ -117,6 +117,8 @@ const G10_Z = /G\s*0*10(?![\d.]).*Z\s*[-+]?[\d.]/i;
 /** How long after a G10 with Z a TLO change still counts as its re-base. */
 const REBASE_WINDOW_MS = 10_000;
 const MAX_SURFACES = 32;
+/** The machine at rest this long, this long after a command: the command has finished. */
+const COMMAND_SETTLED_MS = 1_000;
 /** The `[PRB:…]` a G38 move prints (3 decimals); `$#` prints its repeat with 4. */
 const PROBE_REPLY = /^\[PRB:-?\d+\.\d{3},-?\d+\.\d{3},-?\d+\.\d{3}:[01]\]$/;
 
@@ -133,6 +135,8 @@ interface SentCommand {
   source: CommandSource;
   ts: number;
   plan: { planId: string; step: number } | undefined;
+  /** When the machine was next seen at rest: it was done by then. */
+  doneAt?: number;
 }
 
 const f3 = (n: number) => {
@@ -169,6 +173,7 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
   private unmeasured: { tool: number; prev: number; at: number } | undefined;
   private topics = new OpenTopics((t) => this.emit("resolved", t));
   private commands: SentCommand[] = [];
+  private idleSince: number | undefined;
   private lastPlay: SentCommand | undefined;
   private jobActive = false;
   private jobEndedAt: number | undefined;
@@ -484,6 +489,9 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
       this.jobEndedAt = now;
       this.refreshPending = true; // job end: offsets may have changed inside the file
     }
+    // Two reports in a row at rest, a while after the send: whatever was sent has finished.
+    this.idleSince = s.state === "Idle" && s.progress === undefined ? (this.idleSince ?? now) : undefined;
+    if (this.idleSince !== undefined && now - this.idleSince >= COMMAND_SETTLED_MS) for (const c of this.commands) if (now - c.ts >= COMMAND_SETTLED_MS) c.doneAt ??= now;
     if (s.state === "Alarm") this.forgetSurfaces(`alarm${s.haltReason !== undefined ? ` ${s.haltReason}` : ""}`);
     if (s.tool) {
       this.setTool(s.tool.number);
@@ -641,7 +649,9 @@ export class MachineStateService extends EventEmitter<MachineStateEvents> implem
 
   private causeFor(since: number, at: number): OffsetChange["cause"] {
     const from = since - this.opts.causeSlackMs;
-    const cmd = [...this.commands].reverse().find((c) => c.ts >= from && c.ts <= at);
+    // Sent since the old value was seen, or still running then: M495 levels for minutes and moves
+    // the zero at its end, M6 waits for the tool and measures it after.
+    const cmd = [...this.commands].reverse().find((c) => c.ts <= at && (c.ts >= from || c.doneAt === undefined || c.doneAt >= from));
     if (cmd) return cmd.plan ? { kind: "plan", planId: cmd.plan.planId, step: cmd.plan.step } : { kind: "command", line: cmd.line, source: cmd.source };
     // A job ran (or ended) since the old value was seen: the file's own G10/M6 lines.
     if (this.lastPlay && (this.jobActive || (this.jobEndedAt !== undefined && this.jobEndedAt >= from))) {

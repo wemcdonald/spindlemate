@@ -147,7 +147,7 @@ const updateSchema = z.object({
     .array(
       z.object({
         after: z.string().optional().describe("Op id the new step goes after; omit to put it first"),
-        op: z.record(z.string(), z.unknown()).describe("A whole op: id (new, unique), label, kind, title, setupId, requires, passIf, notes, and the kind's own fields"),
+        op: z.record(z.string(), z.unknown()).describe("A whole op: id (new, unique), kind, title, setupId, requires, passIf, notes, and the kind's own fields"),
       }),
     )
     .max(20)

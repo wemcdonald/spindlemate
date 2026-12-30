@@ -7,7 +7,7 @@
  * so a person can change their mind.
  */
 import { randomUUID } from "node:crypto";
-import type { AdjustOp, CutOp, DraftOp, DraftQuestion, ManualOp, MeasureOp, Op, PlanInput, Process, ProbeOp, ProcessDraft, Requirement, Setup, SourceRef, WcsSlot } from "@spindlemate/protocol";
+import { withStepLabels, type AdjustOp, type CutOp, type DraftOp, type DraftQuestion, type ManualOp, type MeasureOp, type Op, type PlanInput, type Process, type ProbeOp, type ProcessDraft, type Requirement, type Setup, type SourceRef, type WcsSlot } from "@spindlemate/protocol";
 import { issueLine, routineIssues, sharedWcsIssues, validateProcess } from "../projects/process.js";
 import { fmt, freeSlot, rewriteWcsLine, signed } from "./gcodeText.js";
 
@@ -93,18 +93,13 @@ export function short(s: string, max = 120): string {
 
 const base = (id: string, setupId: string | undefined, title: string, requires: Requirement[] = [], notes: string | undefined = undefined) => ({
   id,
-  label: labelOf(id),
+  label: "", // numbered by position once it's in a draft (labelDraft)
   title: short(title, 80),
   setupId,
   requires,
   passIf: [],
   notes,
 });
-
-export function labelOf(id: string): string {
-  const m = /^op_?(\d+)$/i.exec(id);
-  return m ? `Op ${m[1]}` : id;
-}
 
 export const IDLE_HOMED: Requirement[] = [{ kind: "idle" }, { kind: "homed" }];
 
@@ -164,7 +159,13 @@ export function idBetween(ops: DraftOp[], index: number): string {
 // ---------------------------------------------------------------------------
 
 export function toProcess(d: ProcessDraft, partId: string | undefined): Process {
-  return { id: partId ? `${partId}:main` : "main", partId, name: d.name, version: 0, setups: d.setups.map((s) => ({ ...s })), ops: d.ops.map((o) => o.op) };
+  return withStepLabels({ id: partId ? `${partId}:main` : "main", partId, name: d.name, version: 0, setups: d.setups.map((s) => ({ ...s })), ops: d.ops.map((o) => o.op) });
+}
+
+/** Number the draft's steps by where they are now (A1, A2, B1), as the saved process will. */
+export function labelDraft(d: ProcessDraft): void {
+  const labelled = toProcess(d, undefined).ops;
+  d.ops = d.ops.map((o, i) => ({ ...o, op: labelled[i] ?? o.op }));
 }
 
 /** Problems that would stop the draft saving (empty = it validates). */
@@ -366,6 +367,7 @@ export function offsetExpr(measureId: string, feature: string, nominal: number, 
  * expected value in the step editor). Returns problems that should stop a save.
  */
 export function syncDerived(x: Drafted): string[] {
+  labelDraft(x.draft);
   const problems: string[] = [];
   for (const [qid, q] of Object.entries(x.ctx.questions)) {
     if (q.kind !== "offset") continue;

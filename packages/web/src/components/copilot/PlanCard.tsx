@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { confirmText, workOriginName, type CapturedValue, type Plan, type PlanStep, type Verdict, type WcsName } from "@spindlemate/protocol";
 import { useLive } from "../../live.ts";
 import { useStore } from "../../store.ts";
 import { sameStep, setHover, useUi } from "../../ui.ts";
+import { activeTool } from "../../tools.ts";
+import { handStops, stopsText } from "./handStops.ts";
 import { fmt3 } from "../../util.ts";
 import { probeNeed } from "./probeNeed.ts";
 import "./PlanCard.css";
@@ -167,7 +169,7 @@ function StepGcode({ step, showGcode }: { step: PlanStep; showGcode: boolean }) 
   );
 }
 
-function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; current: boolean; diff: DiffLine[] | undefined }) {
+function StepRow({ plan, step, current, hands, diff }: { plan: Plan; step: PlanStep; current: boolean; hands: string | undefined; diff: DiffLine[] | undefined }) {
   const [open, setOpen] = useState(current);
   const showGcode = useStore((s) => s.settings?.features.showGcode === true);
   const hovered = useUi((s) => sameStep(s.hover, plan.id, step.index));
@@ -184,7 +186,7 @@ function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; cu
   }, [selected]);
   const v = step.verdict.verdict;
   // Folded row: the step's words, then why it asks (or its G-code when Will wants G-code shown).
-  const why = v !== "auto" && !(step.trusted && v === "confirm") ? step.verdict.reasons[0] : undefined;
+  const why = v !== "auto" && !(step.trusted && v === "confirm") ? step.verdict.reasons[0] : hands !== undefined ? `The machine stops here for you to ${hands}` : undefined;
   return (
     <li
       ref={ref}
@@ -198,7 +200,11 @@ function StepRow({ plan, step, current, diff }: { plan: Plan; step: PlanStep; cu
           {step.description}
           {!open && (showGcode && step.gcode.length > 0 ? <code>{step.gcode.join(" · ")}</code> : why !== undefined && <span className="why">{why}</span>)}
         </span>
-        {step.trusted && v === "confirm" && step.waitFor === undefined ? (
+        {hands !== undefined && v === "auto" && step.waitFor === undefined ? (
+          <span className="v ask" title={`The machine stops for you to ${hands}`}>
+            needs you
+          </span>
+        ) : step.trusted && v === "confirm" && step.waitFor === undefined ? (
           <span className="v ok" title={["Clean repeat: this step asked last time and ran cleanly, so it doesn't ask now.", ...step.verdict.reasons].join("\n")}>
             safe on repeat
           </span>
@@ -254,6 +260,32 @@ function Folded({ plan, steps, onOpen }: { plan: Plan; steps: PlanStep[]; onOpen
 
 const LONG = 6;
 
+/** Review (or a tapped notification) asked for this plan: bring its Run button into view and mark the card a moment. */
+function useShown(planId: string, card: RefObject<HTMLDivElement | null>): boolean {
+  const asked = useUi((s) => s.shownPlan === planId);
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    if (!asked) return;
+    // after the chat's own scroll to its end, when the pane has only just opened
+    const t = setTimeout(() => {
+      useUi.setState({ shownPlan: undefined }); // pressing Review again shows it again
+      const el = card.current;
+      if (!el) return;
+      const foot = el.querySelector<HTMLElement>(".plan-f, .confirmq") ?? el;
+      const room = el.closest(".log")?.clientHeight ?? window.innerHeight;
+      (el.offsetHeight > room ? foot : el).scrollIntoView({ block: el.offsetHeight > room ? "end" : "center" });
+      setFlash(true);
+    }, 60);
+    return () => clearTimeout(t);
+  }, [asked, card]);
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(false), 1800);
+    return () => clearTimeout(t);
+  }, [flash]);
+  return flash;
+}
+
 /**
  * One plan: requirements, steps (English, then the checker's reasons, then folded G-code), offset diffs, and the approval
  * controls. The confirm question is the obvious thing when the plan waits on Will.
@@ -267,13 +299,18 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
   const live = plan.status === "running" || plan.status === "paused";
   const reqs = useRequirements(plan);
   const diffs = useOffsetDiffs(plan);
+  const tool = useStore((s) => activeTool(s.status, s.toolState?.tool));
+  const stops = handStops(plan.steps, plan.status === "proposed" ? tool : undefined);
+  const card = useRef<HTMLDivElement>(null);
+  const flash = useShown(plan.id, card);
+  const picked = useUi((s) => (s.selected?.planId === plan.id ? s.selected.step : undefined));
   const failing = reqs.filter((r) => r.ok === false);
   const counts = { auto: 0, confirm: 0, blocked: 0 };
   for (const s of plan.steps) counts[s.trusted && s.verdict.verdict === "confirm" ? "auto" : s.verdict.verdict]++;
   const blockedReason = plan.status === "proposed" && failing.length ? `Blocked now: ${failing.map((r) => r.why ?? r.label).join("; ")}` : undefined;
   const approveOff = busy ? "Another plan or job is active" : blockedReason;
 
-  // fold long plans: keep asks/blocked/current/diff steps, fold runs of ≥2 plain auto steps
+  // fold long plans: keep asks/blocked/current/diff steps and the ones that need hands, fold runs of ≥2 plain auto steps
   const fold = plan.steps.length > LONG && !expanded;
   const rows: ({ kind: "step"; step: PlanStep } | { kind: "fold"; steps: PlanStep[] })[] = [];
   let run: PlanStep[] = [];
@@ -283,7 +320,7 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
     run = [];
   };
   for (const s of plan.steps) {
-    const plain = s.verdict.verdict === "auto" && s.waitFor === undefined && !diffs.has(s.index) && !(live && plan.current === s.index) && s.status !== "failed";
+    const plain = s.verdict.verdict === "auto" && s.waitFor === undefined && !diffs.has(s.index) && !stops.has(s.index) && picked !== s.index && !(live && plan.current === s.index) && s.status !== "failed";
     if (fold && plain) run.push(s);
     else {
       flush();
@@ -293,7 +330,7 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
   flush();
 
   return (
-    <div className={`plan pc-${plan.status}`}>
+    <div ref={card} className={`plan pc-${plan.status}${flash ? " shown" : ""}`}>
       <div className="plan-h">
         <b>{plan.title}</b>
         {counts.confirm > 0 && <span className="v ask">{counts.confirm} ask</span>}
@@ -336,7 +373,7 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
       <ol className="steps">
         {rows.map((r) =>
           r.kind === "step" ? (
-            <StepRow key={r.step.index} plan={plan} step={r.step} current={plan.current === r.step.index && live} diff={diffs.get(r.step.index)} />
+            <StepRow key={r.step.index} plan={plan} step={r.step} current={plan.current === r.step.index && live} hands={stops.get(r.step.index)} diff={diffs.get(r.step.index)} />
           ) : (
             <Folded key={`f${r.steps[0]?.index ?? 0}`} plan={plan} steps={r.steps} onOpen={() => setExpanded(true)} />
           ),
@@ -360,6 +397,11 @@ export function PlanCard({ plan, actions, busy }: { plan: Plan; actions: PlanAct
       {plan.status === "proposed" && firstAsks && (
         <div className="plan-first" role="note">
           <span className="lbl">Run also answers step 1</span> <span className="prewrap">{firstAsks}</span>
+        </div>
+      )}
+      {plan.status === "proposed" && stops.size > 0 && (
+        <div className="plan-first" role="note">
+          <span className="lbl">After Run</span> {stopsText(stops)}
         </div>
       )}
       {plan.status === "proposed" && (

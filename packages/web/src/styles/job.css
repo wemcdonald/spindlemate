@@ -273,19 +273,15 @@
   }
 }
 
-/* ---------- drawer (M2 expanded) ---------- */
+/* ---------- the open Part, docked above the bed ---------- */
 .part-drawer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  z-index: 12;
-  max-height: 60%;
+  flex: 0 1 auto;
+  max-height: 58%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--s1);
   border-bottom: 1px solid var(--line2);
-  box-shadow: 0 30px 50px -30px #000c;
 }
 .drawer-body {
   flex: 1;
@@ -293,33 +289,6 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-/* the drawer's own close: a handle along its bottom edge (the strip's × closes the Part itself) */
-.drawer-close {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: var(--s1);
-  color: var(--faint);
-  font-size: 11.5px;
-}
-.drawer-close:hover {
-  color: var(--text);
-  background: var(--s2);
-}
-.drawer-close .ico {
-  width: 14px;
-  height: 14px;
-  transform: rotate(180deg);
-}
-
 /* ---------- phone card ---------- */
 .job-card {
   position: relative;

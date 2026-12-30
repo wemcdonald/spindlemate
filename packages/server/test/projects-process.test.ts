@@ -8,7 +8,7 @@ describe("process.yaml", () => {
     const p = parseProcessYaml(DEMO_PROCESS_YAML, "menorah-insert");
     expect(p.id).toBe("menorah-insert:main");
     expect(p.partId).toBe("menorah-insert");
-    expect(p.ops.map((o) => `${o.label}:${o.kind}`)).toEqual(["Op 10:cut", "Op 20:manual", "Op 30:align", "Op 40:probe", "Op 50:cut", "Op 60:measure", "Op 70:adjust", "Op 80:cut"]);
+    expect(p.ops.map((o) => `${o.label}:${o.kind}`)).toEqual(["A1:cut", "B1:manual", "B2:align", "B3:probe", "B4:cut", "B5:measure", "B6:adjust", "B7:cut"]);
     expect(p.setups.map((s) => `${s.id}:${s.wcs}`)).toEqual(["setup1:G54", "setup2:G55"]);
     const op10 = p.ops[0]!;
     expect(op10.requires).toEqual([{ kind: "idle" }, { kind: "homed" }, { kind: "tool", tool: 1 }]);
@@ -87,6 +87,34 @@ describe("process.yaml", () => {
     }
     expect((schemaErr as ProcessError).details[0]).toMatchObject({ opId: "op10", field: "file", where: 'Step 1 (op10) "a"' });
     expect((schemaErr as ProcessError).issues[0]).toBe('Step 1 (op10) "a": The G-code file is empty. Pick a G-code file from the Part.');
+  });
+});
+
+describe("step numbers", () => {
+  const op = (id: string, setup: string | undefined, extra = "") => `  - { id: ${id}, title: ${id}, kind: manual, ${setup ? `setup: ${setup}, ` : ""}${extra}checklist: [a] }`;
+  const labels = (yaml: string) => parseProcessYaml(yaml, "p").ops.map((o) => o.label);
+
+  it("number by place: setup letter and count, or Step n in one setup", () => {
+    const two = "name: x\nsetups: [{ id: a, wcs: G54 }, { id: b, wcs: G55 }]\nops:\n";
+    expect(labels(`${two}${[op("op10", "a"), op("op20", "a"), op("op30", "b"), op("op5", "a"), op("op40", undefined)].join("\n")}`)).toEqual(["A1", "A2", "B1", "A3", "Bench 1"]);
+    expect(labels(`name: x\nsetups: [{ id: a, wcs: G54 }]\nops:\n${[op("op50", "a"), op("op10", "a")].join("\n")}`)).toEqual(["Step 1", "Step 2"]);
+  });
+
+  it("the file's own label is kept in the file, and versions stored before still match", () => {
+    const text = `name: x\nops:\n${op("a_40", undefined, 'label: "A 40", ')}\n${op("op20", undefined)}`;
+    const p = parseProcessYaml(text, "p");
+    expect(p.ops[0]).toMatchObject({ label: "Step 1", savedLabel: "A 40" });
+    expect(processToYaml(p)).toMatch(/label: A 40/);
+    expect(processToYaml(p)).not.toMatch(/Step 1/);
+    // as an older version stored it: the label in the step, no savedLabel
+    const store = new Store(":memory:");
+    const v = new ProcessVersions(store.db);
+    v.record(p, { commit: "a", files: {} });
+    const json = (store.db.prepare("SELECT json FROM process_versions").get() as { json: string }).json;
+    expect((JSON.parse(json) as { ops: { label: string }[] }).ops.map((o) => o.label)).toEqual(["A 40", "Op 20"]);
+    expect(json).not.toMatch(/savedLabel/);
+    expect(v.latest(p.id)!.ops[0]).toMatchObject({ label: "Step 1", savedLabel: "A 40" });
+    expect(v.record(v.latest(p.id)!, { commit: "b", files: {} }).created).toBe(false);
   });
 });
 

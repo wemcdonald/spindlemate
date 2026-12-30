@@ -15,6 +15,7 @@ import {
   type PushKind,
   type ServerMessage,
 } from "@spindlemate/protocol";
+import { toolWords } from "../toolChange.js";
 
 /**
  * What is waiting for Will right now, built from the same messages the browsers get. The web app's
@@ -62,13 +63,11 @@ export const READABLE = 600;
 const ACTIVE_JOB = new Set<JobState["phase"]>(["starting", "running", "paused", "toolchange"]);
 const hash = (v: unknown): string => createHash("sha1").update(JSON.stringify(v)).digest("hex").slice(0, 10);
 
-function toolLabel(t: number | undefined): string {
-  if (t === undefined || t < 0) return "the next tool";
-  if (t === 0) return "the wired probe (T0)";
-  if (t === 9999) return "the 3D probe (T9999)";
-  if (t === 8888) return "the laser (T8888)";
-  return `T${t}`;
-}
+/**
+ * A failed step whose cause already has its own notification: the alarm that stopped it, or the
+ * plan or job that failed. The Now bar still asks what to do with the step.
+ */
+const saidAlready = (r: HumanRequest): boolean => r.kind === "gate_failed" && r.failures.length > 0 && r.failures.every((f) => /\balarm\b/i.test(f) || /\bPlan ".*" (?:failed|aborted)/.test(f) || /\bjob (?:failed|aborted|stopped)/i.test(f));
 
 export class Attention {
   private status: MachineStatus | undefined;
@@ -181,7 +180,7 @@ export class Attention {
     for (const p of plans) if (p.status === "paused" && p.pause && !said(p)) out.push(planItem(p));
     if (this.toolSince !== undefined && !gone) {
       const t = this.status?.tool?.extra[0];
-      const next = toolLabel(t !== undefined && t >= 0 ? t : undefined);
+      const next = toolWords(t !== undefined && t >= 0 ? t : undefined);
       const left = this.secondsLeft();
       const where = this.job?.phase === "toolchange" ? `${this.jobName ?? "The job"} is waiting${left !== undefined && left >= 60 ? `, about ${Math.round(left / 60)} min left after this` : ""}.` : "The machine is waiting.";
       out.push({
@@ -193,7 +192,7 @@ export class Attention {
         actions: { continue: { type: "toolContinue" } },
       });
     }
-    for (const r of this.requests) out.push(requestItem(r));
+    for (const r of this.requests) if (!saidAlready(r)) out.push(requestItem(r));
     for (const a of this.asks) {
       const body = [a.command, a.reason ? `Asks because it ${a.reason}.` : undefined].filter(Boolean).join("\n");
       out.push({
@@ -239,7 +238,7 @@ export class Attention {
       phase,
       percent: phase === "done" ? 100 : Math.min(100, Math.max(0, Math.round(this.status?.progress?.percent ?? 0))),
       endsAt: phase === "running" && left !== undefined ? this.now() + left * 1000 : undefined,
-      detail: phase === "toolchange" ? `Put ${toolLabel(t !== undefined && t >= 0 ? t : undefined)} in the spindle` : phase === "failed" || phase === "ended" ? j.message : undefined,
+      detail: phase === "toolchange" ? `Put ${toolWords(t !== undefined && t >= 0 ? t : undefined)} in the spindle` : phase === "failed" || phase === "ended" ? j.message : undefined,
     };
   }
 
@@ -295,7 +294,7 @@ function requestItem(r: HumanRequest): OpenItem {
       return {
         ...base,
         title: `${piece}: ready to start ${r.title}`,
-        body: r.blockedBy.length ? `Blocked: ${r.blockedBy.join("; ")}` : r.warnings.length ? `Check first: ${r.warnings.join("; ")}` : "Nothing to check first.",
+        body: [r.blockedBy.length ? `Blocked: ${r.blockedBy.join("; ")}` : r.warnings.length ? `Check first: ${r.warnings.join("; ")}` : r.note === undefined ? "Nothing to check first." : undefined, r.note].filter(Boolean).join(" "),
         ...(clear ? { category: "START" as const, actions: { start: { type: "opStart", ...at } as ClientMessage } } : {}),
       };
     }

@@ -6,6 +6,7 @@ import { useProjectStore } from "../../projectStore.ts";
 import { useStore } from "../../store.ts";
 import { openSettings, useUi } from "../../ui.ts";
 import { draftStarter, unsureHead } from "../part/sheetModel.ts";
+import { tapKeepingKeyboard } from "../../tap.ts";
 import { RO_TIP } from "../../util.ts";
 import { send } from "../../ws.ts";
 import { Icon } from "../shell/icons.tsx";
@@ -433,7 +434,7 @@ export function CopilotBody() {
               Cancel
             </button>
           ) : (
-            <button className="primary" disabled={off || sending || reading || (text.trim() === "" && photos.length === 0)} title="Send (Enter)" onClick={() => void submit()}>
+            <button className="primary" disabled={off || sending || reading || (text.trim() === "" && photos.length === 0)} title="Send (Enter)" {...tapKeepingKeyboard(() => void submit())}>
               {sending ? "Sending…" : "Send"}
             </button>
           )}

@@ -75,11 +75,11 @@ const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 const collapse = (key: string): string => sha(key).slice(0, 32);
 
 /** Which one-off messages are worth a notification. The rest stay toasts. */
-function noticeKind(m: Extract<ServerMessage, { type: "notify" }>, alarmed: boolean): PushKind | undefined {
+function noticeKind(m: Extract<ServerMessage, { type: "notify" }>): PushKind | undefined {
   if (m.level === "success" && /^(Job|Plan|Run) finished/.test(m.title)) return "done";
   if (/^(Plan finished|Job ended during a restart)/.test(m.title)) return "alarm"; // ended, but it couldn't see how
-  // an alarm has its own notification
-  if (m.level === "error" && /^(Job|Plan) failed/.test(m.title)) return alarmed && /alarm/i.test(m.body ?? "") ? undefined : "alarm";
+  // an alarm has its own notification (it may only show in the next status, so don't wait to see it)
+  if (m.level === "error" && /^(Job|Plan) failed/.test(m.title)) return /\balarm\b/i.test(m.body ?? "") ? undefined : "alarm";
   return undefined;
 }
 
@@ -204,7 +204,7 @@ export class PushService {
   private take(m: ServerMessage): void {
     this.attention.feed(m);
     if (m.type === "notify") {
-      const kind = noticeKind(m, this.attention.items().some((i) => i.key.startsWith("alarm-")));
+      const kind = noticeKind(m);
       const body = m.title === "Job finished" ? (this.attention.jobName ?? "") : (m.body ?? "");
       if (kind === "done") this.done = { title: m.title, body, at: this.now() };
       else if (kind) this.alert(kind, m.topic ?? `notice-${this.now()}`, { title: m.title, body, category: "INFO" });

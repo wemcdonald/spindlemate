@@ -599,19 +599,26 @@ test("job strip: Part mode (no run), drawer, Part tab, close", async ({ page }) 
   expect(await rail.locator(".ritems").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: `${OUT}desktop-rail-tools-part-dark.png`, animations: "disabled" });
   await rail.getByRole("button", { name: "Expand Panels" }).click();
-  await ps.getByRole("button", { name: "Expand the Part view" }).click();
+  // choosing the Part showed it: docked above the bed, which gives up the room (nothing is covered)
   const drawer = page.getByRole("region", { name: "Part view" });
   await expect(drawer).toBeVisible();
-  // the drawer covers at most about 60% of the bed column
+  const bed = await page.locator(".centre .pane-bed").boundingBox();
   const d = await drawer.boundingBox();
   const c = await page.locator(".centre").boundingBox();
   expect(d && c && d.height <= c.height * 0.62).toBeTruthy();
+  expect(d && bed && bed.y >= d.y + d.height - 1 && bed.height > 150).toBeTruthy();
   await stopReachable(page, ".top .stop");
   await page.screenshot({ path: `${OUT}desktop-strip-part-drawer-dark.png` });
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await ps.screenshot({ path: `${OUT}strip-part-norun-dark.png` });
-  await ps.getByRole("button", { name: "Close the Part" }).click();
+  await ps.getByRole("button", { name: "Steps & details" }).click();
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button", { name: "Hide" }).click();
+  await expect(drawer).toBeHidden();
+  // the Part's name is the menu of Parts, and closes this one
+  await ps.getByRole("button", { name: /Menorah insert/ }).click();
+  await page.getByRole("menu", { name: "Parts" }).getByRole("menuitem", { name: "Close this Part" }).click();
   await expect(strip(page)).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Panels" }).getByRole("tab", { name: "Part" })).toHaveCount(0);
 });
@@ -655,7 +662,7 @@ test.describe.serial("4th axis and part model", () => {
       await expect(ps).toContainText("Piece 1: checklist");
       await expect(ps.getByRole("button", { name: "Done" })).toBeVisible();
       await ps.screenshot({ path: `${OUT}strip-part-run-${theme}.png` });
-      await ps.getByRole("button", { name: "Expand the Part view" }).click();
+      await ps.getByRole("button", { name: "Steps & details" }).click();
       await expect(page.getByRole("region", { name: "Part view" })).toBeVisible();
       await stopReachable(page, ".top .stop");
       await page.screenshot({ path: `${OUT}desktop-strip-part-run-${theme}.png` });

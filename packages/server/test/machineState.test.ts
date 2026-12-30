@@ -147,6 +147,30 @@ describe("MachineStateService", () => {
     expect(state.changes({ limit: 1 })[0]!.cause.kind).toBe("unexplained");
   });
 
+  it("an offset changed at the end of a long command (M495 levelling) is that command's, not unexplained", async () => {
+    const { driver, fake, changes, notes, state } = await setup();
+    fake.state = "Run";
+    await until(() => driver.lastStatus?.state === "Run");
+    await driver.command("M495 X0 Y0 A60 B80 I6 J5 H5", "ui");
+    // the old value is read long after the send, while it still runs
+    await new Promise((r) => setTimeout(r, 2300));
+    await state.refresh();
+    fake.wcs[0] = { ...fake.wcs[0]!, z: -33.3 };
+    fake.state = "Idle";
+    await until(() => driver.lastStatus?.state === "Idle");
+    await state.refresh();
+    expect(changes[0]!.cause).toMatchObject({ kind: "command", line: expect.stringMatching(/^M495/) });
+    expect(notes.filter((n) => /Unexplained/.test(n))).toEqual([]);
+    // at rest a while, it's done: a later change isn't its doing
+    await new Promise((r) => setTimeout(r, 1500));
+    await state.refresh();
+    await new Promise((r) => setTimeout(r, 2200));
+    await state.refresh();
+    fake.wcs[0] = { ...fake.wcs[0]!, z: -40 };
+    await state.refresh();
+    expect(changes.at(-1)!.cause).toEqual({ kind: "unexplained" });
+  }, 15000);
+
   it("a TLO reset seen only in the status line is caught too (incident: TLO jumping to 0)", async () => {
     const { fake, changes, notes } = await setup({ idlePollMs: 60_000 });
     fake.tlo = 10.569;

@@ -194,7 +194,7 @@ describe("per-part agents + copilot context", () => {
     await s.copilot.idle(conv);
     const r1 = JSON.parse((s.provider.requests[1]!.history.at(-1) as StubTool).results[0]!.content);
     expect(r1.note).toMatch(/only started by Will/);
-    expect(notes).toContain("Ready to start Op 10: Cut setup 1: dish + hole");
+    expect(notes).toContain("Ready to start A1: Cut setup 1: dish + hole");
     expect(s.p.runs.get(run.id)!.pieces[0]!.ops[0]!.status).not.toBe("running");
     await s.copilot.send(conv, "bias");
     await s.copilot.idle(conv);

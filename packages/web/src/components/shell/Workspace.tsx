@@ -283,10 +283,10 @@ export function Workspace({ mode }: { mode: ViewportMode }) {
         </Pane>
       ) : (
         <div className="centre">
+          <PartDrawer />
           <Pane id="bed" title="Bed" extra={<BedControls />} bodyClass="bed-body">
             <BedCanvas />
           </Pane>
-          <PartDrawer />
         </div>
       )}
       {canDragR ? splitterR : <div className="split-gap" />}

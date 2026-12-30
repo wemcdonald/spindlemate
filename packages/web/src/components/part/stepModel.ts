@@ -3,7 +3,7 @@
  * setups), quick local checks before saving, and mapping the server's plain-words problems back
  * to the step they belong to. No React, no store: unit-tested in packages/web/test.
  */
-import type { ExpectedFeature, Op, OpKind, PlanInput, Process, Requirement, Setup, WcsSlot } from "@spindlemate/protocol";
+import { stepInText, type ExpectedFeature, type Op, type OpKind, type PlanInput, type Process, type Requirement, type Setup, type WcsSlot } from "@spindlemate/protocol";
 import { routineInfo } from "./routines.ts";
 
 export const WCS_SLOTS: readonly WcsSlot[] = ["G54", "G55", "G56", "G57", "G58", "G59"];
@@ -38,11 +38,6 @@ export function nextOpId(ops: readonly Op[]): string {
   return `op${n}`;
 }
 
-function labelFor(id: string): string {
-  const m = /^op_?(\d+)$/i.exec(id);
-  return m ? `Op ${m[1]}` : id;
-}
-
 function basename(path: string): string {
   return path.split("/").pop() ?? path;
 }
@@ -53,7 +48,8 @@ export function blankFeature(name = "size"): ExpectedFeature {
 
 /** A new step of a kind, with sensible starting values (empty where only the person knows). */
 export function newOp(kind: OpKind, id: string, setup: Setup | undefined, gcodeFiles: readonly string[]): Op {
-  const base = { id, label: labelFor(id), setupId: setup?.id, requires: [] as Requirement[], passIf: [], notes: undefined };
+  // the label is the step's number, set when it's placed (withStepLabels)
+  const base = { id, label: "", setupId: setup?.id, requires: [] as Requirement[], passIf: [], notes: undefined };
   switch (kind) {
     case "cut": {
       const file = gcodeFiles[0] ?? "";
@@ -175,7 +171,7 @@ export function duplicateOp(p: Process, index: number): Process {
   const op = p.ops[index];
   if (!op) return p;
   const id = nextOpId(p.ops);
-  const copy: Op = { ...structuredClone(op), id, label: labelFor(id), title: `${op.title} (copy)` };
+  const copy: Op = { ...structuredClone(op), id, savedLabel: undefined, title: `${op.title} (copy)` };
   const ops = [...p.ops];
   ops.splice(index + 1, 0, copy);
   return { ...p, ops };
@@ -198,7 +194,7 @@ export function replaceOp(p: Process, index: number, op: Op): Process {
 export function changeKind(op: Op, kind: OpKind, setup: Setup | undefined, gcodeFiles: readonly string[]): Op {
   if (op.kind === kind) return op;
   const fresh = newOp(kind, op.id, setup, gcodeFiles);
-  return { ...fresh, label: op.label, title: op.title, setupId: op.setupId, requires: op.requires, passIf: op.passIf, notes: op.notes } as Op;
+  return { ...fresh, label: op.label, savedLabel: op.savedLabel, title: op.title, setupId: op.setupId, requires: op.requires, passIf: op.passIf, notes: op.notes } as Op;
 }
 
 // ---------------------------------------------------------------------------
@@ -305,7 +301,7 @@ export function sharedWcs(p: Process): SharedWcs[] {
 export interface ValueRef {
   /** What to type: "op40.top_z" (earlier step) or "magnitude" (this step's own). */
   ref: string;
-  /** Plain words: "top Z (step 4, Probe the bar axis)". */
+  /** Plain words: "top Z · A4, Probe the bar axis". */
   what: string;
 }
 
@@ -334,7 +330,7 @@ export function valuesOf(op: Op): { name: string; what: string }[] {
 export function earlierValues(p: Process, index: number): ValueRef[] {
   const out: ValueRef[] = [];
   p.ops.slice(0, Math.max(0, index)).forEach((op, i) => {
-    for (const v of valuesOf(op)) out.push({ ref: `${op.id}.${v.name}`, what: `${v.what} · step ${i + 1}, ${op.title || op.id}` });
+    for (const v of valuesOf(op)) out.push({ ref: `${op.id}.${v.name}`, what: `${v.what} · ${stepInText(op.label || `Step ${i + 1}`)}, ${op.title || op.id}` });
   });
   return out;
 }
@@ -544,7 +540,7 @@ export function requirementText(r: Requirement, ops: readonly Op[]): string {
       return `${r.wcs} active`;
     case "op_passed": {
       const i = ops.findIndex((o) => o.id === r.op);
-      return i >= 0 ? `Step ${i + 1} (${ops[i]?.title ?? r.op}) passed` : `${r.op} passed`;
+      return i >= 0 ? `${ops[i]?.label || `Step ${i + 1}`} (${ops[i]?.title ?? r.op}) passed` : `${r.op} passed`;
     }
   }
 }

@@ -74,8 +74,8 @@ export function PartView({ section, onClose }: { section?: PartSection | undefin
           How Parts work
         </button>
         {onClose && (
-          <button className="ghost small" aria-label="Close the Part view" onClick={onClose}>
-            ✕
+          <button className="small pv-hide" title="Hide the steps and details (Esc). The Part stays open." onClick={onClose}>
+            Hide
           </button>
         )}
         <nav className="pv-tabs" role="tablist" aria-label="Part sections">

@@ -97,17 +97,17 @@ test("DraftReview edits: rename a guess, reorder, delete, answer", async ({ page
   const rows = fx.locator(".pv-drow");
   // rename the guessed flip step; it stops being a guess
   await fx.getByRole("button", { name: "my guess · rename" }).first().click();
-  const input = fx.getByRole("textbox", { name: "Rename step 4" });
+  const input = fx.getByRole("textbox", { name: "Rename B1" });
   await input.fill("Flip onto the soft jaws");
   await input.press("Enter");
   await expect(rows.nth(3)).toContainText("Flip onto the soft jaws");
   await expect(fx.getByRole("button", { name: "my guess · rename" })).toHaveCount(1);
   // move step 2 up, delete the last step
   await rows.nth(1).hover();
-  await fx.getByRole("button", { name: "Move step 2 up" }).click();
+  await fx.getByRole("button", { name: "Move A2 up" }).click();
   await expect(rows.nth(0)).toContainText("Corner probe");
   await rows.nth(7).hover();
-  await fx.getByRole("button", { name: "Delete step 8" }).click();
+  await fx.getByRole("button", { name: "Delete B5" }).click();
   await expect(rows).toHaveCount(7);
   // answer the offset question (with no server here, the steps stay as they are)
   const measured = fx.getByRole("radio", { name: /I measured the part/ });
@@ -125,8 +125,8 @@ for (const theme of THEMES) {
     await expect(row).toHaveClass(/blanks/);
     await expect(row).toContainText("fill in the blanks below");
     await expect(row).toContainText("___ · expect ___");
-    const where = row.getByRole("textbox", { name: "Step 7: what you measure" });
-    const expectIn = row.getByRole("textbox", { name: "Step 7: expected value" });
+    const where = row.getByRole("textbox", { name: "B4: what you measure" });
+    const expectIn = row.getByRole("textbox", { name: "B4: expected value" });
     await expect(where).toHaveValue("");
     await expect(where).toHaveAttribute("placeholder", "what you measured before changing Z at 10:58");
     await expect(where).toHaveClass(/pv-blank/);
@@ -136,8 +136,8 @@ for (const theme of THEMES) {
     // fill them in: the row stops asking, and the edit goes to the server as the whole draft
     await where.fill("thickness at the four corners, calipers");
     await where.press("Enter");
-    await row.getByRole("textbox", { name: "Step 7: expected value" }).fill("6.00");
-    await row.getByRole("textbox", { name: "Step 7: expected value" }).press("Enter");
+    await row.getByRole("textbox", { name: "B4: expected value" }).fill("6.00");
+    await row.getByRole("textbox", { name: "B4: expected value" }).press("Enter");
     await expect(row).not.toHaveClass(/blanks/);
     await expect(row).toContainText("thickness at the four corners, calipers · expect 6 ± 0.02");
     const f = await page.evaluate(() => {
@@ -147,7 +147,7 @@ for (const theme of THEMES) {
     expect(f).toMatchObject({ name: "thickness", where: "thickness at the four corners, calipers", nominal: 6 });
     // a filled measurement can still be changed
     await row.getByRole("button", { name: "change the measurement" }).click();
-    await expect(row.getByRole("textbox", { name: "Step 7: tolerance" })).toHaveValue("0.02");
+    await expect(row.getByRole("textbox", { name: "B4: tolerance" })).toHaveValue("0.02");
   });
 }
 

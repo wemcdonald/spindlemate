@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { HumanRequest, JobState, Plan, ProbeState, Run, ToolState, Vec3, WcsSlot, Offsets } from "@spindlemate/protocol";
 import { IDLE_JOB } from "../../src/jobs.js";
 import { createProjects, type Projects } from "../../src/projects/index.js";
-import type { EngineJobs, EngineMachine, EnginePlans, MachineStateView } from "../../src/projects/runs.js";
+import type { EngineJobs, EngineMachine, EnginePlans, MachineStateView, RunEngineDeps } from "../../src/projects/runs.js";
 import type { PlanService } from "../../src/plans.js";
 import type { Store } from "../../src/store.js";
 import type { Library } from "../../src/library.js";
@@ -15,8 +15,13 @@ export class FakeJobs extends EventEmitter implements EngineJobs {
   state: JobState = IDLE_JOB;
   ran: string[] = [];
   failNext: string | undefined;
+  private timer: NodeJS.Timeout | undefined;
   constructor(private library: Library) {
     super();
+  }
+  /** The test is over: a job still "running" must not reach a closed database. */
+  end(): void {
+    clearTimeout(this.timer);
   }
   private set(phase: JobState["phase"], message?: string) {
     this.state = { ...this.state, phase, message };
@@ -31,10 +36,10 @@ export class FakeJobs extends EventEmitter implements EngineJobs {
     this.set("starting");
     const fail = this.failNext;
     this.failNext = undefined;
-    setTimeout(() => {
+    this.timer = setTimeout(() => {
       if (fail) return this.set("failed", fail);
       this.set("running");
-      setTimeout(() => this.set("done"), 15);
+      this.timer = setTimeout(() => this.set("done"), 15);
     }, 10);
   }
   override on(event: string, fn: (...a: never[]) => void): this {
@@ -77,6 +82,7 @@ export function projectsRig(o: {
   wcsZShift?: (w: WcsSlot) => number | undefined;
   aiLockIdleMs?: number;
   aiMarksSteps?: () => boolean;
+  accessories?: RunEngineDeps["accessories"];
 }): ProjectsRig {
   const dir = mkdtempSync(join(tmpdir(), "mc-parts-"));
   const ms = machineStateStub();
@@ -94,12 +100,14 @@ export function projectsRig(o: {
     ...(o.wcsZShift ? { wcsZShift: o.wcsZShift } : {}),
     ...(o.aiLockIdleMs !== undefined ? { aiLockIdleMs: o.aiLockIdleMs } : {}),
     ...(o.aiMarksSteps ? { aiMarksSteps: o.aiMarksSteps } : {}),
+    ...(o.accessories ? { accessories: o.accessories } : {}),
   });
   return {
     projects,
     ms,
     wcs,
     cleanup: () => {
+      if (o.jobs instanceof FakeJobs) o.jobs.end();
       projects.close();
       rmSync(dir, { recursive: true, force: true });
     },

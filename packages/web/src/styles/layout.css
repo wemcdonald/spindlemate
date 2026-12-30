@@ -251,18 +251,29 @@ body.resizing-y * {
   max-width: 46%;
   min-width: 0;
 }
-.nb-ptoggle {
+/* the open Part's name: the menu of Parts */
+.nb-pmenu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 90px;
+  padding: 4px 6px;
+  text-align: left;
+}
+.nb-pmenu .nb-pn b {
+  color: var(--text);
+}
+.nb-where {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 0 1 auto;
   min-width: 0;
-  padding: 4px 8px 4px 4px;
-  border: 0;
-  background: transparent;
-  text-align: left;
+  overflow: hidden;
 }
-.nb-ptoggle:hover .nb-pn b {
-  text-decoration: underline;
+.nb-steps {
+  flex: none;
 }
 .nb-pn {
   display: flex;
@@ -493,15 +504,19 @@ body.resizing-y * {
   max-width: none;
   border: 1px solid var(--line);
   border-radius: 10px;
-  padding: 6px 4px 8px 6px;
-  align-items: flex-start;
-}
-/* name and chevron, then the current step, then the run's steps (wrapping when there are many) */
-.nb-sheet .nb-ptoggle {
-  flex: 1 1 0;
+  padding: 6px 8px 8px 6px;
   flex-wrap: wrap;
   row-gap: 6px;
-  max-width: 100%;
+}
+/* name and chevron, then the current step, then the run's steps (wrapping when there are many) */
+.nb-sheet .nb-pmenu {
+  flex: 1 1 0;
+}
+.nb-sheet .nb-where {
+  order: 1;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  row-gap: 6px;
 }
 .nb-sheet .nb-pn {
   flex: 1 1 0;
@@ -509,9 +524,6 @@ body.resizing-y * {
 .nb-sheet .nb-pn span {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.nb-sheet .nb-chev {
-  order: 1;
 }
 .nb-sheet .nb-step {
   order: 2;

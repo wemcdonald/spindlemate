@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Op, Process } from "@spindlemate/protocol";
+import { withStepLabels, type Op, type Process } from "@spindlemate/protocol";
 import { useProjectStore } from "../../projectStore.ts";
 import { dismissToast, useStore } from "../../store.ts";
 import { send } from "../../ws.ts";
@@ -78,8 +78,9 @@ export function startScratch(partId: string, name: string): void {
 export function editProcess(fn: (p: Process) => Process): void {
   const s = useEditor.getState();
   if (!s.working) return;
-  const next = fn(s.working);
-  if (next === s.working) return;
+  const edited = fn(s.working);
+  if (edited === s.working) return;
+  const next = withStepLabels(edited); // moved, added or removed: the numbers follow
   useEditor.setState({ working: next, problems: { ...s.problems, general: [] } });
 }
 
@@ -91,7 +92,7 @@ export function editOp(index: number, op: Op): void {
   const ops = { ...s.problems.ops };
   if (prev) delete ops[prev.id];
   delete ops[op.id];
-  useEditor.setState({ working: { ...s.working, ops: s.working.ops.map((o, i) => (i === index ? op : o)) }, problems: { ...s.problems, ops, general: [] } });
+  useEditor.setState({ working: withStepLabels({ ...s.working, ops: s.working.ops.map((o, i) => (i === index ? op : o)) }), problems: { ...s.problems, ops, general: [] } });
 }
 
 export function setOpen(id: string | undefined): void {

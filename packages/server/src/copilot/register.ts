@@ -1,7 +1,7 @@
 import { buildRoutine } from "../routines.js";
 import type { PlanInput } from "@spindlemate/protocol";
 import type { FastifyInstance } from "fastify";
-import type { ClientMessage, Plan, ServerMessage } from "@spindlemate/protocol";
+import type { ClientMessage, Plan, RoutineRequest, ServerMessage } from "@spindlemate/protocol";
 import type { AppExtension } from "../app.js";
 import { summaryOf } from "./conversations.js";
 import type { Copilot } from "./copilot.js";
@@ -9,6 +9,8 @@ import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "./images.js";
 
 /** The PlanService actions the UI drives. */
 export interface PlanActions {
+  /** The plan that is running or paused, if any. */
+  readonly active: Plan | undefined;
   approve(id: string, by?: "ui", opts?: { confirmFirst?: boolean }): Promise<Plan>;
   decline(id: string, by?: "ui"): Plan;
   continue(id: string, by?: "ui", opts?: { skip?: boolean }): Plan;
@@ -62,6 +64,22 @@ export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExte
   });
   app.get("/api/plans", async () => plans.list(50));
 
+  let routineStarting = false;
+  const submitRoutine = async (routine: RoutineRequest, start: boolean, reply: (m: ServerMessage) => void): Promise<void> => {
+    const p = await plans.submit(buildRoutine(routine), "ui");
+    if (p.status === "rejected") {
+      reply({ type: "notify", level: "error", title: "Not started: the safety check refused it", body: p.message });
+      return;
+    }
+    if (!start || p.status !== "proposed") return;
+    try {
+      // Will pressed the button with these values in front of him: that is the approval, and the first step's question
+      await plans.approve(p.id, "ui", { confirmFirst: true });
+    } catch (e) {
+      reply({ type: "notify", level: "error", title: "Not started", body: `${e instanceof Error ? e.message : String(e)}. The plan is waiting in the Now bar.` });
+    }
+  };
+
   return {
     onConnect(send) {
       send({ type: "plans", plans: plans.list(20) });
@@ -114,19 +132,27 @@ export function registerCopilot(app: FastifyInstance, w: CopilotWiring): AppExte
           await plans.cancel(m.id, "ui");
           return true;
         case "routineSubmit": {
-          const p = await plans.submit(buildRoutine(m.routine), "ui");
-          if (p.status === "rejected") {
-            reply({ type: "notify", level: "error", title: "Not started: the safety check refused it", body: p.message });
+          if (m.start === true) {
+            // One at a time: a second press while the first waits or runs would only leave a plan nobody sees.
+            const busy = plans.active;
+            if (busy || routineStarting) {
+              reply({
+                type: "notify",
+                level: "warning",
+                title: "Not started: one is already open",
+                body: busy?.status === "paused" ? `"${busy.title}" is waiting for you. Answer it in the Now bar first.` : busy ? `"${busy.title}" is running.` : "The first press is starting.",
+              });
+              return true;
+            }
+            routineStarting = true;
+            try {
+              await submitRoutine(m.routine, true, reply);
+            } finally {
+              routineStarting = false;
+            }
             return true;
           }
-          if (m.start === true && p.status === "proposed") {
-            try {
-              // Will pressed the button with these values in front of him: that is the approval, and the first step's question
-              await plans.approve(p.id, "ui", { confirmFirst: true });
-            } catch (e) {
-              reply({ type: "notify", level: "error", title: "Not started", body: `${e instanceof Error ? e.message : String(e)}. The plan is waiting in the Now bar.` });
-            }
-          }
+          await submitRoutine(m.routine, false, reply);
           return true;
         }
         default:

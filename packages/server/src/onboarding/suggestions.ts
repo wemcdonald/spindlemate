@@ -10,7 +10,8 @@
  * - manual_tool_calibrate: M491 typed by hand after a tool change.
  * (wcs_changed_since_last_run is not built yet.)
  *
- * Rules: at most one live suggestion per trigger (a newer one replaces it); nothing while
+ * Rules: at most one live suggestion per trigger (a newer one replaces it); held back while a Part
+ * run is active (they come up when it ends or is set aside); nothing while
  * `features.suggestions` is off or for triggers in `neverSuggest`; dismissed and acted-on ones are
  * remembered in SQLite (by what caused them) so a restart's journal replay doesn't bring them back.
  */
@@ -98,10 +99,10 @@ export class SuggestionEngine {
     for (const r of d.db.prepare("SELECT key FROM suggestion_dismissals").all() as { key: string }[]) this.dismissed.add(r.key);
   }
 
-  /** Live suggestions, newest first ([] while suggestions are turned off). */
+  /** Live suggestions, newest first ([] while suggestions are turned off, or held back by a run). */
   list(): Suggestion[] {
     const f = this.d.features();
-    if (!f.suggestions) return [];
+    if (!f.suggestions || this.d.runActive()) return [];
     return [...this.live.values()]
       .filter((l) => !f.neverSuggest.includes(l.s.trigger))
       .map((l) => l.s)
@@ -116,6 +117,11 @@ export class SuggestionEngine {
     } finally {
       this.quiet = false;
     }
+  }
+
+  /** A run started or ended: what is on show changes, though no suggestion did. */
+  runChanged(): void {
+    if (this.live.size > 0) this.changed();
   }
 
   private changed(): void {

@@ -216,8 +216,8 @@ and it may reorder keys. Comments are not kept, apart from the header line the c
 
 Setup ids, step ids, value names and feature names must be letters, digits and `_`, starting with a
 letter or `_`, so that expressions can use them: `op10`, `stem_d`, `top_z`. Each setup id and each
-step id must be unique. A step id like `op10` or `op_10` gets the chip label "Op 10" unless you set
-`label:`.
+step id must be unique. Ids don't show in the app: steps are numbered by where they are, "A1, A2, B1"
+(setup letter, then the count in that setup), or "Step 1, Step 2" when there is one setup.
 
 ### Setups
 
@@ -255,7 +255,7 @@ setups:
 - id: op10                       # required
   title: Face the top            # required, short
   kind: cut                      # required: cut, probe, manual, measure, adjust, align or check
-  label: Op 10                   # optional; default from the id
+  label: "A 40"                  # optional: a name your own notes use. Kept, but the app shows the number by position
   setup: setup1                  # optional; the setup this step runs in
   notes: Deburr before moving.   # optional, shown with the step
   requires: [...]                # optional: what must be true before it starts

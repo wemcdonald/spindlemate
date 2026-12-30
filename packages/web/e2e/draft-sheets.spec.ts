@@ -170,7 +170,7 @@ test.describe.serial("draft sheets", () => {
     if (repoDir) rmSync(repoDir, { recursive: true, force: true });
   });
 
-  test("job strip: Open a Part… teaches first; today's session with nothing in it says so; Escape closes without a feed hold", async ({ page }) => {
+  test("job strip: Open a Part… lists Parts and says what one is for; today's session with nothing in it says so; Escape closes without a feed hold", async ({ page }) => {
     const tap = await tapSocket(page);
     await open(page, { theme: "dark" });
     await expect(strip(page)).toContainText("No file loaded");
@@ -243,7 +243,8 @@ test.describe.serial("draft sheets", () => {
     const yaml = await (await fetch(`${base()}/api/parts/repo-bracket/file?path=process.yaml`)).text();
     expect(yaml).toContain("Clamp the blank in the vise");
     // back to plain files for the next test
-    await page.getByRole("button", { name: "Close the Part" }).click();
+    await strip(page).getByRole("button", { name: /repo-bracket/ }).click();
+    await page.getByRole("menu", { name: "Parts" }).getByRole("menuitem", { name: "Close this Part" }).click();
     await expect(strip(page)).toBeVisible();
   });
 

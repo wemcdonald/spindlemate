@@ -106,7 +106,7 @@ describe("RunEngine", () => {
     expect(r?.kind).toBe("start_op");
     if (r?.kind !== "start_op") throw new Error();
     expect(r.blockedBy.join(" ")).toMatch(/3D probe is not the registered active tool/);
-    await expect(t.projects.runs.startOp(run.id, 1, "op20", "ui")).rejects.toThrow(/Can't start Op 20/);
+    await expect(t.projects.runs.startOp(run.id, 1, "op20", "ui")).rejects.toThrow(/Can't start Step 2/);
     registerProbe(t.ms, false);
     t.projects.runs.refresh();
     r = req(t, run.id);
@@ -179,7 +179,7 @@ describe("RunEngine", () => {
     await t.projects.runs.startRun(run.id);
     expect(() => t.projects.runs.requestMark("op99", "passed", "done by hand", "copilot")).toThrow(/No open run has a step op99/);
     t.projects.runs.requestMark("op10", "skipped", "Bar was already chucked", "copilot");
-    expect(t.projects.runs.requests()).toContainEqual({ kind: "mark_op", runId: run.id, piece: 1, opId: "op10", title: "Op 10 Chuck the bar", status: "skipped", reason: "Bar was already chucked" });
+    expect(t.projects.runs.requests()).toContainEqual({ kind: "mark_op", runId: run.id, piece: 1, opId: "op10", title: "Step 1 Chuck the bar", status: "skipped", reason: "Bar was already chucked" });
     await t.projects.runs.answerMark(run.id, 1, "op10", false);
     expect(t.projects.runs.requests().some((r) => r.kind === "mark_op")).toBe(false);
     expect(t.projects.runs.get(run.id)!.pieces[0]!.ops[0]!.status).not.toBe("skipped");
@@ -410,8 +410,8 @@ describe("RunEngine", () => {
     const chk = await t.projects.runs.checkOp(run.id, 2, "op30");
     expect(chk.blockedBy).toEqual([]);
     expect(chk.warnings).toEqual([
-      "It isn't the run's next step (that's piece 1 · Op 10 (Clamp)). The run goes back to its order after this.",
-      "Earlier steps on piece 2 aren't done: Op 10 (Clamp), Op 20 (Measure the dish).",
+      "It isn't the run's next step (that's piece 1 · A1 (Clamp)). The run goes back to its order after this.",
+      "Earlier steps on piece 2 aren't done: A1 (Clamp), A2 (Measure the dish).",
     ]);
     await expect(t.projects.runs.gotoOp(run.id, 2, "op30", "ui")).rejects.toThrow(/^Check first: It isn't the run's next step/);
     await expect(t.projects.runs.gotoOp(run.id, 2, "op30", "copilot", { acknowledge: true })).rejects.toThrow(/Will needs to confirm/);
@@ -449,11 +449,11 @@ describe("RunEngine", () => {
     await t.projects.runs.measure(full.id, 1, "op20", { dish_d: 29.8 });
     await t.projects.runs.abortRun(full.id);
     const short = t.projects.runs.createRun({ processId: t.processId, quantity: 1, order: "piece_major", name: undefined, scope: ["op40"] });
-    expect(short.name).toBe("Two setups: Op 40 Check the dish");
+    expect(short.name).toBe("Two setups: B2 Check the dish");
     expect(short.pieces[0]!.ops.map((o) => o.opId)).toEqual(["op40"]);
     await t.projects.runs.startRun(short.id);
     const chk = await t.projects.runs.checkOp(short.id, 1, "op40");
-    expect(chk.warnings).toEqual([expect.stringMatching(/^It uses Dish d from Op 20 \(Measure the dish\), which piece 1 doesn't have: it reuses 29\.8 from piece 1 of "first" at \d\d:\d\d\. That's only right if nothing has moved since\.$/)]);
+    expect(chk.warnings).toEqual([expect.stringMatching(/^It uses Dish d from A2 \(Measure the dish\), which piece 1 doesn't have: it reuses 29\.8 from piece 1 of "first" at \d\d:\d\d\. That's only right if nothing has moved since\.$/)]);
     const rec = await t.projects.runs.measure(short.id, 1, "op40", { stem_d: 20 });
     expect(rec.status).toBe("passed"); // passIf op20.dish_d > 29 used the reused 29.8
     expect(t.projects.runs.get(short.id)!.status).toBe("done");
@@ -621,12 +621,12 @@ describe("RunEngine", () => {
     // an agent can't, unless Settings lets agents mark steps
     await expect(t.projects.runs.startFrom(run.id, 1, "op40", "passed", "copilot")).rejects.toThrow(/Start here/);
     const r = await t.projects.runs.startFrom(run.id, 1, "op40", "passed", "ui");
-    expect(r.marked).toEqual(["Op 10 Chuck the bar", "Op 20 Chuck it straight", "Op 30 Probe the top"]);
+    expect(r.marked).toEqual(["Step 1 Chuck the bar", "Step 2 Chuck it straight", "Step 3 Probe the top"]);
     const got = t.projects.runs.get(run.id)!;
     expect(got.status).toBe("active");
     expect(got.cursor).toEqual({ piece: 1, opId: "op40" });
     expect(got.pieces[0]!.ops.map((o) => `${o.opId}:${o.status}`).slice(0, 4)).toEqual(["op10:passed", "op20:passed", "op30:passed", "op40:awaiting_human"]);
-    expect(got.pieces[0]!.ops[0]!.note).toMatch(/Done before the run started at Op 40/);
+    expect(got.pieces[0]!.ops[0]!.note).toMatch(/Done before the run started at Step 4/);
     expect(req(t, run.id)).toMatchObject({ kind: "measure", opId: "op40" });
     // skipping instead, further on: only the unfinished ones change
     await t.projects.runs.startFrom(run.id, 1, "op60", "skipped", "ui");
@@ -667,7 +667,7 @@ describe("RunEngine", () => {
     await t.projects.runs.checkAnswer(run.id, 1, "op30", false); // "This is scrap"
     expect(t.projects.runs.get(run.id)!.pieces[0]!.ops[2]!.status).toBe("failed");
     const r = await t.projects.runs.redoFrom(run.id, 1, "op10", "ui");
-    expect(r.reset).toEqual(["Op 10 A", "Op 20 B", "Op 30 Good?"]);
+    expect(r.reset).toEqual(["Step 1 A", "Step 2 B", "Step 3 Good?"]);
     let got = t.projects.runs.get(run.id)!;
     expect(got.cursor).toEqual({ piece: 1, opId: "op10" });
     expect(got.pieces[0]!.ops.map((o) => o.status)).toEqual(["awaiting_human", "pending", "pending"]);
